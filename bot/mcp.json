@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "contra": {
+      "url": "https://contra.com/mcp",
+      "description": "Contra freelance marketplace (0% commission): search gigs, draft proposals, invoices, messages. Every write is prepare-and-confirm: the agent drafts, a 15-minute draft waits for the human to confirm. Sign in once via OAuth on first use; tokens refresh after that.",
+      "exposure": "codemode"
+    },
+    "web-search": {
+      "url": "http://127.0.0.1:8766/mcp",
+      "description": "Career agent's own web-search-mcp instance (separate port, state dir and cookie jar from the user's personal instance). Capabilities the career bot uses: jobs (all sources incl. aitraining, experts, bounties), reviews employer, news, browser, fetch, search, watch. Reach it from bash as `ws` with MCP_URL=http://127.0.0.1:8766/mcp.",
+      "exposure": "codemode"
+    }
+  }
+}

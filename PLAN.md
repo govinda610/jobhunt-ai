@@ -401,9 +401,11 @@ platforms, incl. their rates; the platforms' own sites are never crawled), `expe
 projects; GLG, AlphaSights and Guidepoint are invitation-only, so they have nothing to search), `bounties`
 (Kaggle + Opire). Topmate's real booking medians come through `ws jobs ... --salary`. **Dropped:** Algora (it
 stopped open-source bounties and became a recruiter). **Being added (requested):** India non-tech sources
-(Superprof, UrbanPro, TeacherOn, Pepper Content, Gengo, ProZ) and Himalayas' AI-training board. **Contra:** deferred to P6 (freelancing): it has no public job list, so its official MCP
-(OAuth sign-in once; every write is prepare-and-confirm, i.e. the agent drafts and a person confirms) will be
-added to `~/.pi/agent/mcp.json` when the freelance phase starts.
+(Superprof, UrbanPro, TeacherOn, Pepper Content, Gengo, ProZ) and Himalayas' AI-training board. **Contra:** the career bot carries its own MCP config (`bot/mcp.json`, copied into the bot's workspace as
+`.pi/mcp.json` at P0 -- that file is per-bot and leaves the user's global `~/.pi/agent/mcp.json` untouched).
+It points at Contra's official server (`https://contra.com/mcp`; OAuth sign-in once; every write is
+prepare-and-confirm, i.e. the agent drafts and a person confirms). Also points the bot at its own ws instance
+(port 8766, own state dir), not the user's personal one.
 
 ## 15. Who it serves
 
@@ -417,18 +419,31 @@ added to `~/.pi/agent/mcp.json` when the freelance phase starts.
 
 ## 16. Where it runs
 
-- **Start locally on the primary user's Mac, isolated.** (Decided 2026-12-16: run locally first; move later to the
-  Oracle Cloud box -- AWS Lightsail is full. Infrastructure notes: `oracle-crawler/INFRA.md`.) Pots gets full control of the user account it runs as, so it runs under a
-  separate macOS user (or a small Linux VM) with its own Chrome profile signed in to LinkedIn/Naukri/Gmail. The
-  residential IP keeps those sessions safe. The Mac must stay awake (`pmset`/`caffeinate`) or the bot moves to an
-  always-on home machine.
-- **Remote access is already solved by Telegram and Pots pages** (a Cloudflare quick tunnel), so a VPS is about
-  uptime, not access. When the bot moves to Oracle: Pots + ws there, but the logged-in browser's traffic should still
-  exit from a residential IP (`ws` egress), never a datacenter IP, for LinkedIn/Naukri sessions.
+**Requirement (2026-12-16):** the agent must run unattended, 24/7, on an Ubuntu VPS (Oracle first choice; AWS
+Lightsail is full) and never depend on the user's machines being on or the user being present. Local machines
+(the Mac now, a Windows desktop later) are development and access points, not the home of the agent.
+
+- **Headless-safe by construction (from P0):** no `screen` tool (CDP browser only); `gws` uses the file keyring
+  backend on servers (`GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file`, encryption key in the bot's secrets); `ws` takes
+  its config from `.env` on the server; Pots installs as a systemd user unit with `loginctl enable-linger`; fonts
+  installed for PDF rendering; Telegram and Pots pages are the only UI the user needs.
+- **The one hard constraint: logged-in LinkedIn/Naukri sessions on a datacenter IP attract checkpoints.** Three
+  mitigations, in order of preference:
+  1. **Login-free discovery backbone as the default on the VPS:** job-alert emails (gws), ATS boards (public APIs),
+     keyless India boards (foundit, Shine, Hirist, iimjobs, Apna, TimesJobs, Unstop, Internshala read plain HTTP),
+     Naukri's structured JSON reader (works logged out), LinkedIn's guest API, remote/startup boards, aitraining
+     feed. This covers the vast majority of discovery with zero login risk.
+  2. **Residential exit later:** when the Windows desktop exists at home, it becomes the residential node for the
+     few logged-in flows worth having (ws egress through the home IP), still not required for the system to work.
+  3. **Logged-in extras on the VPS accepted as best-effort:** occasional checkpoint -> the brakes in section 8 stop
+     that site and ask the user to re-login through a hand-off link.
+- **Migration path:** P0-P2 develop locally for speed; the bot moves to Oracle right after discovery works and
+  soaks 24 h unattended there (see P2.5). The Mac is never load-bearing.
+- **Portability rule:** everything we build must run on macOS, Ubuntu and Windows alike (Pots ships all three;
+  `jh` and `ws` are stdlib Python; headless Chrome exists everywhere). No macOS-only paths (no osascript or
+  AppleScript) in anything of ours; approvals always go through Telegram or a web page.
 - **Per person (`person.env`):** `POTS_HOME`, `PI_CODING_AGENT_DIR`, `MCP_PORT` (8765, 8766...), `WEB_MCP_STATE_DIR`,
   `CHROME_PROFILE_DIR`, `CHROME_CDP_URL`, Telegram bot token, time zone. Set up in P0 so the second person is a copy.
-  The screen tool is not used (CDP browser only), so bots never fight over one screen.
-
 
 ## 17. Operations and robustness
 
@@ -440,7 +455,9 @@ added to `~/.pi/agent/mcp.json` when the freelance phase starts.
 - **Time zones:** stored UTC; routines and `pots wake --at` converted to the machine's zone at install.
 - **Idempotency:** UNIQUE keys on job, application, event; the send order in §8.
 - **Prompt injection:** principle 5 in AGENTS.md and every outside-content skill; approvals show exact payloads.
-- **Servers:** fonts (`fonts-noto-core`), headless Chrome `--headless=new --no-sandbox`, `pymupdf`.
+- **Servers:** fonts (`fonts-noto-core`), headless Chrome `--headless=new --no-sandbox`, `pymupdf`; `gws` file
+  keyring backend; Pots `systemd --user` + linger so it survives logout and reboot; secrets in `POTS_HOME/secrets`
+  and the ws `.env`, never in git.
 - **Privacy:** `out/` and `jh.db` mode 700/600; resumes and contacts never pasted into Telegram in bulk.
 - **Source health:** `ws` already skips failing sources; the weekly health sample catches silent rot.
 
@@ -477,6 +494,7 @@ A `NOTICE` file credits them.
 | P0 Foundation (2 d) | separate macOS user or VM; Pots + Telegram (`wakeFrom`); `person.env`; ws + gws checks (gws re-auth, OAuth app published); `jh init`, schema, tests, backup + restore; AGENTS.md; minimal preferences; LinkedIn export taken | Telegram round trip; a routine runs `jh`; killing the gateway mid-run resumes it; a backup restores |
 | P1 Profile and people (3 d) | onboarding, presence (LinkedIn/Naukri proposals), people skill: warm map + 20-40 target companies chosen with warm ties | the user's profile and voice saved; profile edits proposed; a ranked people list for 5 target companies |
 | P2 Jobs (3-4 d) | jh scan (watchers, target boards, alert emails, groups incl. abroad), verify, fit, ghost, employer type, digest | 10 random promoted jobs all open at the employer; no duplicates; a quiet scan makes zero model calls; a no-salary posting isn't excluded |
+| P2.5 Go always-on (0.5-1 d) | move bot + ws to Oracle (Ubuntu): systemd user unit + linger, file-backend keyring, fonts, Kaggle token in `.env`, session migration, 24 h unattended soak | 24 h with zero manual help: digest, scan wakes and approvals all arrive on Telegram from the server |
 | P3 Outreach and tailoring (3 d) | referral and hiring-manager notes, tailor (templates, claims, reviewer, PDF), `jh act` + Telegram buttons + ws gate change | first warm ask sent after approval; 5 PDFs pass pdfcheck; a seeded invented number is caught |
 | P4 Apply and inbox (3 d) | apply skill, archive, follow-ups, inbox taxonomy and drafts, assessments, scheduling | approve flow on Greenhouse, Lever, Workday postings; second apply refused; expired approval does nothing; recruiter mail lands in the pipeline |
 | P5 Intel, pay, offers (2-3 d) | company cards, pay store, interview briefs, jh comp, negotiation, exits | cards for 5 targets; two offers compared and checked by hand; offer deadline wakes the bot |
@@ -496,12 +514,13 @@ A `NOTICE` file credits them.
 
 ## 22. Open questions
 
-1. ~~First host~~ Decided: local on the Mac now (isolated account), Oracle later.
+1. ~~First host~~ Decided: develop locally, but the agent's home is an Ubuntu VPS (Oracle) from P2.5; headless-safe from P0. A Windows desktop later becomes the optional residential node.
 2. LinkedIn: read-only plus messages you approve, or capped automated connects too?
 3. Paid sources (Apify actors, paid APIs): the new AI-training feed is free; anything paid still needs a yes/no.
 4. Models: which for the main bot, which for drafter/reviewer children?
 5. Second person's existing career agent: where are its files, so P7 can migrate them (see private/people.md)?
-6. ~~Contra MCP~~ Decided: defer to P6, then add its official MCP.
+6. ~~Contra MCP~~ Decided: it lives in the career bot's own `.pi/mcp.json` (from `bot/mcp.json`), never in the
+   global pi agent config.
 7. Copy the Kaggle token to the Oracle `ws` instance's `.env`? (Recommended: yes.)
 8. Master CV: deferred by decision (2026-12-16) -- keep the canonical numbers, collect every resume file in
    `private/resumes/`, resolve the open questions later.

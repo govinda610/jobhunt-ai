@@ -23,7 +23,7 @@ AGENTS.md        instructions for coding agents working on this repo
 jh/  tests/      the jh CLI (to be built)
 skills/          agent playbooks (to be built)
 templates/       resume, cover letter, invoice, outreach templates
-bot/             persona, preferences example, routine definitions
+bot/             persona, preferences example, per-bot MCP config, routine definitions
 research/        public research notes
 private/         personal data, git-ignored
 ```
