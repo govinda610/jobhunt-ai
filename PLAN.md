@@ -476,6 +476,32 @@ skill-driven, human-in-the-loop. This goes further:
 9. **Any person, any field**: segment-aware sources, templates, channels; one bot per person.
 10. **Portable**: the same skills and CLIs work in Pots, plain pi, Claude Code or Codex.
 
+## 18b. Packaging the product: the career profile of ws
+
+The product cannot ask users to install the whole web-search-mcp (torrent, media download and Telegram-bot
+capabilities have no place in a job agent -- unnecessary attack surface and trust cost). It also must not fork ws:
+a copied subset drifts. The carve-out that stays in sync is a **profile inside ws** (ws is our own codebase):
+
+- `WS_PROFILE=career` (env or CLI flag) on the server and on `ws`:
+  1. **Import-level exclusion** -- irrelevant modules are never imported or registered: media sources, downloads,
+     torrents, Telegram files/bots, movies, transcribe, shopping/prices, papers, personal (Google is `gws`
+     separately), deep research, the human search UI. A tool that is not imported cannot be called, even via
+     `call`, and contributes nothing to the process.
+  2. **Advertised tools** -- only career-relevant ones: jobs (all source groups), reviews (employer), news, search,
+     fetch, browser, watch/alerts, crawl, wayback, knowledge, setup, server_status. Builds on the existing
+     `MCP_TOOLS`/`_advertised` machinery and the merged tool surface.
+  3. **CLI help filtering** -- `ws help` shows only the profile's verbs, so an agent reading the CLI never sees
+     media/torrent options.
+  4. **Profile test** -- a mode of `capability.py` asserting the profile: career tools answer, excluded tools are
+     absent. Runs in CI and at install.
+- **Sync = a version pin, not a copy.** The product repo installs ws as a pinned dependency (`uv tool install`
+  from the ws repo, or a git submodule at a tag) and runs it as `WS_PROFILE=career web-search-mcp` on its own
+  port (8766) with its own state dir. Upgrading the product = bump the pin; the profile semantics live upstream,
+  so both sides move together.
+- Personal setups may still run ws without a profile; the profile exists so the *product* is lean and safe.
+- Implementation home: ws itself (small change: a module registry consulted at startup -- the pieces already
+  exist). Spec this to the ws agent; jobhuntai only documents the profile name and required tool list.
+
 ## 19. Borrowed from (ideas; code only where MIT/Apache)
 
 career-ops (scan-outside-the-agent, follow-up cadence 7/3/1 days, voice DNA, anti-slop gate), career-ops-india
