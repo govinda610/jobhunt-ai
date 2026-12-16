@@ -6,8 +6,8 @@
       "exposure": "codemode"
     },
     "web-search": {
-      "url": "http://127.0.0.1:8766/mcp",
-      "description": "Career agent's own web-search-mcp instance (separate port, state dir and cookie jar from the user's personal instance). Capabilities the career bot uses: jobs (all sources incl. aitraining, experts, bounties), reviews employer, news, browser, fetch, search, watch. Reach it from bash as `ws` with MCP_URL=http://127.0.0.1:8766/mcp.",
+      "url": "http://127.0.0.1:8765/mcp",
+      "description": "The machine's ONE web-search-mcp instance, shared by the user and all career bots (same browser, same cookie jar, no duplicate containers). On a product/server install it runs with WS_PROFILE=career; on a personal Mac it runs full and the bot simply uses the career verbs via the `ws` CLI (MCP_URL=http://127.0.0.1:8765/mcp).",
       "exposure": "codemode"
     }
   }

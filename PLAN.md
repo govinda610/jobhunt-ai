@@ -404,8 +404,11 @@ stopped open-source bounties and became a recruiter). **Being added (requested):
 (Superprof, UrbanPro, TeacherOn, Pepper Content, Gengo, ProZ) and Himalayas' AI-training board. **Contra:** the career bot carries its own MCP config (`bot/mcp.json`, copied into the bot's workspace as
 `.pi/mcp.json` at P0 -- that file is per-bot and leaves the user's global `~/.pi/agent/mcp.json` untouched).
 It points at Contra's official server (`https://contra.com/mcp`; OAuth sign-in once; every write is
-prepare-and-confirm, i.e. the agent drafts and a person confirms). Also points the bot at its own ws instance
-(port 8766, own state dir), not the user's personal one.
+prepare-and-confirm, i.e. the agent drafts and a person confirms). It points the bot at the machine's ONE ws
+instance (127.0.0.1:8765), shared with the user: same browser, same cookie jar, no duplicate containers or
+instances. On a product/server install that single instance runs with `WS_PROFILE=career` (section 18b); on a
+personal Mac it runs full and the bot just uses the career verbs through the `ws` CLI. When deployed, the bot
+lives on the same host as its ws (Oracle), so the same localhost config works everywhere.
 
 ## 15. Who it serves
 
@@ -442,8 +445,13 @@ Lightsail is full) and never depend on the user's machines being on or the user 
 - **Portability rule:** everything we build must run on macOS, Ubuntu and Windows alike (Pots ships all three;
   `jh` and `ws` are stdlib Python; headless Chrome exists everywhere). No macOS-only paths (no osascript or
   AppleScript) in anything of ours; approvals always go through Telegram or a web page.
-- **Per person (`person.env`):** `POTS_HOME`, `PI_CODING_AGENT_DIR`, `MCP_PORT` (8765, 8766...), `WEB_MCP_STATE_DIR`,
-  `CHROME_PROFILE_DIR`, `CHROME_CDP_URL`, Telegram bot token, time zone. Set up in P0 so the second person is a copy.
+- **One ws per machine, shared.** All bots and the user hit the same ws instance and the same logged-in agent
+  Chrome (decided 2026-12-16: no second instance, no duplicate browser containers, locally or deployed; the bot
+  uses whichever ws is deployed on its host). Trade-off accepted: watchers/alerts state is shared, which is fine
+  for one account; when a second person joins, filter by watcher id rather than spawning instances.
+- **Per person (`person.env`):** `POTS_HOME`, `PI_CODING_AGENT_DIR`, `CHROME_PROFILE_DIR` (per person only where
+  two people need separate LinkedIn/Naukri logins), Telegram bot token, time zone. Set up in P0 so the second
+  person is a copy.
 
 ## 17. Operations and robustness
 
@@ -495,10 +503,10 @@ a copied subset drifts. The carve-out that stays in sync is a **profile inside w
   4. **Profile test** -- a mode of `capability.py` asserting the profile: career tools answer, excluded tools are
      absent. Runs in CI and at install.
 - **Sync = a version pin, not a copy.** The product repo installs ws as a pinned dependency (`uv tool install`
-  from the ws repo, or a git submodule at a tag) and runs it as `WS_PROFILE=career web-search-mcp` on its own
-  port (8766) with its own state dir. Upgrading the product = bump the pin; the profile semantics live upstream,
-  so both sides move together.
-- Personal setups may still run ws without a profile; the profile exists so the *product* is lean and safe.
+  from the ws repo, or a git submodule at a tag) and runs it as `WS_PROFILE=career web-search-mcp`. Upgrading the
+  product = bump the pin; the profile semantics live upstream, so both sides move together.
+- One ws instance per machine, shared (see section 16). The profile exists for product/lean installs; a personal
+  Mac may run ws without a profile and share it with the bot.
 - Implementation home: ws itself (small change: a module registry consulted at startup -- the pieces already
   exist). Spec this to the ws agent; jobhuntai only documents the profile name and required tool list.
 
