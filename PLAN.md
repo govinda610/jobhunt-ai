@@ -401,8 +401,9 @@ platforms, incl. their rates; the platforms' own sites are never crawled), `expe
 projects; GLG, AlphaSights and Guidepoint are invitation-only, so they have nothing to search), `bounties`
 (Kaggle + Opire). Topmate's real booking medians come through `ws jobs ... --salary`. **Dropped:** Algora (it
 stopped open-source bounties and became a recruiter). **Being added (requested):** India non-tech sources
-(Superprof, UrbanPro, TeacherOn, Pepper Content, Gengo, ProZ) and Himalayas' AI-training board. **Pending
-decision:** Contra (no public job list; its official MCP -- OAuth, approve-before-write -- is the only route).
+(Superprof, UrbanPro, TeacherOn, Pepper Content, Gengo, ProZ) and Himalayas' AI-training board. **Contra:** deferred to P6 (freelancing): it has no public job list, so its official MCP
+(OAuth sign-in once; every write is prepare-and-confirm, i.e. the agent drafts and a person confirms) will be
+added to `~/.pi/agent/mcp.json` when the freelance phase starts.
 
 ## 15. Who it serves
 
@@ -416,13 +417,14 @@ decision:** Contra (no public job list; its official MCP -- OAuth, approve-befor
 
 ## 16. Where it runs
 
-- **Start on the primary user's Mac, isolated.** Pots gets full control of the user account it runs as, so it runs under a
+- **Start locally on the primary user's Mac, isolated.** (Decided 2026-12-16: run locally first; move later to the
+  Oracle Cloud box -- AWS Lightsail is full. Infrastructure notes: `oracle-crawler/INFRA.md`.) Pots gets full control of the user account it runs as, so it runs under a
   separate macOS user (or a small Linux VM) with its own Chrome profile signed in to LinkedIn/Naukri/Gmail. The
   residential IP keeps those sessions safe. The Mac must stay awake (`pmset`/`caffeinate`) or the bot moves to an
   always-on home machine.
 - **Remote access is already solved by Telegram and Pots pages** (a Cloudflare quick tunnel), so a VPS is about
-  uptime, not access. If it comes: Pots + ws on the VPS, browser egress through home (`ws` egress), never a
-  datacenter-IP LinkedIn session.
+  uptime, not access. When the bot moves to Oracle: Pots + ws there, but the logged-in browser's traffic should still
+  exit from a residential IP (`ws` egress), never a datacenter IP, for LinkedIn/Naukri sessions.
 - **Per person (`person.env`):** `POTS_HOME`, `PI_CODING_AGENT_DIR`, `MCP_PORT` (8765, 8766...), `WEB_MCP_STATE_DIR`,
   `CHROME_PROFILE_DIR`, `CHROME_CDP_URL`, Telegram bot token, time zone. Set up in P0 so the second person is a copy.
   The screen tool is not used (CDP browser only), so bots never fight over one screen.
@@ -494,13 +496,12 @@ A `NOTICE` file credits them.
 
 ## 22. Open questions
 
-1. First host: separate macOS user on this Mac, a Linux VM, or the always-on Oracle box (a `ws` instance already
-   runs there; the bot's browser should stay on a residential IP either way).
+1. ~~First host~~ Decided: local on the Mac now (isolated account), Oracle later.
 2. LinkedIn: read-only plus messages you approve, or capped automated connects too?
 3. Paid sources (Apify actors, paid APIs): the new AI-training feed is free; anything paid still needs a yes/no.
 4. Models: which for the main bot, which for drafter/reviewer children?
 5. Second person's existing career agent: where are its files, so P7 can migrate them (see private/people.md)?
-6. Add Contra's official MCP to `~/.pi/agent/mcp.json`? (Recommended: yes.)
+6. ~~Contra MCP~~ Decided: defer to P6, then add its official MCP.
 7. Copy the Kaggle token to the Oracle `ws` instance's `.env`? (Recommended: yes.)
 8. Master CV: deferred by decision (2026-12-16) -- keep the canonical numbers, collect every resume file in
    `private/resumes/`, resolve the open questions later.
