@@ -1,0 +1,25 @@
+sources: naukri: 3, foundit: 3, ats: 2 (1 older than 14d dropped), remotive: 0
+
+== naukri ==
+Ai Ml Engineer · Optum · Hybrid - Hyderabad, Pune, Bengaluru · Not disclosed · 5-10 Yrs · Just Now · skills: Artificial Intelligence, Anomaly Detection, Tensorflow, Maintenance, Predictive, Predictive maintenance · https://www.naukri.com/job-listings-ai-ml-engineer-optum-hyderabad-pune-bengaluru-5-to-10-years-171226038977
+Software Engineer · Arista Networks · Hybrid - Bengaluru · Not disclosed · 1-2 Yrs · Just Now · skills: Development, Python, Rest, Software, Golang, Backend Development · https://www.naukri.com/job-listings-software-engineer-arista-networks-bengaluru-1-to-2-years-171226038874
+LLM Engineer - Manager · PwC Acceleration Center India · Hybrid - Kolkata, Hyderabad, Bengaluru · Not disclosed · 8-13 Yrs · Few Hours Ago · skills: Engineering, Engineering management, Artificial Intelligence, Management, Gen · https://www.naukri.com/job-listings-llm-engineer-manager-pwc-acceleration-center-india-kolkata-hyderabad-bengaluru-8-to-13-years-171126031593
+
+== foundit ==
+Senior Software Engineer - Machine Learning, Trust and Safety · mercari india · Bengaluru, India · 5-7 Years · Full time · 25 minutes ago · skills: Data Analysis, Content Moderation, Fraud Detection, Cloud Computing, Tensorflow, Machine Learning · https://www.foundit.in/job/senior-software-engineer-machine-learning-trust-and-safety-mercari-india-bengaluru-bangalore-70339279
+Machine Learning Engineer II, Enki · Amazon ASIN · Bengaluru, India · 3-5 Years · Full time · 33 minutes ago · skills: Data Pipelines, Model Deployment, Model Evaluation, Model Training, Code Reviews, Machine Learning · https://www.foundit.in/job/machine-learning-engineer-ii-enki-amazon-asin-bengaluru-bangalore-70336441
+Machine Learning Engineer II, Field AI Inference · Amazon ASIN · Bengaluru, India · 3-5 Years · Full time · 35 minutes ago · skills: Edge Devices, Performance Optimization, Machine Learning, Software Development, System Design, Scalability · https://www.foundit.in/job/machine-learning-engineer-ii-field-ai-inference-amazon-asin-bengaluru-bangalore-70336411
+
+== ats ==
+Associate Architect - Machine Learning Engineer · Quantiphi · IN KA Bengaluru · Posted Today · https://quantiphi.wd1.myworkdayjobs.com/Careers_at_Quantiphi/job/IN-KA-Bengaluru/Associate-Architect---Machine-Learning-Engineer_JR12371
+Staff, Machine Learning Engineer · Walmart · IN KA BANGALORE Home Office PTPP1 · Posted 6 Days Ago · https://walmart.wd504.myworkdayjobs.com/WalmartExternal/job/IN-KA-BANGALORE-Home-Office-PTPP1/Staff--Machine-Learning-Engineer_R-2727716
+
+sources: linkedin: 2, indeed: 2
+
+== linkedin ==
+Data and Applied Scientist · SAP · Bengaluru (Hybrid) · 27 minutes ago · https://www.linkedin.com/jobs/view/4493452882/
+Machine Learning Engineer · Deloitte · Bengaluru (Hybrid) · 2 days ago · https://www.linkedin.com/jobs/view/4500399441/
+
+== indeed ==
+Specialist, Data Science - AI Engineer Agentic Products - FDE · MSD · Hyderabad, Telangana · Just posted · skills: AI platforms (beyond public GP, AI-driven automation, AWS, Automation, Azure, Continuous delivery implementa · https://in.indeed.com/viewjob?jk=4e84d021699dc62b
+Principal ML Engineer · Sprinklr · Gurugram, Haryana · Just posted · skills: AI platforms (beyond public GP, Automation, Container orchestration, Containerisation systems, Continuous integration, Data caching · https://in.indeed.com/viewjob?jk=d83259d6ac7a309e

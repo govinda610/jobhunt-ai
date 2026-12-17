@@ -64,9 +64,26 @@ def is_stale(row, now):
     return row["state"] == "proposed" and now > parse(row["expires_at"])
 
 
+def require_no_cooldown(conn, kind, target, now):
+    """A company that rejected us is off limits for applications until its cooldown ends."""
+    if kind != "apply" or not target.startswith("job:"):
+        return
+    job_id = target.removeprefix("job:")
+    if not job_id.isdigit():
+        return
+    row = conn.execute(
+        "SELECT companies.name, companies.cooldown_until FROM jobs JOIN companies ON companies.id = jobs.company_id "
+        "WHERE jobs.id = ?",
+        (int(job_id),),
+    ).fetchone()
+    if row is not None and row["cooldown_until"] and parse(row["cooldown_until"]) > now:
+        raise Refused(f"company {row['name']} is in cooldown until {row['cooldown_until'][:10]}")
+
+
 def propose(conn, prefs, kind, target, summary=None, payload_path=None):
     key = f"{kind}:{target}"
     now = utc_now()
+    require_no_cooldown(conn, kind, target, now)
     existing = conn.execute("SELECT * FROM events WHERE idem_key = ?", (key,)).fetchone()
     live = ("proposed", "approved", "done")
     if existing is not None and existing["state"] in live and not is_stale(existing, now):

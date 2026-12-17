@@ -1,5 +1,95 @@
-"""Placeholder: replaced by its owner (docs/P1-jh-spec.md)."""
+"""`jh due`: what needs you now or soon. With --wake, one summary wake when anything is due."""
+
+import os
+import shlex
+import subprocess
+from datetime import timedelta
+
+from jh.shared import UsageError, open_db, require_workspace
+from jh.timeutil import iso, utc_now
+
+DEFAULT_WAKE_COMMAND = "pots wake --from jh-due --note"
+CLOSED_STAGES = ("accepted", "rejected", "withdrawn", "ghosted")
+SUMMARY_WORDS = {
+    "follow_ups": ("follow-up", "follow-ups"),
+    "assessments": ("assessment", "assessments"),
+    "offers": ("offer expiring", "offers expiring"),
+    "proposals": ("proposal expiring", "proposals expiring"),
+    "overdue_invoices": ("overdue invoice", "overdue invoices"),
+}
+
+
+def application_rows(conn, column, cutoff):
+    """Applications whose `column` date is at or before `cutoff`; overdue ones count too."""
+    rows = conn.execute(
+        f"""SELECT a.id AS application_id, a.job_id, a.stage, a.{column} AS due_at, j.title, co.name AS company
+            FROM applications a
+            JOIN jobs j ON j.id = a.job_id
+            LEFT JOIN companies co ON co.id = j.company_id
+            WHERE a.{column} <= ?
+            ORDER BY a.{column}""",
+        (cutoff,),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def proposal_rows(conn, cutoff):
+    rows = conn.execute(
+        """SELECT id AS event_id, kind, target, summary, expires_at
+           FROM events WHERE state = 'proposed' AND expires_at <= ? ORDER BY expires_at""",
+        (cutoff,),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def invoice_rows(conn, cutoff):
+    rows = conn.execute(
+        """SELECT id AS gig_id, client, url, invoice_no, amount, currency, due
+           FROM gigs WHERE status = 'invoiced' AND due <= ? ORDER BY due""",
+        (cutoff,),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def summarize(result):
+    parts = []
+    for key, (singular, plural) in SUMMARY_WORDS.items():
+        count = len(result[key])
+        if count:
+            parts.append(f"{count} {singular if count == 1 else plural}")
+    total = result["count"]
+    return f"{total} {'item' if total == 1 else 'items'} due: {', '.join(parts)}"
+
+
+def run_wake(summary):
+    command = shlex.split(os.environ.get("JH_WAKE_CMD", DEFAULT_WAKE_COMMAND)) + [summary]
+    try:
+        completed = subprocess.run(command, capture_output=True, text=True)
+    except FileNotFoundError:
+        raise UsageError(f"wake command not found: {command[0]}") from None
+    if completed.returncode != 0:
+        raise UsageError(f"wake command exited {completed.returncode}: {completed.stderr.strip()}")
+
+
+def cmd_due(args):
+    home = require_workspace(args)
+    now = utc_now()
+    with open_db(home) as conn:
+        follow_ups = [row for row in application_rows(conn, "next_action_at", iso(now)) if row["stage"] not in CLOSED_STAGES]
+        result = {
+            "follow_ups": follow_ups,
+            "assessments": application_rows(conn, "assessment_due", iso(now + timedelta(hours=48))),
+            "offers": application_rows(conn, "offer_expires", iso(now + timedelta(hours=72))),
+            "proposals": proposal_rows(conn, iso(now + timedelta(hours=6))),
+            "overdue_invoices": invoice_rows(conn, iso(now)),
+        }
+    result["count"] = sum(len(items) for items in result.values())
+    if args.wake and result["count"]:
+        run_wake(summarize(result))
+    return result
 
 
 def register(commands, common):
-    pass
+    due = commands.add_parser("due", parents=[common], help="follow-ups, assessments, offers, proposals, invoices")
+    due.add_argument("--wake", action="store_true", help="wake the bot once if anything is due")
+    due.set_defaults(handler=cmd_due)

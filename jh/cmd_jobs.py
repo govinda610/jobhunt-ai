@@ -1,5 +1,294 @@
-"""Placeholder: replaced by its owner (docs/P1-jh-spec.md)."""
+"""`jh company`, `jh add`, `jh list`, `jh show`, `jh mark`, `jh label` and `jh app`: companies, jobs, applications."""
+
+from datetime import timedelta
+from pathlib import Path
+
+from jh import act, jobs_store as store
+from jh.shared import UsageError, open_db, require_workspace
+from jh.timeutil import iso, utc_now
+
+COMPANY_FLAGS = ("tier", "ats", "slug", "careers_url", "employer_type", "notes")
+COMPANY_SETTABLE = ("tier", "ats", "slug", "careers_url", "employer_type", "status", "cooldown_until", "card_path",
+                    "notes")
+JOB_FIELDS = ("location", "country", "remote", "comp_text", "exp_text", "posted_at")
+APPLICATION_SETTABLE = ("channel", "resume_variant", "archive_path", "assessment_due", "offer_expires",
+                        "next_action_at")
+APPLICATION_DATES = ("assessment_due", "offer_expires", "next_action_at")
+LABELS = {"+1": 1, "-1": -1, "0": 0}
+FOLLOW_UP_DAYS = 3
+COOLDOWN_DAYS = 180
+
+
+def chosen(args, names):
+    """The flags the user actually passed, keyed by column name (0 counts as passed)."""
+    return {name: getattr(args, name) for name in names if getattr(args, name) is not None}
+
+
+def parse_pairs(pairs, settable):
+    """KEY=VALUE arguments as a dict. An empty value clears the field."""
+    changes = {}
+    for pair in pairs:
+        key, separator, value = pair.partition("=")
+        if not separator:
+            raise UsageError(f"expected KEY=VALUE, got {pair!r}")
+        if key not in settable:
+            raise UsageError(f"cannot set {key!r}; settable keys: {', '.join(settable)}")
+        changes[key] = value or None
+    return changes
+
+
+def parse_dates(changes, columns):
+    for column in columns:
+        if changes.get(column):
+            changes[column] = store.parse_stamp(changes[column])
+    return changes
+
+
+def read_description(path):
+    try:
+        return Path(path).read_text()
+    except OSError as error:
+        raise UsageError(f"cannot read description: {error}") from error
+
+
+def company_add(args):
+    with open_db(require_workspace(args)) as conn:
+        created = store.find_company(conn, args.name) is None
+        company_id = store.upsert_company(conn, args.name)
+        store.update_row(conn, "companies", company_id, {**chosen(args, COMPANY_FLAGS), "updated_at": iso(utc_now())})
+    return {"id": company_id, "name": args.name, "created": created}
+
+
+def company_list(args):
+    where, params = store.where_clause({"tier = ?": args.tier})
+    with open_db(require_workspace(args)) as conn:
+        rows = conn.execute(
+            f"SELECT id, name, tier, ats, status, cooldown_until FROM companies WHERE {where} ORDER BY name",
+            params,
+        ).fetchall()
+    return {"companies": [dict(row) for row in rows]}
+
+
+def company_show(args):
+    with open_db(require_workspace(args)) as conn:
+        company = store.get_company(conn, args.name)
+        company_id = company["id"]
+        jobs = conn.execute("SELECT COUNT(*) FROM jobs WHERE company_id = ?", (company_id,)).fetchone()[0]
+        contacts = conn.execute("SELECT COUNT(*) FROM contacts WHERE company_id = ?", (company_id,)).fetchone()[0]
+        applications = conn.execute(
+            "SELECT COUNT(*) FROM applications JOIN jobs ON jobs.id = applications.job_id WHERE jobs.company_id = ?",
+            (company_id,),
+        ).fetchone()[0]
+    return {**dict(company), "jobs": jobs, "contacts": contacts, "applications": applications}
+
+
+def company_set(args):
+    changes = parse_pairs(args.pairs, COMPANY_SETTABLE)
+    if "tier" in changes and changes["tier"] not in store.TIERS:
+        raise UsageError(f"tier must be one of {', '.join(store.TIERS)}")
+    parse_dates(changes, ("cooldown_until",))
+    with open_db(require_workspace(args)) as conn:
+        company = store.get_company(conn, args.name)
+        store.update_row(conn, "companies", company["id"], {**changes, "updated_at": iso(utc_now())})
+    return {"id": company["id"], "updated": sorted(changes)}
+
+
+def job_add(args):
+    fields = parse_dates(chosen(args, JOB_FIELDS), ("posted_at",))
+    if args.description_file:
+        fields["description"] = read_description(args.description_file)
+    with open_db(require_workspace(args)) as conn:
+        job_id, created = store.upsert_job(conn, args.url, title=args.title, company=args.company,
+                                           source=args.source, **fields)
+    return {"id": job_id, "created": created}
+
+
+def job_list(args):
+    where, params = store.where_clause({
+        "j.status = ?": args.status,
+        "j.fit >= ?": args.min_fit,
+        "c.name = ?": args.company,
+        "j.freshness = ?": args.freshness,
+    })
+    with open_db(require_workspace(args)) as conn:
+        rows = conn.execute(
+            f"""SELECT j.id, j.title, c.name AS company, j.location, j.fit, j.ghost, j.freshness, j.status,
+                       j.canonical_url AS url
+                FROM jobs j LEFT JOIN companies c ON c.id = j.company_id
+                WHERE {where}
+                ORDER BY j.fit IS NULL, j.fit DESC, j.first_seen DESC, j.id DESC
+                LIMIT ?""",
+            [*params, args.limit],
+        ).fetchall()
+    return {"jobs": [dict(row) for row in rows]}
+
+
+def job_show(args):
+    with open_db(require_workspace(args)) as conn:
+        job = store.get_row(conn, "jobs", args.id, "job")
+        company = conn.execute("SELECT name FROM companies WHERE id = ?", (job["company_id"],)).fetchone()
+        application = conn.execute("SELECT * FROM applications WHERE job_id = ?", (job["id"],)).fetchone()
+    return {
+        **dict(job),
+        "company": None if company is None else company["name"],
+        "application": None if application is None else dict(application),
+    }
+
+
+def job_mark(args):
+    with open_db(require_workspace(args)) as conn:
+        job = store.get_row(conn, "jobs", args.id, "job")
+        store.update_row(conn, "jobs", job["id"], {"status": args.status})
+        act.log_event(conn, "job_status", target=f"job:{job['id']}", summary=f"{job['status']} -> {args.status}")
+    return {"id": job["id"], "status": args.status}
+
+
+def job_label(args):
+    label = LABELS[args.label]
+    with open_db(require_workspace(args)) as conn:
+        job = store.get_row(conn, "jobs", args.id, "job")
+        store.update_row(conn, "jobs", job["id"], {"label": label})
+        act.log_event(conn, "job_label", target=f"job:{job['id']}", summary=f"label {args.label}")
+    return {"id": job["id"], "label": label}
+
+
+def app_new(args):
+    with open_db(require_workspace(args)) as conn:
+        job = store.get_row(conn, "jobs", args.job_id, "job")
+        existing = conn.execute("SELECT * FROM applications WHERE job_id = ?", (job["id"],)).fetchone()
+        if existing is not None:
+            return {"id": existing["id"], "job_id": job["id"], "stage": existing["stage"], "created": False}
+        now = iso(utc_now())
+        cursor = conn.execute(
+            "INSERT INTO applications (job_id, channel, resume_variant, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            (job["id"], args.channel, args.variant, now, now),
+        )
+        store.update_row(conn, "jobs", job["id"], {"status": "applying"})
+    return {"id": cursor.lastrowid, "job_id": job["id"], "stage": "preparing", "created": True}
+
+
+def app_stage(args):
+    now = utc_now()
+    with open_db(require_workspace(args)) as conn:
+        application = store.get_row(conn, "applications", args.id, "application")
+        job = store.get_row(conn, "jobs", application["job_id"], "job")
+        changes = {"stage": args.stage, "updated_at": iso(now)}
+        if args.stage == "applied":
+            changes["next_action_at"] = iso(now + timedelta(days=FOLLOW_UP_DAYS))
+            store.update_row(conn, "jobs", job["id"], {"status": "applied"})
+        if args.stage == "rejected" and job["company_id"] is not None:
+            store.update_row(conn, "companies", job["company_id"], {
+                "cooldown_until": iso(now + timedelta(days=COOLDOWN_DAYS)),
+                "status": "cooldown",
+                "updated_at": iso(now),
+            })
+        store.update_row(conn, "applications", application["id"], changes)
+        summary = f"{application['stage']} -> {args.stage}" + (f": {args.note}" if args.note else "")
+        act.log_event(conn, "app_stage", target=f"app:{application['id']}", summary=summary)
+    return {"id": application["id"], "stage": args.stage}
+
+
+def app_list(args):
+    where, params = store.where_clause({"a.stage = ?": args.stage})
+    with open_db(require_workspace(args)) as conn:
+        rows = conn.execute(
+            f"""SELECT a.id, a.job_id, j.title, a.stage, a.channel, a.next_action_at, a.assessment_due,
+                       a.offer_expires
+                FROM applications a JOIN jobs j ON j.id = a.job_id
+                WHERE {where}
+                ORDER BY a.updated_at DESC, a.id DESC""",
+            params,
+        ).fetchall()
+    return {"applications": [dict(row) for row in rows]}
+
+
+def app_set(args):
+    changes = parse_dates(parse_pairs(args.pairs, APPLICATION_SETTABLE), APPLICATION_DATES)
+    with open_db(require_workspace(args)) as conn:
+        application = store.get_row(conn, "applications", args.id, "application")
+        store.update_row(conn, "applications", application["id"], {**changes, "updated_at": iso(utc_now())})
+    return {"id": application["id"], "updated": sorted(changes)}
 
 
 def register(commands, common):
-    pass
+    company = commands.add_parser("company", help="companies").add_subparsers(dest="action", required=True)
+    add = company.add_parser("add", parents=[common])
+    add.add_argument("name")
+    add.add_argument("--tier", choices=store.TIERS)
+    add.add_argument("--ats")
+    add.add_argument("--slug")
+    add.add_argument("--careers-url")
+    add.add_argument("--type", dest="employer_type")
+    add.add_argument("--notes")
+    add.set_defaults(handler=company_add)
+
+    listing = company.add_parser("list", parents=[common])
+    listing.add_argument("--tier", choices=store.TIERS)
+    listing.set_defaults(handler=company_list)
+
+    show = company.add_parser("show", parents=[common])
+    show.add_argument("name")
+    show.set_defaults(handler=company_show)
+
+    setter = company.add_parser("set", parents=[common])
+    setter.add_argument("name")
+    setter.add_argument("pairs", nargs="+", metavar="KEY=VALUE")
+    setter.set_defaults(handler=company_set)
+
+    job_add_parser = commands.add_parser("add", parents=[common], help="add a job by URL")
+    job_add_parser.add_argument("url")
+    job_add_parser.add_argument("--title")
+    job_add_parser.add_argument("--company")
+    job_add_parser.add_argument("--location")
+    job_add_parser.add_argument("--country")
+    job_add_parser.add_argument("--remote", type=int, choices=(0, 1))
+    job_add_parser.add_argument("--comp-text")
+    job_add_parser.add_argument("--exp-text")
+    job_add_parser.add_argument("--posted-at")
+    job_add_parser.add_argument("--description-file", metavar="PATH")
+    job_add_parser.add_argument("--source")
+    job_add_parser.set_defaults(handler=job_add)
+
+    listing_jobs = commands.add_parser("list", parents=[common], help="jobs, best fit first")
+    listing_jobs.add_argument("--status", choices=store.JOB_STATUSES)
+    listing_jobs.add_argument("--min-fit", type=int)
+    listing_jobs.add_argument("--company")
+    listing_jobs.add_argument("--freshness", choices=store.FRESHNESS)
+    listing_jobs.add_argument("--limit", type=int, default=20)
+    listing_jobs.set_defaults(handler=job_list)
+
+    show_job = commands.add_parser("show", parents=[common], help="one job, with its company and application")
+    show_job.add_argument("id", type=int)
+    show_job.set_defaults(handler=job_show)
+
+    mark = commands.add_parser("mark", parents=[common], help="set a job's status")
+    mark.add_argument("id", type=int)
+    mark.add_argument("status", choices=store.JOB_STATUSES)
+    mark.set_defaults(handler=job_mark)
+
+    label = commands.add_parser("label", parents=[common], help="label a job +1, -1 or 0")
+    label.add_argument("id", type=int)
+    label.add_argument("label", choices=tuple(LABELS))
+    label.set_defaults(handler=job_label)
+
+    app = commands.add_parser("app", help="applications").add_subparsers(dest="action", required=True)
+    new = app.add_parser("new", parents=[common])
+    new.add_argument("job_id", type=int)
+    new.add_argument("--channel")
+    new.add_argument("--variant")
+    new.set_defaults(handler=app_new)
+
+    stage = app.add_parser("stage", parents=[common])
+    stage.add_argument("id", type=int)
+    stage.add_argument("stage", choices=store.STAGES)
+    stage.add_argument("--note")
+    stage.set_defaults(handler=app_stage)
+
+    listing_apps = app.add_parser("list", parents=[common])
+    listing_apps.add_argument("--stage", choices=store.STAGES)
+    listing_apps.set_defaults(handler=app_list)
+
+    app_setter = app.add_parser("set", parents=[common])
+    app_setter.add_argument("id", type=int)
+    app_setter.add_argument("pairs", nargs="+", metavar="KEY=VALUE")
+    app_setter.set_defaults(handler=app_set)
