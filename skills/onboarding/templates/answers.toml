@@ -1,0 +1,10 @@
+# Standing answers for application forms. Only these may be filled in automatically.
+# A question not listed here is asked to the person, never guessed.
+# Self-identification answers are never auto-filled: set them only if the person writes them here.
+
+work_authorisation = ""          # e.g. "Indian citizen, no sponsorship needed for India"
+relocation = ""                  # willing to relocate: yes / no / conditions
+notice_period = ""               # e.g. "60 days, buyout possible"
+current_pay_script = ""          # the sentence the person uses when asked current pay
+expected_pay_script = ""         # the sentence the person uses when asked expected pay
+self_identification = ""         # only if the person sets it here; otherwise leave empty

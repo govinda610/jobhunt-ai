@@ -1,0 +1,62 @@
+---
+name: weekly-review
+description: Run the weekly review of the search. Read the funnel, reply rates by channel, source and resume variant, pay-band drift, source yield, companies worth adding and career-layer gaps from the database and the pay and source files, then propose any change for approval. Use on the Sunday weekly-review routine, or when the person asks how the search is going, what is working, or what to change.
+---
+# Weekly review: what is working, what to change
+
+## When
+- The Sunday 10:00 routine (a child), always.
+- The person asks how the search is going, what converts, or what to change.
+
+The review reads everything and changes nothing on its own. Searches, scoring weights, caps, modes and the watchlist
+change only through an approved proposal.
+
+## Steps
+1. **Set the bar from the person's preferences.** Work from the workspace folder.
+   `grep -E '^(fit_bar|ghost_ceiling)' profile/preferences.toml`. If either is missing, stop and ask the person.
+2. **Run the queries.** `SKILL_DIR` is the folder that holds this SKILL.md (for the installed copy, `~/.pi/agent/skills/weekly-review`).
+   ```
+   BAR=$(grep -E '^fit_bar' profile/preferences.toml | grep -oE '[0-9]+')
+   GHOST=$(grep -E '^ghost_ceiling' profile/preferences.toml | grep -oE '[0-9]+')
+   mkdir -p out/weekly
+   sed -e "s/@fit_bar 60/@fit_bar $BAR/" -e "s/@ghost_ceiling 70/@ghost_ceiling $GHOST/" SKILL_DIR/queries.sql \
+     | sqlite3 -header -column jh.db > out/weekly/$(date +%F).txt
+   ```
+   The queries are read-only (`PRAGMA query_only` is set in the file). Do not use `sqlite3 -readonly`: it fails on this
+   WAL database when nothing else has it open. Check the output file for `Error`; a block that errors is reported, not skipped.
+3. **Read the blocks** in `out/weekly/DATE.txt`. Block 1-2 funnel, 3 reply rates, 4 pay drift, 5 source yield, 6 weekly
+   volume, 7 freshness of live jobs, 8 companies to add, 9 career layer, 10 approvals, 11 freelance.
+   Any group with fewer than 5 sent applications is "too few to judge". Never rank it.
+4. **Sources.** Block 5 shows each source's last run. Do not run `jh source health` here: it tests every source and
+   writes state. Failing sources are the sources routine's job. For the registry, `jh source list --json` is read-only.
+5. **Companies to add.** Block 8 gives up to five companies with two or more jobs above the bar in 30 days. Pick three to five
+   with a reason each (role fit, pay band from `pay/`, hiring pattern, reviews from `ws reviews employer "NAME"` if the
+   company card lacks them). Propose them to the person in the review; add with `jh company add "NAME" --tier watching --type TYPE --notes "why"`
+   only after the person says yes.
+6. **Career layer.** Block 9 shows which parts of fit cost points on jobs above the bar that are not being pursued. For a
+   part that is weak across many jobs (skills, experience), propose one public artifact that closes it (a project with a
+   write-up, a portfolio page, a certification the person picks) and name the target roles it unlocks. Ask; do not plan it yourself.
+7. **Changes are proposals.** For any change to searches, weights, caps or modes, write `out/weekly/change-DATE.md` with the
+   current value, the proposed value and the evidence (block and numbers). Then
+   `jh act propose --kind profile_edit --target prefs:search --summary "ONE LINE CHANGE" --payload out/weekly/change-DATE.md --json`.
+   Follow the approval flow in AGENTS.md. After approval, edit `profile/preferences.toml` and record `jh act done EVENT_ID`.
+8. **Write the review** from `templates/review-outline.md` to `out/weekly/review-DATE.md`, then send the decision-first summary to the person.
+
+## Approvals
+- The review itself: no approval (read-only queries, files in `out/`).
+- Search, weight, cap, mode or watchlist changes: `profile_edit` proposal, ask, always. Never auto.
+- Adding a company the person has agreed to: no approval needed once they say yes.
+
+## Output
+Decision first, under 8 lines:
+`Week 51: 4 applications, 2 replies (50%), both from the portal channel with the data-science variant. Too few to judge the
+other variants. Pay: data-science median INR 24 L CTC (last 90 days), 2 observations. Naukri source kept 7% of its last run.
+Consider adding GLOBEX (3 jobs above the bar). Approve a change to the analytics search?`
+
+## Pitfalls
+- Three applications are not a rate. Say "too few" and show the counts.
+- Pay: compare only the same basis (ctc, in_hand, net). A single listing is not a band.
+- Our own stage moves are not replies. The query already excludes them; do not add them back.
+- Do not tune weights or searches from one week. Propose, and let the person decide.
+- A ghosted application is set by the person after an agreed wait (`jh app stage ID ghosted`), not by the review.
+- The review is a record for the person: the file in `out/weekly/` is the source of truth; the chat message is the summary.

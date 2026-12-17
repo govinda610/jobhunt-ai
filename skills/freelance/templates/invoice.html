@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Invoice {{invoice_no}}</title>
+<style>
+  @page { size: A4; margin: 16mm; }
+  body { font-family: Arial, Helvetica, sans-serif; font-size: 11pt; color: #111; margin: 0; }
+  h1 { font-size: 20pt; margin: 0 0 6pt 0; letter-spacing: 0.5pt; }
+  .row { display: flex; justify-content: space-between; gap: 16pt; }
+  .block { line-height: 1.4; }
+  .label { color: #555; font-size: 9pt; text-transform: uppercase; }
+  table { width: 100%; border-collapse: collapse; margin-top: 14pt; }
+  th, td { border-bottom: 1px solid #ccc; padding: 6pt 4pt; text-align: left; vertical-align: top; }
+  th.num, td.num { text-align: right; white-space: nowrap; }
+  .totals { width: 45%; margin-left: auto; margin-top: 10pt; }
+  .totals td { border-bottom: none; padding: 3pt 4pt; }
+  .total-due td { font-weight: bold; border-top: 2px solid #111; }
+  .note { font-size: 9pt; color: #333; margin-top: 14pt; line-height: 1.4; }
+</style>
+</head>
+<body>
+
+<div class="row">
+  <div class="block">
+    <h1>TAX INVOICE</h1>
+    <div><span class="label">Invoice no.</span> {{invoice_no}}</div>
+    <div><span class="label">Invoice date</span> {{invoice_date}}</div>
+    <div><span class="label">Due date</span> {{due_date}}</div>
+    <div><span class="label">Place of supply</span> {{place_of_supply_state}} ({{place_of_supply_code}})</div>
+  </div>
+  <div class="block" style="text-align: right;">
+    <strong>{{supplier_name}}</strong><br>
+    {{supplier_address_line_1}}<br>
+    {{supplier_address_line_2}}, {{supplier_city}} {{supplier_pincode}}<br>
+    {{supplier_state}} ({{supplier_state_code}}), {{supplier_country}}<br>
+    <span class="label">GSTIN</span> {{supplier_gstin}}<br>
+    <span class="label">PAN</span> {{supplier_pan}}<br>
+    {{supplier_email}} · {{supplier_phone}}
+  </div>
+</div>
+
+<div class="row" style="margin-top: 18pt;">
+  <div class="block">
+    <span class="label">Bill to</span><br>
+    <strong>{{client_legal_name}}</strong><br>
+    {{client_address_line_1}}<br>
+    {{client_city}} {{client_postcode}}<br>
+    {{client_country}}<br>
+    <span class="label">Client tax ID</span> {{client_tax_id_or_none}}
+  </div>
+  <div class="block" style="text-align: right;">
+    <span class="label">Engagement</span><br>
+    {{gig_reference_or_contract_date}}<br>
+    <span class="label">Period</span> {{period_from}} to {{period_to}}
+  </div>
+</div>
+
+<table>
+  <thead>
+    <tr>
+      <th>Description</th>
+      <th>SAC / HSN</th>
+      <th class="num">Qty</th>
+      <th class="num">Rate</th>
+      <th class="num">Amount ({{currency}})</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>{{line_item_description}}</td>
+      <td>{{sac_code_placeholder}}</td>
+      <td class="num">{{quantity}} {{unit}}</td>
+      <td class="num">{{rate}}</td>
+      <td class="num">{{line_amount}}</td>
+    </tr>
+  </tbody>
+</table>
+
+<table class="totals">
+  <tr><td>Taxable value</td><td class="num">{{taxable_value}}</td></tr>
+  <tr><td>IGST {{igst_rate}}%</td><td class="num">{{igst_amount}}</td></tr>
+  <tr><td>CGST {{cgst_rate}}%</td><td class="num">{{cgst_amount}}</td></tr>
+  <tr><td>SGST {{sgst_rate}}%</td><td class="num">{{sgst_amount}}</td></tr>
+  <tr class="total-due"><td>Total due</td><td class="num">{{total_due}} {{currency}}</td></tr>
+</table>
+
+<div class="note">
+  <strong>Tax treatment.</strong> {{tax_treatment_note}}<br>
+  For an export of services, use: "Supply meant for export under Letter of Undertaking (LUT) without payment of IGST."
+  Leave the placeholder and confirm the wording with the accountant before first use.<br>
+  <strong>GSTIN, SAC/HSN and LUT reference are placeholders until confirmed.</strong>
+</div>
+
+<div class="note">
+  <strong>Payment.</strong> Pay {{total_due}} {{currency}} by {{due_date}} to:<br>
+  Account name: {{bank_account_name}} · Bank: {{bank_name}} · Account / IBAN: {{bank_account_number}}
+  · SWIFT / IFSC: {{bank_code}}<br>
+  Or via {{payment_platform_if_any}}. {{late_fee_sentence_from_contract}}
+</div>
+
+<div class="note">Thank you for working with us. Questions about this invoice: {{supplier_email}}.</div>
+
+</body>
+</html>
