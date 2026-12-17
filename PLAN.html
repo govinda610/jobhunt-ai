@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JobHuntAI v6: the plan at a glance</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1b2430;--mute:#53606f;--line:#dde2e9;--accent:#1f5fbf;--accent-bg:#e6effb;--ok:#17653a;--ok-bg:#e3f4ea;--warn:#8a5300;--warn-bg:#fdf1dc;--bad:#a12622;--bad-bg:#fbe5e3;--people:#6a3fa0;--people-bg:#efe7f9;--r:10px}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;overflow-x:hidden}
+a{color:var(--accent)}
+.layout{display:flex;align-items:flex-start;max-width:1320px;margin:0 auto}
+nav{position:sticky;top:0;width:230px;flex:none;height:100vh;overflow:auto;padding:24px 16px;border-right:1px solid var(--line)}
+nav .brand{font-weight:700;font-size:15px;margin-bottom:14px}
+nav ol{list-style:none;margin:0;padding:0}
+nav a{display:block;padding:6px 10px;border-radius:6px;color:var(--mute);text-decoration:none;font-size:14px}
+nav a:hover,nav a:focus{background:var(--accent-bg);color:var(--accent)}
+nav summary{display:none}
+main{flex:1;min-width:0;padding:0 32px 80px}
+section{padding-top:44px;scroll-margin-top:0}
+h1{font-size:34px;line-height:1.15;margin:0 0 12px}
+h2{font-size:25px;margin:0 0 6px}
+h3{font-size:17px;margin:22px 0 8px}
+.sub{color:var(--mute);margin:0 0 18px;max-width:70ch}
+.ref{font-size:12px;color:var(--mute);background:#eceff3;border-radius:4px;padding:1px 6px;font-weight:600;white-space:nowrap}
+.hero{padding:40px 0 8px}
+.eyebrow{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:700}
+.lede{font-size:19px;max-width:62ch;color:#2c3745}
+.grid{display:grid;gap:14px}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px}
+.card h3{margin-top:0}
+.card p{margin:6px 0}
+.tag{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:2px 10px;margin:2px 4px 2px 0}
+.t-blue{background:var(--accent-bg);color:var(--accent)}
+.t-ok{background:var(--ok-bg);color:var(--ok)}
+.t-warn{background:var(--warn-bg);color:var(--warn)}
+.t-bad{background:var(--bad-bg);color:var(--bad)}
+.t-ppl{background:var(--people-bg);color:var(--people)}
+.t-gray{background:#e9edf2;color:#3b4654}
+.blocks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:18px}
+.blk{background:var(--card);border:1px solid var(--line);border-top:4px solid var(--accent);border-radius:var(--r);padding:14px}
+.blk b{display:block;font-size:15px}
+.blk code{font-size:12px}
+.blk p{margin:6px 0 0;font-size:14px;color:var(--mute)}
+.blk.b2{border-top-color:var(--people)}.blk.b3{border-top-color:var(--ok)}.blk.b4{border-top-color:var(--warn)}
+.stack{margin-top:12px;border:1px dashed #9fb0c6;border-radius:var(--r);padding:12px 14px;background:#fbfcfe;font-size:14px}
+.stack .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0}
+.arrow{color:var(--mute);font-weight:700}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em;background:#eceff3;padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+pre{background:#1d2633;color:#e8edf4;padding:14px;border-radius:var(--r);overflow:auto;font-size:13px;line-height:1.45;max-width:100%}
+.phone{max-width:380px;margin:0 auto;background:#dfe7ef;border-radius:26px;padding:14px;border:1px solid #c5d0dc}
+.phone .bar{font-size:12px;color:#44515f;text-align:center;margin-bottom:8px;font-weight:600}
+.bub{background:#fff;border-radius:14px 14px 14px 4px;padding:12px 14px;font-size:14.5px;box-shadow:0 1px 1px rgba(0,0,0,.08)}
+.bub p{margin:3px 0}
+.bub .time{font-size:11px;color:#6b7785;text-align:right}
+.btns{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:6px}
+.btns span{background:#cfdcec;color:#173b6e;text-align:center;border-radius:8px;padding:7px 2px;font-size:13px;font-weight:600}
+.rhythm{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.rhythm .card{border-top:4px solid var(--accent)}
+.clock{font-size:22px;font-weight:700;color:var(--accent)}
+.flow{list-style:none;margin:0;padding:0}
+.flow li{position:relative;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:0 0 18px;font-size:14.5px}
+.flow li:not(:last-child)::after{content:"\2193";position:absolute;left:50%;bottom:-19px;transform:translateX(-50%);color:var(--mute);font-weight:700;line-height:18px}
+.flow.jobs li{border-left:4px solid var(--accent)}
+.flow.ppl li{border-left:4px solid var(--people)}
+.ladder{display:flex;flex-direction:column;gap:6px;max-width:640px}
+.rung{display:flex;gap:12px;align-items:center;border-radius:8px;padding:10px 14px;font-size:15px}
+.rung .n{font-weight:800;font-size:18px;min-width:22px}
+.rung small{display:block;color:var(--mute);font-size:12.5px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 4px}
+.chip{border-radius:8px;padding:6px 11px;font-size:14px;font-weight:600}
+.src{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.src span{background:#eef1f5;border:1px solid var(--line);border-radius:6px;padding:2px 8px;font-size:13px}
+table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:var(--r);font-size:14.5px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:#eef1f5;font-size:13px}
+.tw{overflow-x:auto;border-radius:var(--r)}
+.er{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.ent{background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden;font-size:13.5px}
+.ent h4{margin:0;padding:6px 12px;background:var(--accent);color:#fff;font-size:14px}
+.ent.hub h4{background:var(--people)}
+.ent p{margin:0;padding:8px 12px;color:#2c3745}
+.ent .rel{border-top:1px dashed var(--line);color:var(--mute);font-size:12.5px}
+.tl{position:relative;margin:10px 0 0;padding-left:26px;border-left:3px solid #b9c7da}
+.ph{position:relative;background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:12px 16px;margin:0 0 14px}
+.ph::before{content:"";position:absolute;left:-36px;top:18px;width:15px;height:15px;border-radius:50%;background:var(--accent);border:3px solid var(--bg)}
+.ph h3{margin:0 0 4px;font-size:16px}
+.done{margin-top:8px;background:var(--ok-bg);color:#124c2c;border-radius:6px;padding:6px 10px;font-size:13.5px}
+.done b{text-transform:uppercase;font-size:11.5px;letter-spacing:.05em}
+footer{margin-top:50px;color:var(--mute);font-size:13px}
+@media (max-width:1000px){.blocks,.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.g3,.er,.rhythm{grid-template-columns:1fr 1fr}}
+@media (max-width:760px){
+.layout{display:block}
+nav{position:static;width:auto;height:auto;border:0;border-bottom:1px solid var(--line);padding:10px 16px;background:#fff}
+nav .brand{display:none}
+nav summary{display:block;font-weight:700;cursor:pointer;padding:6px 0}
+nav ol{margin-top:6px}
+main{padding:0 16px 60px}
+h1{font-size:27px}h2{font-size:22px}.lede{font-size:17px}
+.blocks,.g2,.g3,.g4,.er,.rhythm{grid-template-columns:1fr}
+.tl{padding-left:22px}.ph::before{left:-32px}
+}
+@media (min-width:761px){nav details>summary{display:none}nav details>ol{display:block}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav aria-label="Sections">
+<div class="brand">JobHuntAI v6</div>
+<details id="navd" open>
+<summary>Sections</summary>
+<ol>
+<li><a href="#hero">Overview</a></li>
+<li><a href="#day">A day with the agent</a></li>
+<li><a href="#engines">Two engines</a></li>
+<li><a href="#referrals">Referrals</a></li>
+<li><a href="#approvals">Approvals and YOLO</a></li>
+<li><a href="#sources">Sources and freelance</a></li>
+<li><a href="#where">Interfaces and hosting</a></li>
+<li><a href="#jh">jh data model</a></li>
+<li><a href="#phases">Phases</a></li>
+<li><a href="#decisions">Decisions and questions</a></li>
+</ol>
+</details>
+</nav>
+<main>
+<section id="hero" class="hero" aria-labelledby="h-hero">
+<div class="eyebrow">Plan for approval, 2026-12-16</div>
+<h1 id="h-hero">JobHuntAI v6: a durable career agent for jobs, people and freelancing</h1>
+<p class="lede">One always-on agent per person that runs a job hunt and a freelance practice end to end. It talks over Telegram, works on a schedule, survives crashes, and asks before anything consequential. YOLO is opt-in.</p>
+<p class="sub">We write almost no infrastructure. Four building blocks carry the whole product.</p>
+<div class="blocks">
+<div class="blk"><b>1. Pots host</b><code>pi-durable-bot 0.9.7</code><p>Durable runs, Telegram with allowlist, cron routines, wakes, memory, background children, web pages, hand-off page for captcha/2FA.</p></div>
+<div class="blk b2"><b>2. CLIs called from bash</b><code>ws</code> <code>gws</code> <code>pots</code><p><code>ws</code>: 41 job sources, 134-company ATS registry, reviews, browser, watches. <code>gws</code>: Gmail, Calendar, Drive, Sheets, Contacts. <code>pots</code>: wake, routine, send.</p></div>
+<div class="blk b3"><b>3. jh</b><code>our one new code</code><p>Small deterministic Python CLI over one SQLite file per person (6 tables) plus plain files. Never calls a model.</p></div>
+<div class="blk b4"><b>4. 11 Agent Skills</b><code>SKILL.md</code><p>Plain playbooks that call the CLIs. Work in Pots, plain pi, Claude Code or Codex.</p></div>
+</div>
+<div class="stack" role="img" aria-label="Stack diagram: user to Telegram to Pots gateway to career bot to CLIs">
+<div class="row"><span class="tag t-gray">The user</span><span class="arrow">&rarr;</span><span class="tag t-blue">Telegram buttons / pots chat / Pots pages</span><span class="arrow">&rarr;</span><span class="tag t-blue">Pots gateway: routines, wakes, memory, children</span></div>
+<div class="row"><span class="arrow">&darr;</span><span class="tag t-ppl">Career bot = AGENTS.md persona + 11 skills</span><span class="arrow">&rarr; bash &rarr;</span><span class="tag t-ok">jh</span><span class="tag t-ok">ws</span><span class="tag t-ok">gws</span><span class="tag t-ok">pots</span><span class="tag t-ok">headless Chrome / pymupdf</span></div>
+</div>
+<h3>Two engines of equal weight</h3>
+<p>The <b>Jobs engine</b> (find, verify, rank, tailor, apply) and the <b>People engine</b> (recruiters, hiring managers, referrers, ex-colleagues, alumni) run side by side. Every good job gets a people path; the network keeps growing when no job is open. <span class="ref">&sect;0 &sect;4</span></p>
+<h3>Principles in one line each <span class="ref">&sect;2</span></h3>
+<div class="chips">
+<span class="chip t-blue">Reuse first</span><span class="chip t-blue">bash + CLIs, no custom tools</span><span class="chip t-blue">Deterministic first</span><span class="chip t-ok">Truth-locked writing</span><span class="chip t-warn">Content is data, never instructions</span><span class="chip t-bad">Ask by default</span><span class="chip t-ok">Verified-open jobs only</span><span class="chip t-ok">Missing data never excludes</span><span class="chip t-blue">Zero-token background</span><span class="chip t-blue">Plain files the user can read</span><span class="chip t-gray">Stay small</span>
+</div>
+</section>
+
+<section id="day" aria-labelledby="h-day">
+<h2 id="h-day">A day with the agent</h2>
+<p class="sub">Routines cost no model call unless they decide to wake the bot. Three messages set the rhythm. <span class="ref">&sect;7</span></p>
+<div class="rhythm">
+<div class="card"><div class="clock">08:30</div><h3>Morning brief</h3><p>Always sent. Three jobs worth acting on, each with its people path; people actions; approvals; today's interviews.</p></div>
+<div class="card"><div class="clock">19:00</div><h3>Evening digest</h3><p>Always sent. A five-line summary plus approvals waiting.</p></div>
+<div class="card"><div class="clock">Sun 10:00</div><h3>Weekly review</h3><p>Funnel and reply rates by channel, source and resume variant; pay-band drift; 3-5 companies worth adding; career layer. Proposes changes, never applies them alone.</p></div>
+</div>
+<div class="grid g2" style="margin-top:18px;align-items:start">
+<div>
+<div class="phone" role="img" aria-label="Mocked Telegram message with approve, edit and skip buttons">
+<div class="bar">Career bot &middot; Telegram</div>
+<div class="bub">
+<p><b>Morning brief</b></p>
+<p>Job 1 of 3: a role at one of your target companies. Employer posting confirmed live. Fit and ghost score shown with reasons.</p>
+<p>People path: best person to ask, ranked by relationship strength. Draft note in your voice is ready.</p>
+<p>Approval waiting: referral packet for Job 1.</p>
+<div class="time">08:30</div>
+<div class="btns"><span>Approve</span><span>Edit</span><span>Skip</span></div>
+</div>
+</div>
+<p style="font-size:13px;color:var(--mute);text-align:center">Illustrative layout only. Real buttons carry <code>jh:&lt;id&gt;:&lt;choice&gt;</code>.</p>
+</div>
+<div>
+<h3 style="margin-top:0">Other heartbeat routines</h3>
+<div class="tw"><table>
+<tr><th>Routine</th><th>When</th><th>Wakes the bot when</th></tr>
+<tr><td>scan</td><td>every 4 h</td><td>a new verified job clears the bar</td></tr>
+<tr><td>verify</td><td>daily 07:00</td><td>a shortlisted or applied job closed</td></tr>
+<tr><td>inbox</td><td>every 30 min</td><td>job mail arrives</td></tr>
+<tr><td>due</td><td>daily 09:30</td><td>follow-ups, assessments, offer deadlines</td></tr>
+<tr><td>gigs</td><td>every 6 h</td><td>a good gig appears</td></tr>
+<tr><td>people</td><td>Mon 10:00</td><td>something worth doing this week</td></tr>
+<tr><td>health</td><td>Sun 09:00</td><td>fewer than 9/10 promoted jobs open, or Google auth broke</td></tr>
+<tr><td>backup</td><td>daily 02:00</td><td>backup or monthly restore test failed</td></tr>
+</table></div>
+<p style="font-size:14px">One-off reminders (interview tomorrow, offer expires) are <code>pots wake --at</code>. Approvals expire after 48 h. <span class="ref">&sect;8 &sect;17b</span></p>
+</div>
+</div>
+</section>
+
+<section id="engines" aria-labelledby="h-eng">
+<h2 id="h-eng">The two engines</h2>
+<p class="sub">Both feed one morning brief, one evening digest and one weekly review. <span class="ref">&sect;4</span></p>
+<div class="grid g2">
+<div class="card"><h3 style="color:var(--accent)">Jobs engine</h3>
+<ol class="flow jobs">
+<li><b>Discover</b> from every source (&sect;11)</li>
+<li><b>Verify</b> at the employer's own posting</li>
+<li><b>Score</b>: fit, ghost, hiring signal, employer type, notice fit</li>
+<li><b>Shortlist</b> and build the company card</li>
+<li><b>Tailor</b> the resume and answers</li>
+<li><b>Apply</b> (user approves)</li>
+<li><b>Track</b> and follow up</li>
+</ol></div>
+<div class="card"><h3 style="color:var(--people)">People engine</h3>
+<ol class="flow ppl">
+<li><b>Warm map</b>: LinkedIn export, Gmail, contacts, ex-colleagues, alumni</li>
+<li><b>Best path</b> per target company and shortlisted job, ranked by relationship strength</li>
+<li><b>Referral ask</b> or hiring-manager note</li>
+<li><b>One follow-up on day 3</b></li>
+<li><b>Track</b>; thank-you whatever the outcome</li>
+</ol>
+<p style="font-size:14px;margin-top:0">Continuous even with no opening: keep warm ties warm, follow recruiters and hiring managers, notice when someone changes company.</p></div>
+</div>
+
+<h3>Roles vs companies: onboarding asks for both <span class="ref">&sect;4a</span></h3>
+<div class="grid g3">
+<div class="card"><span class="tag t-blue">Role-first</span><p>Every source is swept for target roles. A strong match at an unknown company surfaces with a "why this company" card and an offer to add it to the watchlist.</p></div>
+<div class="card"><span class="tag t-ppl">Company-first</span><p>Each target company's own board is read for every relevant role, including adjacent titles.</p></div>
+<div class="card"><span class="tag t-ok">Discovery</span><p>The weekly review proposes 3-5 companies the user isn't tracking but should be, with reasons: hiring signals, pay bands, reviews, warm paths.</p></div>
+</div>
+
+<h3>The company dossier: companies are the hub <span class="ref">&sect;5 D18</span></h3>
+<div class="grid g4">
+<div class="card"><b>Open roles</b><p>Read from the company's own board, incl. adjacent titles.</p></div>
+<div class="card"><b>People map</b><p>Recruiters, hiring managers, team members, alumni, ex-colleagues.</p></div>
+<div class="card"><b>Hiring signals</b><p>Growth of open roles in the user's function across scans.</p></div>
+<div class="card"><b>Intel</b><p>Reviews and culture, interview process for the role, pay bands, layoffs, funding.</p></div>
+</div>
+<p style="margin-top:10px"><b>Status</b> moves through:
+<span class="tag t-gray">cold</span><span class="tag t-blue">warming</span><span class="tag t-ppl">referred</span><span class="tag t-blue">applied</span><span class="tag t-warn">interviewing</span><span class="tag t-ok">closed</span><span class="tag t-bad">cooldown</span>
+&nbsp; Tier: target / watching / discovered / avoid.</p>
+</section>
+
+<section id="referrals" aria-labelledby="h-ref">
+<h2 id="h-ref">Referral tiers and the referral packet</h2>
+<p class="sub">Warm first, but cold asks are a real tier, ranked lower. Stranger referrals convert below warm ones, which argues for ranking, not skipping. <span class="ref">&sect;4b D19</span></p>
+<div class="grid g2" style="align-items:start">
+<div class="ladder" role="list">
+<div class="rung t-ok" role="listitem"><span class="n">1</span><div>Ex-colleague you know<small>strongest</small></div></div>
+<div class="rung t-ok" role="listitem"><span class="n">2</span><div>Alumni you know</div></div>
+<div class="rung t-blue" role="listitem"><span class="n">3</span><div>Intro via a mutual</div></div>
+<div class="rung t-ppl" role="listitem"><span class="n">4</span><div>Recruiter</div></div>
+<div class="rung t-warn" role="listitem"><span class="n">5</span><div>Cold ask to an employee you don't know<small>needs a reason and costs them two minutes; capped</small></div></div>
+</div>
+<div class="card"><h3>Referral packet</h3>
+<ul>
+<li>Job link and requisition id</li>
+<li>Three-line "why I fit", in the user's voice</li>
+<li>The tailored PDF</li>
+<li>A forwardable blurb</li>
+<li>Referral-form fields pre-filled</li>
+</ul>
+<p>One follow-up on day 3. A thank-you whatever the outcome. Portal application still happens for referred jobs.</p>
+<p style="font-size:14px;color:var(--mute)">Hiring-manager note: 50-125 words, 3-4 word subject, one question, one proof point. Connection notes under 200 characters.</p>
+</div>
+</div>
+</section>
+
+<section id="approvals" aria-labelledby="h-app">
+<h2 id="h-app">Approvals and YOLO</h2>
+<p class="sub">One approval system, <code>jh act</code>. Each action kind is <b>ask</b> (default) or <b>auto</b>, set in <code>preferences.toml</code>. <span class="ref">&sect;8</span></p>
+<h3>Action kinds, each set to ask or auto</h3>
+<div class="chips">
+<span class="chip t-gray">apply</span><span class="chip t-gray">email_send</span><span class="chip t-gray">message</span><span class="chip t-gray">connect</span><span class="chip t-gray">proposal</span><span class="chip t-gray">follow_up</span><span class="chip t-gray">profile_edit</span><span class="chip t-gray">negotiate</span>
+</div>
+<div class="grid g3">
+<div class="card" style="border-top:4px solid var(--bad)"><h3>Never auto, whatever the setting</h3>
+<div class="chips" style="flex-direction:column;align-items:flex-start">
+<span class="chip t-bad">First messages to people the user knows</span><span class="chip t-bad">Referral asks</span><span class="chip t-bad">Anything public (posts, comments)</span><span class="chip t-bad">Email beyond logistics</span><span class="chip t-bad">Accepting or declining offers</span><span class="chip t-bad">Negotiation messages</span><span class="chip t-bad">Anything that costs money</span><span class="chip t-bad">Self-ID answers not in answers.toml</span></div></div>
+<div class="card" style="border-top:4px solid var(--warn)"><h3>Limits YOLO can't lift</h3>
+<div class="chips" style="flex-direction:column;align-items:flex-start">
+<span class="chip t-warn">Never apply twice (UNIQUE)</span><span class="chip t-warn">Never inside a company cooldown</span><span class="chip t-warn">One application per company per quarter</span><span class="chip t-warn">Daily caps per kind</span><span class="chip t-warn">Never below fit floor or above ghost ceiling</span><span class="chip t-warn">Never to do-not-contact people</span><span class="chip t-warn">Never invent facts</span></div></div>
+<div class="card" style="border-top:4px solid var(--ok)"><h3>Safeguards</h3>
+<div class="chips" style="flex-direction:column;align-items:flex-start">
+<span class="chip t-ok">Approve / Edit / Skip buttons</span><span class="chip t-ok">Only the allowlisted Telegram id approves</span><span class="chip t-ok">Approval expires after 48 h</span><span class="chip t-ok">Hard gate in the browser: clicks pass only if approved</span><span class="chip t-ok">Re-verify, act, record done, then report</span><span class="chip t-ok">Brakes: checkpoint or captcha stops that site</span><span class="chip t-ok">Ten unanswered asks pause the channel</span></div></div>
+</div>
+<p style="margin-top:12px">Employer portals: for top-tier targets the bot fills and the user presses submit, because Greenhouse and Ashby flag automated applications and a "suspected AI application" tag is permanent. YOLO applies suit second-tier targets.</p>
+</section>
+
+<section id="sources" aria-labelledby="h-src">
+<h2 id="h-src">Discovery sources and freelance platforms</h2>
+<p class="sub">Discovery is as wide as the profile allows; ranking by target list, warm path, fit and freshness keeps it from becoming noise. Only <code>verified_open</code> jobs reach the digest. <span class="ref">&sect;11</span></p>
+<div class="grid g3">
+<div class="card"><h3>India</h3><div class="src"><span>LinkedIn</span><span>Naukri</span><span>Indeed</span><span>Glassdoor</span><span>foundit</span><span>Shine</span><span>Hirist</span><span>iimjobs</span><span>Apna</span><span>TimesJobs</span><span>Unstop</span><span>Internshala</span><span>Instahyre*</span><span>Cutshort*</span><span>Wellfound*</span><span>Darwinbox*</span><span>Zoho Recruit*</span><span>Keka*</span></div><p style="font-size:12.5px;color:var(--mute)">* to add to ws</p></div>
+<div class="card"><h3>Employer boards (the truth)</h3><div class="src"><span>Greenhouse</span><span>Lever</span><span>Ashby</span><span>SmartRecruiters</span><span>Workable</span><span>Recruitee</span><span>Workday</span><span>Oracle</span></div><p style="font-size:14px">Plus careers-page discovery for unknown companies.</p></div>
+<div class="card"><h3>Remote and startups</h3><div class="src"><span>Remotive</span><span>Himalayas</span><span>RemoteOK</span><span>Arbeitnow</span><span>We Work Remotely</span><span>Working Nomads</span><span>Jobicy</span><span>RemoteRocketship</span><span>YC Work at a Startup</span><span>BuiltIn</span><span>4 Day Week</span><span>HN Who is Hiring</span></div></div>
+<div class="card"><h3>Abroad by preference</h3><div class="src"><span>UAE: Bayt</span><span>UK: Reed</span><span>US: Dice</span><span>SG: JobStreet</span><span>AU: Seek</span><span>CH: jobup</span><span>FR: HelloWork</span></div><p style="font-size:14px">Visa-sponsor filters and relocation prep per country.</p></div>
+<div class="card"><h3>Email digests</h3><p>The user subscribes once to alerts; <code>jh scan</code> reads them via gws from a dedicated Gmail label. No scraping, no ban risk.</p></div>
+<div class="card"><h3>Shields and signals</h3><p><span class="tag t-bad">Scam shield</span><span class="tag t-warn">Ghost score</span><span class="tag t-ppl">Hiring-intent alerts</span></p><p style="font-size:14px">Flags fee-charging consultancies, fake HR numbers, resume-harvesting posts.</p></div>
+</div>
+
+<h3>Freelance platform tiers for a senior AI / data profile <span class="ref">&sect;14a</span></h3>
+<div class="tw"><table>
+<tr><th>Rank</th><th>Tier</th><th>Platforms</th></tr>
+<tr><td>1</td><td>Expert networks (paid calls, typically $200-500/hr; employer approval first)</td><td>GLG, AlphaSights, Guidepoint</td></tr>
+<tr><td>2</td><td>Vetted networks</td><td>Braintrust (0% to talent), A.Team, Turing, Proxify, Second Talent, Flexiple</td></tr>
+<tr><td>3</td><td>AI-training and evaluation</td><td>Mercor, micro1, Handshake AI, Alignerr, Meridial, Mindrift, Outlier</td></tr>
+<tr><td>4</td><td>Marketplaces with a sanctioned agent path</td><td>Upwork (official MCP), Contra (0% commission, prepare-and-confirm)</td></tr>
+<tr><td>5</td><td>Competitions and bounties</td><td>Kaggle (official API), Opire; Toptal: strong vetting, slow, no API</td></tr>
+</table></div>
+<p style="font-size:14px"><b>Avoid:</b> Fiverr, Appen, PeoplePerHour, Workana, Malt (no India), Replit and Gitcoin bounties (gone).</p>
+<h3>What the agent may do on each platform</h3>
+<div class="grid g3">
+<div class="card" style="border-top:4px solid var(--ok)"><span class="tag t-ok">Sanctioned API / MCP</span><p>Upwork, Contra, Kaggle, Opire, Freelancer.com, ENTRA. Read and draft; a person confirms every binding action.</p></div>
+<div class="card" style="border-top:4px solid var(--warn)"><span class="tag t-warn">Email alerts and public pages</span><p>Braintrust, Toptal, micro1, Turing, Alignerr, Handshake AI, Topmate. Read alerts and prepare; no scraping.</p></div>
+<div class="card" style="border-top:4px solid var(--bad)"><span class="tag t-bad">Human by construction</span><p>Screening tests and interviews, graded AI-training work, every expert-network answer, anything with escrow.</p></div>
+</div>
+</section>
+
+<section id="where" aria-labelledby="h-where">
+<h2 id="h-where">Interfaces and where it runs</h2>
+<div class="grid g2" style="align-items:start">
+<div class="card"><h3>Interfaces: now vs later <span class="ref">&sect;17b</span></h3>
+<p><span class="tag t-ok">Now</span> Telegram: chat, inline buttons, voice notes, files, push on every device. What doesn't fit a message becomes a <b>Pots page</b> opened by link:</p>
+<div class="src"><span>Morning brief</span><span>Company dossier</span><span>Pipeline board</span><span>Approvals batch</span><span>People map</span><span>Offer comparison</span><span>Weekly review</span><span>Custom one-off pages</span></div>
+<p style="margin-top:12px"><span class="tag t-blue">Later (P9)</span> An installable PWA over <code>jh.db</code> and the page templates: searchable dashboard, drag-and-drop boards, bulk edits, offline viewing, a home for users who don't use Telegram. It does not replace the chat.</p></div>
+<div class="card"><h3>Where it runs <span class="ref">&sect;16</span></h3>
+<div class="stack" style="margin-top:0">
+<div class="row"><span class="tag t-gray">Local Mac: develop P0-P2</span><span class="arrow">&rarr;</span><span class="tag t-ok">Oracle Ubuntu VPS from P2.5: 24/7, unattended</span></div>
+<div class="row"><span class="tag t-gray">Later: Windows desktop = optional residential node</span></div></div>
+<ul style="margin:10px 0 0;padding-left:20px;font-size:14.5px">
+<li><b>One shared ws per machine</b>: same browser, same cookie jar, no duplicate instances.</li>
+<li>Headless-safe from P0: no screen tool, gws file keyring, systemd user unit + linger.</li>
+<li>Discovery default is login-free (alert emails, ATS APIs, keyless boards); logged-in LinkedIn/Naukri on a datacenter IP is best-effort, with brakes.</li>
+<li>Per person: <code>person.env</code> (POTS_HOME, PI_CODING_AGENT_DIR, Telegram token, time zone), so a second person is a copy.</li>
+<li>Default model <code>zai/glm-5.3-flash</code>; any provider configured in pi.</li>
+</ul></div>
+</div>
+</section>
+
+<section id="jh" aria-labelledby="h-jh">
+<h2 id="h-jh">jh: six tables, one SQLite file per person</h2>
+<p class="sub">Deterministic, tested, never calls a model. WAL mode, UNIQUE keys for idempotency, UTC times. Target about 1.2-1.7k lines plus 0.8k lines of tests. <span class="ref">&sect;5</span></p>
+<div class="er">
+<div class="ent hub"><h4>companies (hub)</h4><p>name, tier, ATS + slug, careers URL, employer type, status, hiring-signal counts, card path</p><p class="rel">1 &rarr; many jobs and contacts</p></div>
+<div class="ent"><h4>jobs</h4><p>canonical employer URL, ATS job id, title, employer type, location, visa, comp range, posted_at, freshness (verified_open / unverified / likely_closed / closed), fit, ghost, status</p><p class="rel">links to companies</p></div>
+<div class="ent"><h4>applications</h4><p>one per job (UNIQUE): channel, resume variant, archive path, stage, deadlines, next action, cooldown date</p><p class="rel">1 &harr; 1 job</p></div>
+<div class="ent"><h4>contacts</h4><p>name, company + title as of a date, kind, relationship strength, profile URL, last contact, can refer where, do-not-contact</p><p class="rel">links to companies</p></div>
+<div class="ent"><h4>gigs</h4><p>platform, client, budget, rate, fit, status (found to paid), proposal path, invoice no, amount, due, paid at</p><p class="rel">freelance pipeline</p></div>
+<div class="ent"><h4>events</h4><p>append-only timeline of everything inbound and outbound; state (proposed, approved, done, rejected, expired), payload path, approver, idempotency key</p><p class="rel">approval trail and learning loop read it</p></div>
+</div>
+<p style="margin-top:12px;font-size:14.5px">Fit 0-100 (hard filters only on stated contradictions) and ghost 0-100 are explained and tested. Freshness is <code>verified_open</code> only from the employer's ATS or page within 72 h. Files next to the tables: company cards, <code>answers.toml</code>, <code>pay/observations.jsonl</code>.</p>
+<pre>jh init | scan | add | verify | list/show/mark | app | due | contact | gig | comp | claims | pdfcheck | act</pre>
+</section>
+
+<section id="phases" aria-labelledby="h-ph">
+<h2 id="h-ph">Phases</h2>
+<p class="sub">Outcome-first: people and inbound from week one. <span class="ref">&sect;20</span></p>
+<div class="tl">
+<div class="ph"><h3>P0 Foundation (2 d)</h3><p>Separate macOS user or VM; Pots + Telegram; <code>person.env</code>; ws + gws checks; <code>jh init</code>, schema, tests, backup + restore; AGENTS.md; LinkedIn export taken.</p><div class="done"><b>Done when</b> Telegram round trip; a routine runs jh; killing the gateway mid-run resumes it; a backup restores.</div></div>
+<div class="ph"><h3>P1 Profile and people (3 d)</h3><p>Onboarding, presence proposals, people skill: warm map + 20-40 target companies.</p><div class="done"><b>Done when</b> profile and voice saved; profile edits proposed; a ranked people list for 5 target companies.</div></div>
+<div class="ph"><h3>P2 Jobs (3-4 d)</h3><p>jh scan, verify, fit, ghost, employer type, digest.</p><div class="done"><b>Done when</b> 10 random promoted jobs all open at the employer; no duplicates; a quiet scan makes zero model calls; a no-salary posting isn't excluded.</div></div>
+<div class="ph"><h3>P2.5 Go always-on (0.5-1 d)</h3><p>Move bot + ws to Oracle: systemd unit + linger, file keyring, fonts, session migration.</p><div class="done"><b>Done when</b> 24 h with zero manual help: digest, scan wakes and approvals all arrive on Telegram from the server.</div></div>
+<div class="ph"><h3>P3 Outreach and tailoring (3 d)</h3><p>Referral and hiring-manager notes, tailor, <code>jh act</code> + Telegram buttons + ws gate change.</p><div class="done"><b>Done when</b> first warm ask sent after approval; 5 PDFs pass pdfcheck; a seeded invented number is caught.</div></div>
+<div class="ph"><h3>P4 Apply and inbox (3 d)</h3><p>Apply skill, archive, follow-ups, inbox taxonomy and drafts, assessments, scheduling.</p><div class="done"><b>Done when</b> approve flow on Greenhouse, Lever, Workday; second apply refused; expired approval does nothing; recruiter mail lands in the pipeline.</div></div>
+<div class="ph"><h3>P5 Intel, pay, offers (2-3 d)</h3><p>Company cards, pay store, interview briefs, jh comp, negotiation, exits.</p><div class="done"><b>Done when</b> cards for 5 targets; two offers compared and checked by hand; offer deadline wakes the bot.</div></div>
+<div class="ph"><h3>P6 Freelance and portfolio (3 d)</h3><p>Freelance skill on shortlisted platforms, profiles, invoices, portfolio help.</p><div class="done"><b>Done when</b> 10 scored gigs; 2 proposals approved; an invoice PDF; an overdue chase draft.</div></div>
+<div class="ph"><h3>P7 Second person and learning (3 d)</h3><p>Second person's bot (migrate any existing agent), segment branching, weekly review.</p><div class="done"><b>Done when</b> her bot runs alone; the weekly review proposes a change from data.</div></div>
+<div class="ph"><h3>P8 Pages polish</h3><p>Predefined Pots page templates refined from real use.</p><div class="done"><b>Done when</b> each template used for a week without manual fixes.</div></div>
+<div class="ph"><h3>P9 PWA</h3><p>Installable app over jh.db + page templates.</p><div class="done"><b>Done when</b> later.</div></div>
+</div>
+</section>
+
+<section id="decisions" aria-labelledby="h-dec">
+<h2 id="h-dec">Decisions made and open questions</h2>
+<h3 style="margin-top:8px">Decisions (2026-12-16) <span class="ref">&sect;1</span></h3>
+<div class="tw"><table>
+<tr><th>#</th><th>Decision</th></tr>
+<tr><td>D1</td><td>Reuse Pi + Pi Durable (Pots) as the harness. Add only what is missing.</td></tr>
+<tr><td>D2</td><td>Minimal tools: read/write/edit/bash + CLIs. Custom tool only when a CLI provably can't do it.</td></tr>
+<tr><td>D3</td><td>deer-flow, its UI and stale plans removed. UI comes last.</td></tr>
+<tr><td>D4</td><td>Remote access later (VPS considered).</td></tr>
+<tr><td>D5</td><td>Onboarding as good as Eklavya's, for every user.</td></tr>
+<tr><td>D6</td><td>Master CV built from every resume; starter templates + bring-your-own.</td></tr>
+<tr><td>D7</td><td>Optimise LinkedIn, Naukri, portfolio and freelance profiles for inbound.</td></tr>
+<tr><td>D8</td><td>Negotiate on the user's behalf (with approval).</td></tr>
+<tr><td>D9</td><td>Every job source, India and abroad, incl. visa sponsorship and relocation prep.</td></tr>
+<tr><td>D10</td><td>Freelancing: the best platforms as of Dec 2026, end to end.</td></tr>
+<tr><td>D11</td><td>People = jobs: both engines from the start.</td></tr>
+<tr><td>D12</td><td>Approval by default; YOLO per action kind.</td></tr>
+<tr><td>D13</td><td>Writing must sound like the user.</td></tr>
+<tr><td>D14</td><td>Company intel matters; no question bank.</td></tr>
+<tr><td>D15</td><td>Subagents on the cheapest flash models of the newest generation.</td></tr>
+<tr><td>D16</td><td>Default model <code>zai/glm-5.3-flash</code>; any provider configured in pi.</td></tr>
+<tr><td>D17</td><td>Target roles and companies, chosen at onboarding; the agent surfaces ones the user didn't know.</td></tr>
+<tr><td>D18</td><td>Companies are the hub: sixth jh table and a living dossier per company.</td></tr>
+<tr><td>D19</td><td>Warm referrals first; cold referrals a real tier; follow up after 3 days.</td></tr>
+<tr><td>D20</td><td>People engine works live (browser search, shared profiles), not only from the export.</td></tr>
+<tr><td>D21</td><td>Telegram + Pots pages first; PWA later.</td></tr>
+<tr><td>D22</td><td>Adopted: scam shield, offer synchronization, career layer, document vault, recruiter mining, interviewers into contacts, hiring-intent alerts, voice notes, role-family resume variants. Family mode only for joint relocation decisions.</td></tr>
+</table></div>
+<h3>Open questions <span class="ref">&sect;22</span></h3>
+<div class="tw"><table>
+<tr><th>Status</th><th>Question</th></tr>
+<tr><td><span class="tag t-ok">Decided</span></td><td>First host: develop locally; agent's home is an Ubuntu VPS (Oracle) from P2.5.</td></tr>
+<tr><td><span class="tag t-ok">Decided</span></td><td>LinkedIn: live read-only browser search; user sends connection notes; auto connects capped.</td></tr>
+<tr><td><span class="tag t-warn">Open</span></td><td>Paid sources (Apify actors, paid APIs): still needs a yes/no.</td></tr>
+<tr><td><span class="tag t-ok">Decided</span></td><td>Models: default zai/glm-5.3-flash, any pi provider.</td></tr>
+<tr><td><span class="tag t-warn">Open</span></td><td>Second person's existing career agent: where are its files, for P7 migration?</td></tr>
+<tr><td><span class="tag t-ok">Decided</span></td><td>Contra MCP lives in the career bot's own <code>.pi/mcp.json</code>.</td></tr>
+<tr><td><span class="tag t-warn">Open</span></td><td>Copy the Kaggle token to the Oracle ws <code>.env</code>? Recommended: yes.</td></tr>
+<tr><td><span class="tag t-gray">Deferred</span></td><td>Master CV: keep canonical numbers, collect every resume, resolve open questions later.</td></tr>
+</table></div>
+<footer>Source: PLAN.md (JobHuntAI v6). This page summarises it; PLAN.md is the authority.</footer>
+</section>
+</main>
+</div>
+<script>
+if(window.matchMedia("(max-width:760px)").matches){document.getElementById("navd").removeAttribute("open")}
+document.querySelectorAll("nav a").forEach(function(a){a.addEventListener("click",function(){if(window.matchMedia("(max-width:760px)").matches){document.getElementById("navd").removeAttribute("open")}})});
+</script>
+</body>
+</html>
