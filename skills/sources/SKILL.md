@@ -21,6 +21,12 @@ description: Manages the job-source registry (profile/sources.toml). Adds source
    c. A named company: `jh source add NAME --company "COMPANY" --query "ROLE"`.
    d. If ws can't read the site: copy `templates/reader.py` to `sources/NAME.py` (workspace root), set the URL and
       the parsing, then `jh source add NAME --command "python3 sources/NAME.py" --serves "COUNTRY"`.
+   e. **Job-alert emails** (Hirist, Naukri, Indeed, LinkedIn, foundit digests in the person's Gmail) are one source:
+      `jh source add gmail-alerts --kind script --command "jh alerts --days 3" --serves "COUNTRY"`. Add it for every
+      person whose mail has such alerts (`jh alerts --days 30 --json` shows what it finds and what it skipped). A
+      sender in `skipped` with reason `unknown sender` that sends many job mails: tell the operator, a parser is
+      needed. Alerts cost nothing to read, so keep it active; ask the person to turn on email alerts on any board
+      that has none yet (LinkedIn: Jobs > job alerts > turn on email notifications).
 3. **Test before you keep it.** `jh source test NAME --json` returns `count`, `sample` (first three titles) and
    `warnings`. It must return at least one job with a real URL. Show the sample to the person, then keep it. If the
    test fails, fix it once or run `jh source retire NAME`.

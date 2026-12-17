@@ -49,8 +49,10 @@ description: Career interview and profile setup for one person, in small threads
     the current-pay script, self-identification. A question not in this file is asked, never guessed.
 11. **People.** `jh contact import-linkedin people/linkedin-export/Connections.csv --json --as-of YYYY-MM-DD`
     (the date of the export). Then hand the warm map to the people skill.
-12. **Alerts and sources.** Propose job-alert subscriptions (see Approvals). Then load the `sources` skill to set up
-    the source registry.
+12. **Alerts and sources.** Check the person's Gmail for job-alert mail already arriving (`jh alerts --days 30 --json`:
+    it lists boards found and senders skipped) and register it as a source (sources skill, step 2e). Propose
+    subscriptions for boards that send nothing yet (LinkedIn job alerts by email, Naukri, Hirist, Indeed, foundit; see
+    Approvals). Then load the `sources` skill to set up the rest of the source registry.
 13. **Calibrate.** After the first scan, ask the person to label 15-20 jobs (`jh label ID +1|-1|0`) and tell them
     what the labels changed.
 
