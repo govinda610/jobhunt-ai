@@ -1,8 +1,7 @@
 # JobHuntAI v6: a durable career agent for jobs, people and freelancing
 
 Status: plan for approval, 2026-12-16. This is the only plan. Everything from the deer-flow era was removed.
-Research behind it lives in `private/research-2026-*/` (git-ignored, not build context): surveys, council notes,
-the CV comparison and the Oct 2026 job-search research.
+Research behind it is archived outside this repo and is not build context.
 
 ## 0. Summary
 
@@ -24,7 +23,7 @@ We write almost no infrastructure:
   logged-in browser, watches), `gws` (Gmail incl. drafts, Calendar, Drive, Sheets, Docs, Contacts, Tasks), `pots`
   (wake, routine, send).
 - **Our code: `jh`**, a small deterministic Python CLI over one SQLite file per person (6 tables) plus plain files.
-- **Our playbooks: 11 Agent Skills** (SKILL.md), usable in Pots, plain `pi`, Claude Code or Codex.
+- **Our playbooks: 12 Agent Skills** (SKILL.md), usable in Pots, plain `pi`, Claude Code or Codex.
 
 Two engines of equal weight run side by side: the **Jobs engine** (find, verify, rank, tailor, apply) and the
 **People engine** (recruiters, hiring managers, referrers, ex-colleagues, alumni). Every good job gets a people path;
@@ -80,12 +79,29 @@ the network keeps growing when no job is open.
 
 ## 3. Architecture
 
+**Why Pots and not Pi Durable directly.** Pi Durable is a library: durable conversations, tasks, tools and timers
+inside a TypeScript program someone has to write. Pots is that program, already written and tested on top of it:
+- a long-running gateway process installed as a service (systemd/launchd) that restarts on boot or crash
+- channel adapters: Telegram (buttons, voice, files, allowlist), email, terminal chat, plus Slack/Discord/WhatsApp
+- an inbox and message log in SQLite, a waker that decides when the agent runs, and send IDs so a crash never
+  double-sends
+- schedules: `pots routine` (cron) and `pots wake` (reminders), stored durably, with run history and failure wakes
+- memory: one markdown file per memory plus a `MEMORY.md` index shown at every wake, per-bot and shared "facts
+  about you" memory, and "turning the page" (notes for itself before a fresh context, with the full log kept)
+- children (background sub-agents with their own model) so the bot stays free to talk
+- pages: agent-written web pages with forms that wake it, a password page for secrets, a desktop hand-off page for
+  captcha/2FA, and a tunnel so links work from a phone
+- model outage handling (retries, tells you it's paused, resumes) and model logins shared with pi
+Building that on Pi Durable ourselves would be weeks of work that Pots' author has already done (with formal TLA+
+models of the inbox, outbox and timers). Pots also keeps pi's key trait: the bot reads and edits its own files,
+writes scripts and keeps the useful ones, so it can maintain its sources and skills itself (section 11a).
+
 ```
  Telegram (buttons) · pots chat · Pots pages (forms, boards)        <- the user, from anywhere
                         |
           Pots gateway (pi-durable): routines, wakes, memory, children
                         |
-           career bot (one per person) = AGENTS.md persona + 11 skills
+           career bot (one per person) = AGENTS.md persona + 12 skills
                         | bash
      +---------+--------+----------+------------+-------------------+
      jh        ws               gws          pots          chrome --headless / pymupdf
@@ -203,14 +219,18 @@ flagged, never guessed. Target: ~1.2-1.7k lines + ~0.8k lines of tests.
   trail and the learning loop both read it.
 
 Files next to the tables: company cards (`companies/<slug>.md`, linked from the `companies` table), answers bank (`profile/answers.toml`), pay observations
-(`pay/observations.jsonl`), saved searches (they live in `ws` watchers, which already keep seen-job keys).
+(`pay/observations.jsonl`), saved searches (they live in `ws` watchers, which already keep seen-job keys), the source registry
+(`profile/sources.toml`) and agent-written readers (`sources/`).
 
 ### Commands
 
 ```
 jh init                                  create db + workspace layout for a person
-jh scan [--wake-if N]                    pull new items from ws watchers, target-company boards and job-alert emails
-                                         (gws), dedupe, verify new ones, score; `pots wake` only if N+ clear the bar
+jh scan [--wake-if N]                    one pass over every active source in profile/sources.toml (ws sources and
+                                         watchers, target-company boards, job-alert emails via gws, agent-written
+                                         readers): discover -> dedupe -> verify -> score; `pots wake` only if N+
+                                         clear the bar
+jh source add|test|list|health|retire    the source registry (section 11a)
 jh add URL                               one job found by browsing anywhere
 jh verify [--due | --sample 10]          freshness at the employer (ATS API, validThrough, closed-text)
 jh list | show | mark | label            triage
@@ -247,7 +267,7 @@ in the weekly-review skill.
   gross -> net with that country's tax and cost-of-living notes (UAE, Singapore, UK, US first).
 
 
-## 6. Skills (11 playbooks, no overlaps)
+## 6. Skills (12 playbooks, no overlaps)
 
 Each skill is one SKILL.md in `skills/<name>/`, plain instructions that call CLIs; installed into
 `~/.pi/agent/skills` (or the person's `PI_CODING_AGENT_DIR`) so Pots and plain `pi` both load them.
@@ -264,6 +284,7 @@ Each skill is one SKILL.md in `skills/<name>/`, plain instructions that call CLI
 | `inbox` | Job-mail taxonomy (recruiter screen, interested, scheduling, assessment, referral, offer, rejection, spam/consultancy); pipeline updates; replies drafted in voice as Gmail drafts; time-zone-explicit scheduling | gws, jh |
 | `interview-offer` | Prep brief per round (company card, role questions, matching stories); debrief from voice notes; thank-you; offers: `jh comp`, bands, negotiation script, deadlines; **offer synchronization** (pace processes so offers land together); counter-offers, resignation, notice and buyout; document vault and background-verification checklist | jh, ws, gws |
 | `freelance` | Gigs end to end on the chosen platforms (§14): scan, score clients, proposals (submitted after approval), contracts, time, invoices, payment chase, network-sourced consulting | ws, jh gig, gws |
+| `sources` | The source registry: add sources on request (any region or kind), write and test readers, repair broken ones, retire unused ones, propose general ones to `ws` | jh source, ws, write/bash |
 | `weekly-review` | Funnel and reply rates by channel, source, resume variant; pay-band drift; source health; 3-5 companies worth adding; **career layer** (gaps -> the public artifact or skill that unlocks the target roles); proposes changes for approval; never edits searches or weights on its own | jh (SQL) |
 
 Every skill that reads outside content repeats principle 5.
@@ -275,7 +296,7 @@ cheap model (`--model`), the main bot on a strong one. Times are converted to th
 
 | Routine | When | How | Wakes the bot when |
 |---|---|---|---|
-| scan | every 4 h | `--run "jh scan --wake-if 1" --timeout 20m` | a new job clears the bar; every new posting is verified at the employer in the same pass, so discovery and verification are one step |
+| scan | every 4 h | `--run "jh scan --wake-if 1" --timeout 20m` | a new job clears the bar; one pass per posting: discover -> verify at the employer -> score (fit, ghost, hiring signal) -> wake only for jobs above the bar |
 | recheck | daily 07:00 | `--run "jh verify --due"` | a shortlisted or applied job closed since it was found |
 | inbox | every 30 min | `--run` gws check for unread job mail | job mail arrives |
 | due | daily 09:30 | `--run "jh due --wake"` | follow-ups, assessments, offer deadlines |
@@ -283,6 +304,7 @@ cheap model (`--model`), the main bot on a strong one. Times are converted to th
 | digest | daily 19:00 | `--note` | always: 5-line summary + approvals waiting |
 | gigs | every 6 h | `--run "jh scan --freelance --wake-if 1"` | a good gig appears |
 | people | Mon 10:00 | `--child` (people skill, network upkeep) | something worth doing this week |
+| sources | daily 06:00 | `--run "jh source health"`, repairs by a `--child` | a source broke and the repair failed |
 | health | Sun 09:00 | `--run "jh verify --sample 10"` + `gws auth status` | fewer than 9/10 promoted jobs open, or Google auth broke |
 | backup | daily 02:00 | `--run scripts/backup.sh` | backup or monthly restore test failed |
 | weekly-review | Sun 10:00 | `--child` | always |
@@ -326,10 +348,9 @@ summarise; they never hold urgent things back.
 - Every outward draft goes drafter -> reviewer: a child on a different model checks voice.md, a banned-phrase list
   and the nine humanising levers (from `harshaneel/humanize`, MIT) and career-ops' anti-slop gate, truth via
   `jh claims`, relationship claims via contact notes, and length. It rewrites, not just flags.
-- Honest limit: this fools people and keeps the text truthful; it does not promise to beat AI detectors.
-- Message shapes from the Oct 2026 research (`private/research-2026-10/`, R21d §4.3): hiring-manager note 50-125 words, 3-4 word subject, one
+- Message shapes: hiring-manager note 50-125 words, 3-4 word subject, one
   question, one proof point, a forwardable blurb, one follow-up on day 3, then stop.
-- ATS honesty: one-column templates, real text layer, no hidden keywords; knock-out questions answered truthfully.
+- ATS-friendly output: one-column templates and a real text layer, so every parser reads the resume.
 
 ## 10. Onboarding and presence
 
@@ -401,6 +422,21 @@ sources are not used for now.
 - **Breadth vs focus:** discovery is as wide as the profile allows; what reaches the user is ranked by target list,
   warm path, fit and freshness, so breadth never becomes noise.
 
+## 11a. Sources the agent owns and keeps alive
+
+The list in section 11 is a starting set, not a fixed one. A main reason for building on pi is that the agent can
+change itself, so sources never go stale:
+- **Registry:** `profile/sources.toml` lists each source the person uses: how it is read (a `ws` source or group, a
+  company board, a fetch recipe, or a small script the agent wrote in `sources/`), the regions and roles it serves,
+  last success, and yield (jobs found, jobs kept). `jh scan` reads every active entry.
+- **On request:** "I'm thinking of Germany" (or Malaysia, or "add design jobs", or "watch this company") makes the
+  agent research that market's boards and companies, try `ws` first, otherwise write and test a reader, and add it
+  to the registry with a first sample of results for the user to see.
+- **Health:** a daily routine tests every active source; one that fails or stops yielding is repaired by a child
+  (new selector, new endpoint, a different route) and only reported if the repair fails. Unused sources are
+  retired; sources useful to everyone are proposed upstream to `ws`.
+- **`jh source add|test|list|health|retire`** manages the registry; the `sources` skill holds the method.
+
 ## 12. Company intel and pay
 
 - Company card (`companies/<slug>.md`, dated): Glassdoor/AmbitionBox ratings and themes (recent, role-filtered,
@@ -415,14 +451,13 @@ sources are not used for now.
 - Assessments: link, deadline, reminders; interviews: stages and Calendar events, slots offered in the recruiter's
   time zone; a prep brief per round from the company card, the questions others report for the role and the user's
   matching stories; debrief notes; a thank-you draft.
-- Negotiation (on the user's behalf, every message approved): ask for the band first; anchor honestly on real
-  alternatives (e.g. a declined written offer, framed truthfully); joining bonus to cover a notice buyout;
-  never inflate current CTC (Form 16 and EPFO show the truth at background verification); never send unredacted
-  offer letters (Aadhaar/PAN); a script for the near-mandatory "current CTC?" question. GCC offers rarely move
-  outside band, so the levers there are joining bonus and buyout.
+- Negotiation (on the user's behalf, every message approved): ask for the band first; anchor on real
+  alternatives (e.g. a declined written offer); joining bonus to cover a notice buyout; a script for the
+  near-mandatory "current CTC?" question. GCC offers rarely move outside band, so the levers there are joining
+  bonus and buyout.
 - Deadlines: offer expiry with wakes; extension requests drafted in voice.
 - Exits: resignation letter, notice-period plan and buyout talks, counter-offer handling, background-verification
-  pack (relieving and experience letters, payslips, Form 16, UAN), never fudging dates; gaps explained honestly.
+  pack (relieving and experience letters, payslips, Form 16, UAN); gap explanations.
 - **Offer synchronization:** several offers landing together is the strongest negotiating position. The agent
   paces processes (asks slow ones to move faster, asks for extensions on fast ones) so offers converge.
 - **Document vault** (`vault/`, mode 700, local only): offer letters, payslips, Form 16, relieving and experience
@@ -444,7 +479,7 @@ Platform map as of Dec 2026: §14a. Rules that hold across platforms:
   rendered like resumes (GST fields, export-of-services LUT note), payment method notes (Wise/Payoneer/PayPal fees),
   ageing buckets and a chase email when overdue. No accounting system.
 
-### 14a. Platform map (Dec 2026 survey of 204 platforms; full map in `private/research-2026-12-16/freelance-platforms.md`)
+### 14a. Platform map (Dec 2026 survey of 204 platforms)
 
 Verify each platform's status, fees and India payouts at use time; this market changes monthly.
 
@@ -487,7 +522,7 @@ lives on the same host as its ws (Oracle), so the same localhost config works ev
 - **The first users:** the primary user, their spouse, then friends. Their profiles, seeds and specifics are in
   `private/people.md` (git-ignored; this repo is public).
 - **Any field:** `preferences.toml` has a `segment`; skills branch on it: sources (non-tech: Naukri, Apna, Indeed,
-  staffing firms, walk-ins), templates (one-column professional, functional with honest gap framing), comp sources
+  staffing firms, walk-ins), templates (one-column professional, functional with gap framing), comp sources
   (AmbitionBox first), people channels (WhatsApp groups, alumni, professional bodies), freelance platforms.
 - **Family mode, relocation only:** each person's bot is separate; when a household is deciding where to live,
   the two bots can share one relocation view (cities, both people's traction there, cost of living) with both
@@ -633,7 +668,7 @@ A `NOTICE` file credits them.
 | P4 Apply and inbox (3 d) | apply skill, archive, follow-ups, inbox taxonomy and drafts, assessments, scheduling | approve flow on Greenhouse, Lever, Workday postings; second apply refused; expired approval does nothing; recruiter mail lands in the pipeline |
 | P5 Intel, pay, offers (2-3 d) | company cards, pay store, interview briefs, jh comp, negotiation, exits | cards for 5 targets; two offers compared and checked by hand; offer deadline wakes the bot |
 | P6 Freelance and portfolio (3 d) | freelance skill on the shortlisted platforms, profiles, invoices; portfolio site help | 10 scored gigs; 2 proposals approved; an invoice PDF; an overdue chase draft |
-| P7 Second person and learning (3 d) | second person's bot (onboarded fresh), segment branching, weekly review | her bot runs alone; the weekly review proposes a change from data |
+| P7 Second person and learning (3 d) | second person's bot (onboarding imports her existing Claude career project if exported), segment branching, weekly review | her bot runs alone; the weekly review proposes a change from data |
 | P8 Pages polish | the predefined Pots page templates (§17b) refined from real use | each template used for a week without manual fixes |
 | P9 PWA | installable app over jh.db + page templates | later |
 
@@ -653,7 +688,8 @@ A `NOTICE` file credits them.
 2. ~~LinkedIn~~ Decided: full browser use at human pace (search, profiles, connect, message); outbound actions go through the permission system (§8).
 3. Paid sources (Apify actors, paid APIs): the new AI-training feed is free; anything paid still needs a yes/no.
 4. ~~Models~~ Decided: default `zai/glm-5.3-flash`, any pi provider; split in §16a.
-5. ~~Second person's existing agent~~ None exists; P7 onboards her fresh.
+5. Second person: no bot, but her career work was set up in Claude (a project). Export its files (instructions,
+   skills, logs, tracked applications) when P7 starts so onboarding imports them instead of starting over.
 6. ~~Contra MCP~~ Decided: it lives in the career bot's own `.pi/mcp.json` (from `bot/mcp.json`), never in the
    global pi agent config.
 7. ~~Kaggle token on Oracle~~ Decided: yes.
@@ -663,7 +699,7 @@ A `NOTICE` file credits them.
 ## 23. Council and research disposition
 
 Reviewed by three council members (coverage, strategy, engineering) and four surveys; notes in
-`private/research-2026-12-16/` (kept out of the repo so build agents work from this plan only). Adopted: injection policy; profiles and
+an archive outside this repo, so build agents work from this plan only. Adopted: injection policy; profiles and
 inbound; freelance money loop; offer-to-joining; assessments; idempotent send order; expiring approvals; never-auto
 list; missing data never excludes; no auto-refit of weights; outcome-first phase order with people and inbound in
 week one; notice and employer type as first-class; segment-aware second user; one approval system with a ws gate

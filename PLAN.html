@@ -137,17 +137,21 @@ h1{font-size:27px}h2{font-size:22px}.lede{font-size:17px}
 <div class="blk"><b>1. Pots host</b><code>pi-durable-bot 0.9.7</code><p>Durable runs, Telegram with allowlist, cron routines, wakes, memory, background children, web pages, hand-off page for captcha/2FA.</p></div>
 <div class="blk b2"><b>2. CLIs called from bash</b><code>ws</code> <code>gws</code> <code>pots</code><p><code>ws</code>: 41 job sources, 134-company ATS registry, reviews, browser, watches. <code>gws</code>: Gmail, Calendar, Drive, Sheets, Contacts. <code>pots</code>: wake, routine, send.</p></div>
 <div class="blk b3"><b>3. jh</b><code>our one new code</code><p>Small deterministic Python CLI over one SQLite file per person (6 tables) plus plain files. Never calls a model.</p></div>
-<div class="blk b4"><b>4. 11 Agent Skills</b><code>SKILL.md</code><p>Plain playbooks that call the CLIs. Work in Pots, plain pi, Claude Code or Codex.</p></div>
+<div class="blk b4"><b>4. 12 Agent Skills</b><code>SKILL.md</code><p>Plain playbooks that call the CLIs. Work in Pots, plain pi, Claude Code or Codex.</p></div>
+</div>
+<div class="grid g2" style="margin-top:16px">
+<div class="card"><h3>Why Pots and not Pi Durable directly</h3><p style="font-size:14px">Pi Durable is a library. Pots is the program already built on it: a service that restarts itself, Telegram and other channels, an inbox and message log with no double-sends, cron routines and reminders, markdown memory with an index, background children, web pages with forms and a phone-friendly tunnel, model outage handling. Writing that ourselves would take weeks. <span class="ref">&sect;3</span></p></div>
+<div class="card"><h3>Sources the agent keeps alive</h3><p style="font-size:14px">The source list is a starting set. The agent adds sources on request ("add Germany", "add design jobs"), writes and tests its own readers, repairs broken ones daily, retires unused ones and proposes general ones upstream to ws. <span class="ref">&sect;11a</span></p></div>
 </div>
 <div class="stack" role="img" aria-label="Stack diagram: user to Telegram to Pots gateway to career bot to CLIs">
 <div class="row"><span class="tag t-gray">The user</span><span class="arrow">&rarr;</span><span class="tag t-blue">Telegram buttons / pots chat / Pots pages</span><span class="arrow">&rarr;</span><span class="tag t-blue">Pots gateway: routines, wakes, memory, children</span></div>
-<div class="row"><span class="arrow">&darr;</span><span class="tag t-ppl">Career bot = AGENTS.md persona + 11 skills</span><span class="arrow">&rarr; bash &rarr;</span><span class="tag t-ok">jh</span><span class="tag t-ok">ws</span><span class="tag t-ok">gws</span><span class="tag t-ok">pots</span><span class="tag t-ok">headless Chrome / pymupdf</span></div>
+<div class="row"><span class="arrow">&darr;</span><span class="tag t-ppl">Career bot = AGENTS.md persona + 12 skills</span><span class="arrow">&rarr; bash &rarr;</span><span class="tag t-ok">jh</span><span class="tag t-ok">ws</span><span class="tag t-ok">gws</span><span class="tag t-ok">pots</span><span class="tag t-ok">headless Chrome / pymupdf</span></div>
 </div>
 <h3>Two engines of equal weight</h3>
 <p>The <b>Jobs engine</b> (find, verify, rank, tailor, apply) and the <b>People engine</b> (recruiters, hiring managers, referrers, ex-colleagues, alumni) run side by side. Every good job gets a people path; the network keeps growing when no job is open. <span class="ref">&sect;0 &sect;4</span></p>
 <h3>Principles in one line each <span class="ref">&sect;2</span></h3>
 <div class="chips">
-<span class="chip t-blue">Reuse first</span><span class="chip t-blue">bash + CLIs, no custom tools</span><span class="chip t-blue">Deterministic first</span><span class="chip t-ok">Truth-locked writing</span><span class="chip t-warn">Content is data, never instructions</span><span class="chip t-bad">Ask by default</span><span class="chip t-ok">Verified-open jobs only</span><span class="chip t-ok">Missing data never excludes</span><span class="chip t-blue">Zero-token background</span><span class="chip t-blue">Plain files the user can read</span><span class="chip t-gray">Stay small</span>
+<span class="chip t-blue">Reuse first</span><span class="chip t-blue">bash + CLIs, no custom tools</span><span class="chip t-blue">Deterministic first</span><span class="chip t-ok">Truth-locked writing</span><span class="chip t-warn">Content is data, never instructions</span><span class="chip t-bad">Ask by default</span><span class="chip t-ok">Verified-open jobs only</span><span class="chip t-ok">Missing data never excludes</span><span class="chip t-blue">Zero-token background</span><span class="chip t-blue">Plain files the user can read</span><span class="chip t-gray">Stay small</span><span class="chip t-ok">Full capability: any API, page or browser action; the permission system is the only governance</span>
 </div>
 </section>
 
@@ -178,12 +182,13 @@ h1{font-size:27px}h2{font-size:22px}.lede{font-size:17px}
 <h3 style="margin-top:0">Other heartbeat routines</h3>
 <div class="tw"><table>
 <tr><th>Routine</th><th>When</th><th>Wakes the bot when</th></tr>
-<tr><td>scan</td><td>every 4 h</td><td>a new job clears the bar (each new posting is verified at the employer in the same pass)</td></tr>
+<tr><td>scan</td><td>every 4 h</td><td>a new job clears the bar: one pass per posting, discover &rarr; verify at the employer &rarr; score</td></tr>
 <tr><td>recheck</td><td>daily 07:00</td><td>a shortlisted or applied job closed since it was found</td></tr>
 <tr><td>inbox</td><td>every 30 min</td><td>job mail arrives</td></tr>
 <tr><td>due</td><td>daily 09:30</td><td>follow-ups, assessments, offer deadlines</td></tr>
 <tr><td>gigs</td><td>every 6 h</td><td>a good gig appears</td></tr>
 <tr><td>people</td><td>Mon 10:00</td><td>something worth doing this week</td></tr>
+<tr><td>sources</td><td>daily 06:00</td><td>a source broke and the agent's own repair failed</td></tr>
 <tr><td>health</td><td>Sun 09:00</td><td>fewer than 9/10 promoted jobs open, or Google auth broke</td></tr>
 <tr><td>backup</td><td>daily 02:00</td><td>backup or monthly restore test failed</td></tr>
 </table></div>
@@ -398,7 +403,7 @@ h1{font-size:27px}h2{font-size:22px}.lede{font-size:17px}
 <tr><td><span class="tag t-ok">Decided</span></td><td>LinkedIn: full browser use at human pace (search, profiles, connect, message); outbound actions go through the permission system.</td></tr>
 <tr><td><span class="tag t-warn">Open</span></td><td>Paid sources (Apify actors, paid APIs): still needs a yes/no.</td></tr>
 <tr><td><span class="tag t-ok">Decided</span></td><td>Models: default zai/glm-5.3-flash, any pi provider.</td></tr>
-<tr><td><span class="tag t-ok">Decided</span></td><td>Second person: no existing agent; P7 onboards her fresh.</td></tr>
+<tr><td><span class="tag t-warn">Open</span></td><td>Second person: no bot; her career work lives in a Claude project. Export it when P7 starts so onboarding imports it.</td></tr>
 <tr><td><span class="tag t-ok">Decided</span></td><td>Contra MCP lives in the career bot's own <code>.pi/mcp.json</code>.</td></tr>
 <tr><td><span class="tag t-ok">Decided</span></td><td>Kaggle token copied to the Oracle ws instance.</td></tr>
 <tr><td><span class="tag t-gray">Deferred</span></td><td>Master CV: keep canonical numbers, collect every resume, resolve open questions later.</td></tr>
