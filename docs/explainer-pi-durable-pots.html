@@ -273,9 +273,22 @@ dl.gl dt{font-weight:700}dl.gl dd{margin:2px 0 0;color:var(--mute);font-size:.95
 </div></section>
 
 <section id="compare"><div class="wrap">
-<div class="kicker">Alternatives</div>
+<div class="kicker">Alternatives (research, 17 Dec 2026)</div>
 <h2>Pots vs Hermes Agent vs OpenClaw vs minimal pi</h2>
-<div class="card"><p style="margin:0"><b>Comparison pending research</b></p></div>
+<p class="lede">The deciding question for a 24/7 career agent: what happens when the machine crashes in the middle of a task, and when a scheduled job's time passes while it is down?</p>
+<div class="tw" tabindex="0" role="region" aria-label="Harness comparison"><table><thead><tr><th>Question</th><th>Pots</th><th>Hermes Agent</th><th>OpenClaw</th><th>Minimal pi + extensions</th></tr></thead><tbody>
+<tr><th scope="row">Popularity</th><td>Small (hundreds of stars), weekly 0.x releases</td><td>Very large community, v1.0</td><td>Largest community</td><td>pi is widely used; the extensions are small</td></tr>
+<tr><th scope="row">Crash in the middle of a task</th><td class="y">Resumes from its journal (the logbook)</td><td class="n">No journaled resume found; gateway hangs reported</td><td class="p">Recovers on restart, but catch-up can duplicate work</td><td class="n">Transcript saved, but a half-done run is not resumed</td></tr>
+<tr><th scope="row">Scheduled job missed while down</th><td class="y">Run once when it comes back</td><td class="n">Silently skipped</td><td class="p">Caught up, sometimes twice</td><td class="n">Fires only while a pi session is open</td></tr>
+<tr><th scope="row">Telegram</th><td class="p">Buttons; no forms; voice arrives as audio files</td><td class="y">Full</td><td class="y">Full</td><td class="p">Depends on the extension</td></tr>
+<tr><th scope="row">Models</th><td class="y">pi's providers: our setup carries over</td><td class="p">OpenAI-compatible endpoints</td><td class="p">Many, via gateways</td><td class="y">Ours already set up</td></tr>
+<tr><th scope="row">Skills (SKILL.md)</th><td class="y">Yes, reads pi's skill folders</td><td class="y">Yes</td><td class="p">Yes; its skill store had malicious skills</td><td class="y">Native</td></tr>
+<tr><th scope="row">Approvals before risky actions</th><td class="n">None built in: ours (<code>jh act</code>)</td><td class="y">Several modes built in</td><td class="p">Off on a trusted machine</td><td class="n">None built in</td></tr>
+</tbody></table></div>
+<div class="grid g2" style="margin-top:18px">
+<div class="card"><h3>Verdict: Pots</h3><p style="font-size:15px">It is the only one that combines a crash-proof journal with schedules and reminders stored in the same place, which is the core of an agent that must run unattended for months. It also runs on pi's model layer, so every provider already set up keeps working.</p></div>
+<div class="card"><h3>Its risks, and our answer</h3><p style="font-size:15px"><b>Young software</b>: pin versions, test upgrades first, back up daily. <b>No approval gate</b>: our <code>jh act</code> ledger gates every send and payment. <b>Possible duplicate sends after a crash</b>: <code>jh act</code> records each send before it happens and checks on resume.</p></div>
+</div>
 </div></section>
 
 <footer class="wrap" style="padding:30px 20px 60px;color:var(--mute);font-size:.9rem;border-top:1px solid var(--line)">Based on the official Pi Durable docs and the pi-durable-bot (Pots) docs. Everything here is explained in plain words; follow the docs for exact commands.</footer>
