@@ -116,6 +116,17 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(payload["counts"]["jobs"], 0)
         self.assertEqual(payload["events"]["proposed"], 0)
 
+    def test_workspace_is_found_from_a_subfolder_without_flags(self):
+        self.assertEqual(run_jh("init", home=self.home).returncode, 0)
+        env = {key: value for key, value in os.environ.items() if key != "JH_HOME"}
+        env["PYTHONPATH"] = str(REPO)
+        result = subprocess.run(
+            [sys.executable, "-m", "jh.cli", "status", "--json"],
+            cwd=self.home / "profile", env=env, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(json.loads(result.stdout)["ok"])
+
 
 if __name__ == "__main__":
     unittest.main()

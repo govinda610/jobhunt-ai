@@ -1,4 +1,4 @@
-"""`jh` command line: argument parsing, workspace resolution, and output.
+"""`jh` command line: init, status, the approvals ledger (`act`), and the registry of command modules.
 
 Exit codes: 0 success, 1 usage error, 2 refused by a rule. With --json, errors also print
 {"ok": false, "error": ...} on stdout; the message always goes to stderr.
@@ -8,65 +8,18 @@ import argparse
 import json
 import os
 import sys
-from contextlib import closing, contextmanager
-from pathlib import Path
+import importlib
+from contextlib import closing
 
 from jh import act, db, prefs
+from jh.shared import JhArgumentParser, UsageError, emit, fail, home_from, open_db, require_workspace
 
 LAYOUT_DIRS = ["profile", "people", "companies", "pay", "templates", "out", "vault"]
 PRIVATE_DIRS = ["out", "vault"]
 TABLES = ["companies", "jobs", "applications", "contacts", "gigs", "events"]
 
-
-class UsageError(Exception):
-    """Bad input or missing setup. Exit code 1."""
-
-
-class JhArgumentParser(argparse.ArgumentParser):
-    """argparse exits 2 on bad arguments; jh reserves 2 for rule refusals, so usage errors exit 1."""
-
-    def error(self, message):
-        fail(message, exit_code=1, as_json="--json" in sys.argv)
-
-
-def fail(message, exit_code, as_json):
-    if as_json:
-        print(json.dumps({"ok": False, "error": message}))
-    print(f"jh: {message}", file=sys.stderr)
-    sys.exit(exit_code)
-
-
-def emit(result, as_json):
-    if as_json:
-        print(json.dumps({"ok": True, **result}))
-        return
-    for key, value in result.items():
-        shown = json.dumps(value) if isinstance(value, (dict, list)) else value
-        print(f"{key}: {shown}")
-
-
-def home_from(args):
-    value = args.home or os.environ.get("JH_HOME")
-    if not value:
-        raise UsageError("no workspace: pass --home PATH or set JH_HOME")
-    return Path(value)
-
-
-def require_workspace(args):
-    home = home_from(args)
-    if not (home / db.DB_FILENAME).exists():
-        raise UsageError(f"{home} is not initialized; run: jh init")
-    return home
-
-
-@contextmanager
-def open_db(home):
-    conn = db.connect(home / db.DB_FILENAME)
-    try:
-        with conn:
-            yield conn
-    finally:
-        conn.close()
+# Each module defines register(commands, common) and adds its own subcommands (see jh/shared.py).
+COMMAND_MODULES = ()
 
 
 def cmd_init(args):
@@ -186,6 +139,9 @@ def build_parser():
     log.add_argument("--target")
     log.add_argument("--summary")
     log.set_defaults(handler=cmd_act_log)
+
+    for name in COMMAND_MODULES:
+        importlib.import_module(f"jh.{name}").register(commands, common)
     return parser
 
 

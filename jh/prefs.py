@@ -21,6 +21,22 @@ follow_up = "ask"
 profile_edit = "ask"
 negotiate = "ask"
 
+[search]                  # what to look for; the scoring and the morning brief read this
+roles = []                # target role titles
+companies = []            # target companies
+skills = []               # core skills
+locations = []            # preferred cities
+countries = ["India"]
+remote_ok = true
+min_years = 0
+max_years = 99
+comp_floor = 0            # per year, in comp_currency (INR: 100000 per LPA)
+comp_currency = "INR"
+dealbreakers = []         # words that exclude a job when they appear in its title or description
+brief_jobs = 5            # jobs in the morning brief
+fit_bar = 60              # minimum fit to count as worth acting on
+ghost_ceiling = 70        # above this the job is flagged as probably not real
+
 [caps]                    # max approved-or-done per kind per UTC day
 apply = 5
 message = 15
@@ -40,6 +56,6 @@ def load(home):
     with (home / PREFERENCES_RELATIVE_PATH).open("rb") as file:
         user = tomllib.load(file)
     merged = {**DEFAULTS, **user}
-    for table in ("modes", "caps"):
+    for table in ("modes", "caps", "search"):
         merged[table] = {**DEFAULTS[table], **user.get(table, {})}
     return merged
