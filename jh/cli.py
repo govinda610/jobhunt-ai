@@ -1,0 +1,206 @@
+"""`jh` command line: argument parsing, workspace resolution, and output.
+
+Exit codes: 0 success, 1 usage error, 2 refused by a rule. With --json, errors also print
+{"ok": false, "error": ...} on stdout; the message always goes to stderr.
+"""
+
+import argparse
+import json
+import os
+import sys
+from contextlib import closing, contextmanager
+from pathlib import Path
+
+from jh import act, db, prefs
+
+LAYOUT_DIRS = ["profile", "people", "companies", "pay", "templates", "out", "vault"]
+PRIVATE_DIRS = ["out", "vault"]
+TABLES = ["companies", "jobs", "applications", "contacts", "gigs", "events"]
+
+
+class UsageError(Exception):
+    """Bad input or missing setup. Exit code 1."""
+
+
+class JhArgumentParser(argparse.ArgumentParser):
+    """argparse exits 2 on bad arguments; jh reserves 2 for rule refusals, so usage errors exit 1."""
+
+    def error(self, message):
+        fail(message, exit_code=1, as_json="--json" in sys.argv)
+
+
+def fail(message, exit_code, as_json):
+    if as_json:
+        print(json.dumps({"ok": False, "error": message}))
+    print(f"jh: {message}", file=sys.stderr)
+    sys.exit(exit_code)
+
+
+def emit(result, as_json):
+    if as_json:
+        print(json.dumps({"ok": True, **result}))
+        return
+    for key, value in result.items():
+        shown = json.dumps(value) if isinstance(value, (dict, list)) else value
+        print(f"{key}: {shown}")
+
+
+def home_from(args):
+    value = args.home or os.environ.get("JH_HOME")
+    if not value:
+        raise UsageError("no workspace: pass --home PATH or set JH_HOME")
+    return Path(value)
+
+
+def require_workspace(args):
+    home = home_from(args)
+    if not (home / db.DB_FILENAME).exists():
+        raise UsageError(f"{home} is not initialized; run: jh init")
+    return home
+
+
+@contextmanager
+def open_db(home):
+    conn = db.connect(home / db.DB_FILENAME)
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
+
+
+def cmd_init(args):
+    home = home_from(args)
+    home.mkdir(parents=True, exist_ok=True)
+    created = []
+    for name in LAYOUT_DIRS:
+        path = home / name
+        if not path.exists():
+            path.mkdir()
+            created.append(f"{name}/")
+    for name in PRIVATE_DIRS:
+        os.chmod(home / name, 0o700)
+
+    prefs_path = home / prefs.PREFERENCES_RELATIVE_PATH
+    if not prefs_path.exists():
+        prefs_path.write_text(prefs.TEMPLATE)
+        created.append(str(prefs.PREFERENCES_RELATIVE_PATH))
+
+    db_path = home / db.DB_FILENAME
+    if not db_path.exists():
+        created.append(db.DB_FILENAME)
+    with closing(db.connect(db_path)) as conn:
+        db.migrate(conn)
+    os.chmod(db_path, 0o600)
+    return {"home": str(home), "created": created}
+
+
+def cmd_status(args):
+    home = require_workspace(args)
+    with open_db(home) as conn:
+        counts = {table: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in TABLES}
+        events = dict.fromkeys(act.STATES, 0)
+        for state, count in conn.execute("SELECT state, COUNT(*) FROM events GROUP BY state"):
+            events[state] = count
+    return {"counts": counts, "events": events}
+
+
+def cmd_act_propose(args):
+    home = require_workspace(args)
+    with open_db(home) as conn:
+        return act.propose(conn, prefs.load(home), args.kind, args.target, args.summary, args.payload)
+
+
+def cmd_act_approve(args):
+    home = require_workspace(args)
+    with open_db(home) as conn:
+        return act.approve(conn, prefs.load(home), args.id, args.by)
+
+
+def cmd_act_reject(args):
+    home = require_workspace(args)
+    with open_db(home) as conn:
+        return act.reject(conn, prefs.load(home), args.id, args.by)
+
+
+def cmd_act_done(args):
+    with open_db(require_workspace(args)) as conn:
+        return act.done(conn, args.id)
+
+
+def cmd_act_check(args):
+    with open_db(require_workspace(args)) as conn:
+        return act.check(conn, args.id)
+
+
+def cmd_act_list(args):
+    with open_db(require_workspace(args)) as conn:
+        return act.list_events(conn, args.state, args.kind)
+
+
+def cmd_act_log(args):
+    with open_db(require_workspace(args)) as conn:
+        return act.log_event(conn, args.kind, args.target, args.summary)
+
+
+def build_parser():
+    parser = JhArgumentParser(prog="jh", description="JobHunt AI workspace CLI.")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    # Every command accepts --json and --home, so they are defined once and shared.
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--json", action="store_true", help="print exactly one JSON object")
+    common.add_argument("--home", metavar="PATH", help="workspace directory (default: $JH_HOME)")
+
+    commands.add_parser("init", parents=[common]).set_defaults(handler=cmd_init)
+    commands.add_parser("status", parents=[common]).set_defaults(handler=cmd_status)
+
+    act_parser = commands.add_parser("act", help="approvals ledger")
+    actions = act_parser.add_subparsers(dest="action", required=True)
+
+    propose = actions.add_parser("propose", parents=[common])
+    propose.add_argument("--kind", required=True)
+    propose.add_argument("--target", required=True)
+    propose.add_argument("--summary")
+    propose.add_argument("--payload", metavar="PATH")
+    propose.set_defaults(handler=cmd_act_propose)
+
+    for verb, handler in [("approve", cmd_act_approve), ("reject", cmd_act_reject)]:
+        approver_step = actions.add_parser(verb, parents=[common])
+        approver_step.add_argument("id", type=int)
+        approver_step.add_argument("--by", required=True, metavar="WHO")
+        approver_step.set_defaults(handler=handler)
+
+    for verb, handler in [("done", cmd_act_done), ("check", cmd_act_check)]:
+        event_step = actions.add_parser(verb, parents=[common])
+        event_step.add_argument("id", type=int)
+        event_step.set_defaults(handler=handler)
+
+    listing = actions.add_parser("list", parents=[common])
+    listing.add_argument("--state", choices=act.STATES)
+    listing.add_argument("--kind")
+    listing.set_defaults(handler=cmd_act_list)
+
+    log = actions.add_parser("log", parents=[common])
+    log.add_argument("--kind", required=True)
+    log.add_argument("--target")
+    log.add_argument("--summary")
+    log.set_defaults(handler=cmd_act_log)
+    return parser
+
+
+def main(argv=None):
+    # Everything jh creates (db, WAL side files, workspace files) holds personal data: private to the user.
+    os.umask(0o077)
+    args = build_parser().parse_args(argv)
+    try:
+        result = args.handler(args)
+    except act.Refused as error:
+        fail(str(error), exit_code=2, as_json=args.json)
+    except (UsageError, LookupError) as error:
+        fail(str(error), exit_code=1, as_json=args.json)
+    emit(result, as_json=args.json)
+
+
+if __name__ == "__main__":
+    main()

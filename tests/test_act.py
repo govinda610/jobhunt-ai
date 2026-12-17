@@ -1,0 +1,198 @@
+"""Tests for the approvals ledger (`jh act ...`), run through the real CLI."""
+
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+PREFERENCES = Path("profile") / "preferences.toml"
+APPROVER = "telegram:1"
+OUTSIDER = "telegram:999"
+
+
+def run_jh(*args, home=None):
+    """Run the jh CLI as a subprocess. JH_HOME is set only when `home` is given."""
+    env = {key: value for key, value in os.environ.items() if key != "JH_HOME"}
+    if home is not None:
+        env["JH_HOME"] = str(home)
+    return subprocess.run(
+        [sys.executable, "-m", "jh.cli", *args],
+        cwd=REPO,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+
+def run_json(home, *args):
+    """Run a command with --json; return (exit code, parsed stdout)."""
+    result = run_jh(*args, "--json", home=home)
+    return result.returncode, json.loads(result.stdout)
+
+
+class ActTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(self.tmp.name) / "workspace"
+        self.assertEqual(run_jh("init", home=self.home).returncode, 0)
+        self.prefs_path = self.home / PREFERENCES
+        self.configure("approvers = []", f'approvers = ["{APPROVER}"]')
+
+    def configure(self, old, new):
+        text = self.prefs_path.read_text()
+        self.assertIn(old, text)
+        self.prefs_path.write_text(text.replace(old, new))
+
+    def event(self, event_id):
+        with closing(sqlite3.connect(self.home / "jh.db")) as conn:
+            conn.row_factory = sqlite3.Row
+            row = conn.execute("SELECT * FROM events WHERE id = ?", (event_id,)).fetchone()
+        return dict(row)
+
+    def expire(self, event_id):
+        with closing(sqlite3.connect(self.home / "jh.db")) as conn:
+            conn.execute("UPDATE events SET expires_at = '2000-01-01T00:00:00Z' WHERE id = ?", (event_id,))
+            conn.commit()
+
+    def propose(self, target="job:1", kind="apply"):
+        code, data = run_json(self.home, "act", "propose", "--kind", kind, "--target", target)
+        self.assertEqual(code, 0, data)
+        return data
+
+    def act(self, verb, event_id, *extra):
+        return run_json(self.home, "act", verb, str(event_id), *extra)
+
+    def test_propose_creates_proposed_event(self):
+        data = self.propose()
+        self.assertEqual(data["state"], "proposed")
+        self.assertTrue(data["needs_approval"])
+        self.assertFalse(data["existing"])
+        self.assertEqual(data["callback"], f"jh:{data['id']}:a")
+
+    def test_same_kind_and_target_returns_existing(self):
+        first = self.propose()
+        second = self.propose()
+        self.assertEqual(second["id"], first["id"])
+        self.assertTrue(second["existing"])
+
+    def test_approve_by_non_approver_exits_2(self):
+        event_id = self.propose()["id"]
+        code, data = run_json(self.home, "act", "approve", str(event_id), "--by", OUTSIDER)
+        self.assertEqual(code, 2)
+        self.assertFalse(data["ok"])
+        self.assertTrue(data["error"])
+        self.assertEqual(self.event(event_id)["state"], "proposed")
+
+    def test_approve_by_approver_sets_approved(self):
+        event_id = self.propose()["id"]
+        code, _ = run_json(self.home, "act", "approve", str(event_id), "--by", APPROVER)
+        self.assertEqual(code, 0)
+        row = self.event(event_id)
+        self.assertEqual(row["state"], "approved")
+        self.assertEqual(row["approved_by"], APPROVER)
+        self.assertIsNotNone(row["approved_at"])
+
+    def test_done_after_approval(self):
+        event_id = self.propose()["id"]
+        self.act("approve", event_id, "--by", APPROVER)
+        code, _ = self.act("done", event_id)
+        self.assertEqual(code, 0)
+        row = self.event(event_id)
+        self.assertEqual(row["state"], "done")
+        self.assertIsNotNone(row["done_at"])
+
+    def test_done_on_proposed_exits_2(self):
+        event_id = self.propose()["id"]
+        code, _ = self.act("done", event_id)
+        self.assertEqual(code, 2)
+        self.assertEqual(self.event(event_id)["state"], "proposed")
+
+    def test_expired_proposal_refuses_and_marks_expired(self):
+        event_id = self.propose()["id"]
+        self.expire(event_id)
+        code, data = self.act("approve", event_id, "--by", APPROVER)
+        self.assertEqual(code, 2)
+        self.assertIn("expired", data["error"])
+        self.assertEqual(self.event(event_id)["state"], "expired")
+
+    def test_reject_then_repropose_reuses_same_id(self):
+        event_id = self.propose()["id"]
+        code, _ = self.act("reject", event_id, "--by", APPROVER)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.event(event_id)["state"], "rejected")
+        again = self.propose()
+        self.assertEqual(again["id"], event_id)
+        self.assertEqual(again["state"], "proposed")
+
+    def test_check_exits_0_only_when_approved(self):
+        event_id = self.propose()["id"]
+        self.assertEqual(self.act("check", event_id)[0], 2)
+        self.act("approve", event_id, "--by", APPROVER)
+        self.assertEqual(self.act("check", event_id)[0], 0)
+
+    def test_unknown_id_exits_1(self):
+        code, _ = self.act("approve", 999, "--by", APPROVER)
+        self.assertEqual(code, 1)
+
+    def test_auto_mode_respects_daily_cap(self):
+        self.configure('apply = "ask"', 'apply = "auto"')
+        self.configure("apply = 5", "apply = 1")
+        first = self.propose(target="job:1")
+        second = self.propose(target="job:2")
+        self.assertEqual(first["state"], "approved")
+        self.assertEqual(self.event(first["id"])["approved_by"], "auto")
+        self.assertEqual(second["state"], "proposed")
+
+    def test_never_auto_kind_stays_proposed_even_in_auto_mode(self):
+        self.configure('apply = "ask"', 'apply = "ask"\npaid_action = "auto"')
+        data = self.propose(target="x:1", kind="paid_action")
+        self.assertEqual(data["state"], "proposed")
+
+    def test_list_is_newest_first(self):
+        first = self.propose(target="job:1")
+        second = self.propose(target="job:2")
+        code, data = run_json(self.home, "act", "list")
+        self.assertEqual(code, 0)
+        self.assertEqual([row["id"] for row in data["events"]], [second["id"], first["id"]])
+
+    def test_log_records_inbound_event_without_idem_key(self):
+        code, data = run_json(self.home, "act", "log", "--kind", "reply", "--target", "email:9", "--summary", "hi")
+        self.assertEqual(code, 0)
+        row = self.event(data["id"])
+        self.assertEqual(row["direction"], "in")
+        self.assertEqual(row["state"], "logged")
+        self.assertIsNone(row["idem_key"])
+
+
+    def test_repropose_after_silent_expiry_gives_fresh_proposal(self):
+        event_id = self.propose()["id"]
+        self.expire(event_id)
+        data = self.propose()
+        self.assertFalse(data["existing"])
+        self.assertEqual(data["state"], "proposed")
+        self.assertEqual(data["id"], event_id)
+        self.assertNotEqual(self.event(event_id)["expires_at"], "2000-01-01T00:00:00Z")
+
+    def test_missing_never_auto_falls_back_to_safe_defaults(self):
+        text = self.prefs_path.read_text()
+        lines = [l for l in text.splitlines() if not l.startswith("never_auto")]
+        self.prefs_path.write_text("\n".join(lines).replace('negotiate = "ask"', 'negotiate = "auto"') + "\n")
+        data = self.propose(kind="negotiate", target="offer:1")
+        self.assertEqual(data["state"], "proposed")
+
+    def test_database_side_files_are_private(self):
+        self.propose()
+        for name in ("jh.db", "jh.db-wal", "jh.db-shm"):
+            path = self.home / name
+            if path.exists():
+                self.assertEqual(path.stat().st_mode & 0o077, 0, name)
+
+if __name__ == "__main__":
+    unittest.main()
