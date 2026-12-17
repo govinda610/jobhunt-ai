@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From a chat in a terminal to an agent that never sleeps: Pi, Pi Durable and Pots</title>
+<style>
+:root{--bg:#fbfaf7;--card:#fff;--ink:#16202a;--mute:#4a5866;--line:#d9dde2;--accent:#0b5fd1;--accent-soft:#e6f0fd;--good:#0a7a43;--good-soft:#e3f5ea;--warn:#a85a00;--warn-soft:#fff1de;--bad:#b3261e;--bad-soft:#fde8e6;--l0:#6b4fbb;--l1:#0b5fd1;--l2:#0a7a6a;--l3:#b4531a;--r:14px}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:hidden}
+a{color:var(--accent)}
+:focus-visible{outline:3px solid #ff9f1a;outline-offset:2px;border-radius:6px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+section{padding:72px 0;border-top:1px solid var(--line)}
+h1{font-size:clamp(2rem,5.5vw,3.5rem);line-height:1.1;margin:0 0 18px;letter-spacing:-.02em}
+h2{font-size:clamp(1.5rem,3.6vw,2.2rem);line-height:1.2;margin:0 0 14px;letter-spacing:-.01em}
+h3{font-size:1.15rem;margin:0 0 6px}
+p{margin:0 0 14px}
+.lede{font-size:1.2rem;color:var(--mute);max-width:46em}
+.kicker{font-size:.8rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin-bottom:8px}
+code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.88em;background:#eef1f4;padding:1px 6px;border-radius:5px;overflow-wrap:anywhere}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:22px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+@media(max-width:760px){.grid2,.grid3{grid-template-columns:1fr}section{padding:52px 0}}
+.analogy{background:var(--accent-soft);border-left:6px solid var(--accent);border-radius:var(--r);padding:18px 22px;margin:18px 0}
+.analogy b.t{display:block;font-size:.78rem;letter-spacing:.1em;text-transform:uppercase;margin-bottom:4px}
+.limit{background:var(--warn-soft);border-left:6px solid var(--warn);border-radius:var(--r);padding:16px 22px;margin:18px 0}
+.nav{position:sticky;top:0;z-index:20;background:rgba(251,250,247,.94);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+.nav .wrap{display:flex;gap:4px 14px;overflow-x:auto;padding-top:8px;padding-bottom:8px;white-space:nowrap}
+.nav a{font-size:.88rem;text-decoration:none;color:var(--ink);padding:4px 8px;border-radius:8px}
+.nav a:hover{background:var(--accent-soft)}
+button{font:inherit;cursor:pointer}
+.btn{background:var(--ink);color:#fff;border:2px solid var(--ink);border-radius:10px;padding:8px 18px;font-weight:600;min-height:44px}
+.btn.ghost{background:#fff;color:var(--ink)}
+.btn:hover{filter:brightness(1.15)}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+/* stack */
+.stack{display:flex;flex-direction:column;gap:10px;margin:28px 0 16px}
+.layer{display:flex;align-items:center;gap:14px;text-align:left;width:100%;background:#fff;border:2px solid var(--c);border-left-width:12px;border-radius:12px;padding:14px 18px;color:var(--ink);transition:transform .2s,box-shadow .2s;min-height:64px}
+.layer:hover,.layer[aria-pressed=true]{transform:translateX(6px);box-shadow:0 6px 18px rgba(0,0,0,.12);background:color-mix(in srgb,var(--c) 8%,#fff)}
+.layer .n{font-weight:800;color:var(--c);font-size:1.3rem;min-width:1.6em}
+.layer .nm{font-weight:700;font-size:1.1rem;display:block}
+.layer .sub{font-size:.9rem;color:var(--mute)}
+#layerinfo{min-height:190px}
+#layerinfo .add{color:var(--good)}#layerinfo .lack{color:var(--bad)}
+</style>
+</head>
+<style>
+/* architecture diagram */
+.frame{border:3px dashed var(--l3);border-radius:18px;padding:14px;background:#fffaf5;position:relative}
+.frame .cap{position:absolute;top:-14px;left:18px;background:var(--bg);padding:0 10px;font-weight:700;font-size:.82rem;color:var(--l3)}
+.arch{position:relative;display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:6px}
+@media(max-width:900px){.arch{grid-template-columns:repeat(2,1fr)}}
+.node{position:relative;text-align:left;background:#fff;border:2px solid var(--line);border-top:6px solid var(--c,#8a96a3);border-radius:12px;padding:10px 12px 14px;min-height:88px;color:var(--ink);transition:box-shadow .25s,border-color .25s,background .25s}
+.node .t{font-weight:700;font-size:.95rem;display:block;line-height:1.25}
+.node .s{font-size:.8rem;color:var(--mute);display:block;line-height:1.3;margin-top:3px}
+.node:hover{box-shadow:0 4px 14px rgba(0,0,0,.14)}
+.node[aria-pressed=true]{border-color:var(--ink);background:#f3f7ff}
+.node.on{border-color:var(--accent);background:#eaf2ff;box-shadow:0 0 0 4px rgba(11,95,209,.25)}
+.node.crash{border-color:var(--bad);background:var(--bad-soft);box-shadow:0 0 0 4px rgba(179,38,30,.25)}
+.node.ok{border-color:var(--good);background:var(--good-soft);box-shadow:0 0 0 4px rgba(10,122,67,.25)}
+.token{position:absolute;left:0;top:0;width:26px;height:26px;border-radius:50%;background:#ff9f1a;border:3px solid #16202a;z-index:5;pointer-events:none;transition:transform .85s cubic-bezier(.5,0,.2,1),background .3s;box-shadow:0 2px 8px rgba(0,0,0,.35);display:none}
+.token.crash{background:var(--bad)}
+.explain{margin-top:16px;min-height:120px;border-left:6px solid var(--accent)}
+/* scenarios */
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0}
+.tab{background:#fff;border:2px solid var(--line);border-radius:10px;padding:8px 14px;font-weight:600;min-height:44px;color:var(--ink);text-align:left}
+.tab[aria-selected=true]{border-color:var(--accent);background:var(--accent-soft)}
+.ctrl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0}
+.caption{background:#fff;border:2px solid var(--ink);border-radius:var(--r);padding:16px 20px;font-size:1.08rem;min-height:96px;margin-bottom:14px}
+.caption .st{font-size:.8rem;font-weight:700;letter-spacing:.08em;color:var(--accent);text-transform:uppercase;display:block;margin-bottom:4px}
+.steps{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px;padding:0;list-style:none}
+.steps li{width:30px;height:30px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-size:.8rem;font-weight:700;background:#fff;color:var(--mute)}
+.steps li.done{background:var(--ink);color:#fff;border-color:var(--ink)}
+.steps li.cur{background:#ff9f1a;color:#16202a;border-color:#16202a;transform:scale(1.2)}
+/* tables */
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r);background:#fff}
+table{border-collapse:collapse;width:100%;min-width:680px;font-size:.95rem}
+th,td{padding:12px 14px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:#f1f3f5;font-size:.85rem}
+td.y{background:var(--good-soft)}td.n{background:var(--bad-soft)}td.p{background:var(--warn-soft)}
+dl.gl{display:grid;grid-template-columns:1fr 1fr;gap:12px 20px;margin:0}
+@media(max-width:760px){dl.gl{grid-template-columns:1fr}}
+dl.gl div{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 16px}
+dl.gl dt{font-weight:700}dl.gl dd{margin:2px 0 0;color:var(--mute);font-size:.95rem}
+.logbook{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.logbook span{border:2px solid var(--line);border-radius:10px;padding:6px 12px;background:#fff;font-size:.9rem}
+.logbook span.tick{border-color:var(--good);background:var(--good-soft)}
+.logbook span.boom{border-color:var(--bad);background:var(--bad-soft)}
+.logbook span.nowd{border-color:#ff9f1a;background:#fff3dc}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+</style>
+<body>
+<nav class="nav" aria-label="Sections"><div class="wrap">
+<a href="#top">Start</a><a href="#model">Model</a><a href="#pi">Pi</a><a href="#durable">Pi Durable</a><a href="#pots">Pots</a><a href="#arch">Diagram</a><a href="#scenarios">Scenarios</a><a href="#table">Compare layers</a><a href="#service">Service</a><a href="#glossary">Glossary</a><a href="#career">Career agent</a><a href="#compare">Other harnesses</a>
+</div></nav>
+<header id="top" class="wrap" style="padding-top:64px;padding-bottom:56px">
+<div class="kicker">An explainer for curious non-programmers</div>
+<h1>From a chat in a terminal to an agent that never sleeps</h1>
+<p class="lede">An AI model can only answer. <b>Pi</b> lets it act. <b>Pi Durable</b> makes every step survive a crash. <b>Pots</b> wraps it all into an always-on service that talks on Telegram and runs scheduled jobs. Four layers, each fixing what the one below could not do.</p>
+<p><b>Try it:</b> hover, tap or focus a layer to see what it adds and what it still lacks.</p>
+<div class="stack" id="stack" role="group" aria-label="The four layers">
+<button class="layer" style="--c:var(--l3)" data-i="3" aria-pressed="false"><span class="n">4</span><span><span class="nm">Pots</span><span class="sub">The always-on restaurant around the chef</span></span></button>
+<button class="layer" style="--c:var(--l2)" data-i="2" aria-pressed="false"><span class="n">3</span><span><span class="nm">Pi Durable</span><span class="sub">The ship's logbook: every step survives a crash</span></span></button>
+<button class="layer" style="--c:var(--l1)" data-i="1" aria-pressed="false"><span class="n">2</span><span><span class="nm">Pi</span><span class="sub">The loop that lets the brain act</span></span></button>
+<button class="layer" style="--c:var(--l0)" data-i="0" aria-pressed="false"><span class="n">1</span><span><span class="nm">The model</span><span class="sub">The brain: text in, text out</span></span></button>
+</div>
+<div class="card" id="layerinfo" aria-live="polite"></div>
+</header>
+
+<section id="model"><div class="wrap">
+<div class="kicker">Layer 1 of 4</div>
+<h2>The model: a brain in a jar</h2>
+<div class="analogy"><b class="t">The analogy</b>A brilliant brain in a jar with no memory and no hands. You slide a note under the lid and it slides one back. Ten seconds later it has forgotten you.</div>
+<p>The real name: a <b>large language model (LLM)</b>, for example GLM-5.3-Flash. It is a function: <b>text in, text out</b>. It remembers nothing between calls, so every call must be sent the <em>whole conversation again</em>.</p>
+<p>It cannot act by itself. It can only <em>ask</em> for actions in its reply, such as "run this command" or "read this file". Someone else has to carry them out.</p>
+<div class="grid2">
+<div class="card"><h3>What it adds</h3><p>Understanding and writing: it can reason about a request and ask for the right action.</p></div>
+<div class="card"><h3>What it lacks</h3><p>Memory, hands, and a clock. It cannot do anything on its own.</p></div>
+</div>
+</div></section>
+
+<section id="pi"><div class="wrap">
+<div class="kicker">Layer 2 of 4</div>
+<h2>Pi: the chef working while you watch</h2>
+<div class="analogy"><b class="t">The analogy</b>A chef cooking at a counter in front of you. You say "make pasta", they chop, stir and taste, reporting as they go. But they only cook while you stand there. Walk away and the kitchen goes dark.</div>
+<p>The real name: <b>Pi</b>, a coding agent. It is a program you run in a terminal and it runs a <b>loop</b>:</p>
+<div class="logbook" role="list" aria-label="The Pi loop">
+<span role="listitem">1. You type a message</span><span role="listitem">2. Pi sends the whole conversation to the model</span><span role="listitem">3. Model replies with text or tool calls (read, write, edit, bash)</span><span role="listitem">4. Pi runs the tools</span><span role="listitem">5. Results go back to the model</span><span role="listitem">Repeat until the model answers</span>
+</div>
+<p>Pi saves the transcript as a <b>session file</b>. <b>Extensions</b> add tools and model providers. <b>Skills</b> (<code>SKILL.md</code> files) are playbooks the model loads when relevant. <code>AGENTS.md</code> holds standing instructions.</p>
+<div class="limit"><b>Limits.</b> It only works while the terminal process is open. Close the laptop lid, crash or reboot and it stops. It has no clock: nothing wakes it at 8:30; it only reacts when a person types. If it dies mid-task you can resume the transcript, but it does not know which command was half-done.</div>
+</div></section>
+<section id="durable"><div class="wrap">
+<div class="kicker">Layer 3 of 4</div>
+<h2>Pi Durable: the ship's logbook</h2>
+<div class="analogy"><b class="t">The analogy</b>A ship's log or bank ledger. Nothing "happens" until it is written in the book. After a power cut you read the book and carry on from the last line.</div>
+<p>The real name: <b>Pi Durable</b>, a <em>library</em> (building blocks inside a program). Its main ideas:</p>
+<div class="grid3">
+<div class="card"><h3>Harness</h3><p>Opens a storage file (a SQLite database or JSONL files) and runs agents on it.</p></div>
+<div class="card"><h3>Commit</h3><p>Every change is one all-or-nothing write, like a bank transfer: money never leaves one account without arriving in the other. Nothing is shown to anyone before its commit is stored.</p></div>
+<div class="card"><h3>Conversation</h3><p>A transcript of immutable entries: user message, model answer, tool result.</p></div>
+<div class="card"><h3>Task and checkpoint</h3><p>A small state machine that saves a <b>checkpoint</b> at every step, like a recipe card where you tick each step. Model calls and tool calls are tasks. After a crash, <code>resume()</code> restarts each unfinished task from its last checkpoint.</p></div>
+<div class="card"><h3>Sleeping</h3><p>A task can sleep until a time. The wake-up time is written in storage, and while asleep it holds no running process. After a restart the timer is re-armed. This is what makes "remind me in 3 days" reliable.</p></div>
+<div class="card"><h3>Signals and approval</h3><p>A task can sleep until an outside answer arrives (a webhook, a person pressing Approve). Answers arriving early are kept. An approval gate can park a tool call until a person approves.</p></div>
+</div>
+<h3 style="margin-top:30px">What happens to cut-off work</h3>
+<div class="grid3">
+<div class="card"><b>A model request</b><p>Counts as a failed attempt and is retried. One that keeps crashing the process eventually stops, so it cannot loop forever.</p></div>
+<div class="card"><b>A tool call</b><p>E.g. a bash command killed by a restart comes back as "interrupted" and the agent decides what to do. Tools marked replay-safe simply re-run.</p></div>
+<div class="card"><b>A submission</b><p>One sent with a <code>requestId</code> is never processed twice, even if sent twice (idempotency).</p></div>
+</div>
+<div class="card" style="margin-top:24px">
+<h3>Try it: pull the plug on a recipe card</h3>
+<p>Five steps, each ticked in the book once done. Pull the plug mid-way and see where it resumes.</p>
+<div class="logbook" id="recipe" aria-live="polite"></div>
+<div class="ctrl"><button class="btn" id="rcRun">Cook (runs until the plug is pulled)</button><button class="btn ghost" id="rcResume" disabled>Resume from the book</button><button class="btn ghost" id="rcReset">Reset</button></div>
+<p id="rcMsg" style="margin:0;color:var(--mute)">Ready. Nothing ticked yet.</p>
+</div>
+<div class="limit"><b>What it is NOT.</b> It is a library, not an app. It has no Telegram, no background service, no schedule command and no web UI. Someone must write a program around it. That program is Pots.</div>
+</div></section>
+
+<section id="pots"><div class="wrap">
+<div class="kicker">Layer 4 of 4</div>
+<h2>Pots: the restaurant built around the chef</h2>
+<div class="analogy"><b class="t">The analogy</b>A restaurant. Front doors (channels), a host who writes every order in the book <em>before</em> saying "got it", a manager who decides when to call the chef, alarm clocks on the wall, runners who note each delivery so no plate goes out twice, sous-chefs for long jobs, and a building manager who reopens the kitchen after any power cut.</div>
+<p>The real name: <b>Pots</b> (<code>pi-durable-bot</code>), the always-on application built on Pi Durable. Each restaurant role has a real name:</p>
+<div class="tw"><table style="min-width:600px"><thead><tr><th>In the restaurant</th><th>Real name</th><th>What it does</th></tr></thead><tbody>
+<tr><td>Front doors</td><td>Channel adapters</td><td>One per account (Telegram, email, terminal; also Slack, Discord, WhatsApp preview). They translate events in and actions out and backfill what they missed.</td></tr>
+<tr><td>The host with the order book</td><td>Inbox and message log</td><td>Every incoming event is written to disk <em>before</em> it is acknowledged. The log (SQLite) keeps everything; the bot can query it.</td></tr>
+<tr><td>The manager</td><td>Waker</td><td>Decides when to start the agent. A DM or mention wakes it at once; other messages close together are grouped (3 s after the last, 20 s at most). Timers and routines also wake it.</td></tr>
+<tr><td>The chef</td><td>The bot and its agent</td><td>A folder (<code>bot.json</code>, <code>AGENTS.md</code>, <code>responsibilities.md</code>, <code>notes.md</code>, <code>memory/</code>, <code>workspace/</code>). The agent is a Pi Durable conversation with tools: read, write, edit, bash, grep, find, screen, codemode, task, send, react, call.</td></tr>
+<tr><td>The runners</td><td>Outbox</td><td>Sends replies in order per place. Each message carries a send ID, so after a crash Pots checks whether it already went out.</td></tr>
+<tr><td>Sous-chefs</td><td>Children (helpers)</td><td>Background agents started with the <code>task</code> tool, each with a brief and its own model, so the main bot stays free to talk. They can wake the bot with <code>pots wake</code>.</td></tr>
+<tr><td>Alarm clocks</td><td>Schedules</td><td><code>pots wake</code> (one-off) and <code>pots routine</code> (repeating).</td></tr>
+<tr><td>The building manager</td><td>OS service manager</td><td>launchd, systemd or Task Scheduler start the gateway at boot and restart it after a crash.</td></tr>
+</tbody></table></div>
+<div class="grid2" style="margin-top:22px">
+<div class="card"><h3>Memory</h3><p>One markdown file per memory plus a <code>MEMORY.md</code> index shown at every wake. Per-bot memory plus a shared "facts about you" memory for all bots on the machine. Files can have an expiry date. When the context window fills, the bot "turns the page": writes notes, starts fresh, keeps memory and notes; the full log stays on disk.</p></div>
+<div class="card"><h3>Pages</h3><p>The bot writes web pages (reports, dashboards, forms); answers on a page wake the bot. There is also a one-time password page for secrets and a desktop page to hand a captcha or 2FA step to a person. A Cloudflare quick tunnel makes links work from a phone.</p></div>
+<div class="card"><h3>When the model cannot answer</h3><p>Pots retries about 9 times over about 8.5 minutes, then tells the people waiting, checks the model every 5 minutes (up to 6 hours) and carries on where it stopped. Messages meanwhile are not lost.</p></div>
+<div class="card"><h3>Models</h3><p>Uses pi's model layer and logins (<code>~/.pi/agent</code>), so any provider pi has works. Extension providers are added via <code>extensions</code> in <code>~/.pots/settings.json</code>.</p></div>
+</div>
+</div></section>
+<section id="arch"><div class="wrap">
+<div class="kicker">The whole picture</div>
+<h2>Inside Pots: click any box</h2>
+<p class="lede">Messages flow roughly left to right and top to bottom: in through the adapters, onto disk, past the waker, into the agent, and back out through the outbox. Everything in the frame belongs to the gateway, the single always-on process, <b>except three boxes</b>: <b>You</b> (on your phone), <b>The model</b> (a remote service the agent calls) and the <b>OS service manager</b> (part of the operating system, which starts the gateway and restarts it if it dies).</p>
+<div class="frame"><span class="cap">The gateway process, plus you, the model and the OS service manager</span>
+<div class="arch" id="archA"></div></div>
+<div class="card explain" id="archExplain" aria-live="polite"><b>Pick a box.</b> Click or press Enter on any box above to see what it is, in plain words.</div>
+</div></section>
+
+<section id="scenarios"><div class="wrap">
+<div class="kicker">Watch it work</div>
+<h2>Five stories, step by step</h2>
+<p class="lede">Choose a scenario, then press <b>Play</b> to watch the orange token travel through the diagram, or <b>Step</b> to go one move at a time. The caption says what is happening in plain words.</p>
+<div class="tabs" role="tablist" aria-label="Scenarios" id="tabs"></div>
+<div class="ctrl" style="margin-top:20px">
+<button class="btn" id="bPlay">Play</button><button class="btn ghost" id="bStep">Step</button><button class="btn ghost" id="bReset">Reset</button>
+<span id="bCount" style="color:var(--mute)"></span>
+</div>
+<ol class="steps" id="stepDots" aria-label="Progress"></ol>
+<div class="caption" id="caption" aria-live="polite" role="status"></div>
+<div class="frame"><span class="cap">The gateway process, plus you, the model and the OS service manager</span><div class="arch" id="archB"></div></div>
+</div></section>
+<section id="table"><div class="wrap">
+<div class="kicker">Side by side</div>
+<h2>Plain pi vs Pi Durable vs Pots</h2>
+<p class="lede">Each layer keeps everything below it and fixes something new. Scroll the table sideways on a phone.</p>
+<div class="tw" tabindex="0" role="region" aria-label="Comparison table"><table><thead><tr><th>Question</th><th>Plain pi</th><th>Pi Durable (library)</th><th>Pots</th></tr></thead><tbody>
+<tr><th scope="row">Works with the terminal closed?</th><td class="n">No. Only while the terminal process is open.</td><td class="p">Not by itself: no background service. A program must run it.</td><td class="y">Yes. A background daemon, started at boot.</td></tr>
+<tr><th scope="row">Survives a crash?</th><td class="p">You can resume the transcript, but it does not know which command was half-done.</td><td class="y">Yes. <code>resume()</code> restarts unfinished tasks from their last checkpoint.</td><td class="y">Yes, and the OS service manager restarts it automatically.</td></tr>
+<tr><th scope="row">Restarts itself?</th><td class="n">No.</td><td class="n">No: no background service of its own.</td><td class="y">Yes: launchd, systemd or Task Scheduler.</td></tr>
+<tr><th scope="row">Wakes on a schedule?</th><td class="n">No. It has no clock.</td><td class="p">A task can sleep until a time, and the timer is re-armed after restart. No schedule command.</td><td class="y">Yes: <code>pots wake</code> and <code>pots routine</code> (cron or every N minutes).</td></tr>
+<tr><th scope="row">Talks on Telegram?</th><td class="n">No.</td><td class="n">No: no Telegram.</td><td class="y">Yes (also email, terminal; Slack, Discord, WhatsApp preview).</td></tr>
+<tr><th scope="row">Waits for a human approval?</th><td class="p">Only if you are sitting at the terminal.</td><td class="y">Approval gate and signals; the task holds no process while waiting.</td><td class="y">Same engine, reachable from Telegram and pages.</td></tr>
+<tr><th scope="row">Same request processed twice?</th><td class="n">Nothing tracks it.</td><td class="y">A <code>requestId</code> submission is never processed twice.</td><td class="y">Same, plus incoming events are written to disk before being acknowledged.</td></tr>
+<tr><th scope="row">Reply sent twice after a crash?</th><td class="n">Nothing tracks sends.</td><td class="p">No sending built in (no Telegram).</td><td class="p">Send IDs prevent it. Fully on Slack; on Telegram a crash exactly at send time can still double-send.</td></tr>
+<tr><th scope="row">Background helpers?</th><td class="n">No.</td><td class="n">Not as a feature of its own.</td><td class="y">Children via the <code>task</code> tool; their final message survives crashes.</td></tr>
+<tr><th scope="row">Is it an app?</th><td class="y">Yes, a terminal program.</td><td class="n">No. A library; no UI.</td><td class="y">Yes, the always-on application, with pages for dashboards and forms.</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section id="service"><div class="wrap">
+<div class="kicker">Under the hood</div>
+<h2>Service architecture in plain words</h2>
+<p class="lede">Five terms engineers use. Each one is something the restaurant already has.</p>
+<div class="grid2">
+<div class="card"><h3>Daemon (the gateway)</h3><p>A <b>daemon</b> is a background process that just keeps running, with no window. Pots is a single one, called the <b>gateway</b>. <em>Restaurant:</em> the building, open all hours.</p></div>
+<div class="card"><h3>Service manager</h3><p>The operating system's own supervisor: <b>launchd</b> on macOS, <b>systemd</b> on Linux, <b>Task Scheduler</b> on Windows. It starts the gateway at boot and restarts it after a crash. <em>Restaurant:</em> the building manager who reopens the kitchen after a power cut.</p></div>
+<div class="card"><h3>Event-driven</h3><p>Nothing runs in a busy loop. Things happen when an <b>event</b> arrives: a message, a timer, a button tap. <em>Restaurant:</em> the chef is called only when an order is written down.</p></div>
+<div class="card"><h3>Adapters</h3><p>Each channel has an <b>adapter</b> that converts outside events into one internal format (ports-and-adapters), so platform details never leave it. <em>Restaurant:</em> each front door has a host who writes every guest's request on the same order form.</p></div>
+<div class="card" style="grid-column:1/-1"><h3>Durable workflow</h3><p>Underneath, Pi Durable is a lightweight <b>durable-workflow engine</b>: a job split into checkpointed steps that can stop and restart anywhere. <em>Restaurant:</em> the order book plus the recipe card. Together with the durable inbox, message log and outbox, nothing is lost and nothing is served twice (within the limits above).</p></div>
+</div></div></section>
+<section id="glossary"><div class="wrap">
+<div class="kicker">Words you will meet</div>
+<h2>Glossary</h2>
+<dl class="gl">
+<div><dt>Process</dt><dd>One running program on a computer. Close it and it is gone.</dd></div>
+<div><dt>Daemon / service</dt><dd>A process that runs quietly in the background and is not tied to a window or to you being logged in.</dd></div>
+<div><dt>Service manager (launchd / systemd)</dt><dd>The operating system's supervisor of services: it starts them at boot and restarts them if they die. launchd on macOS, systemd on Linux, Task Scheduler on Windows.</dd></div>
+<div><dt>Crash</dt><dd>A program stopping suddenly and unplanned: a power cut, a bug, a forced restart.</dd></div>
+<div><dt>Database (SQLite)</dt><dd>An organised file for storing information so it can be saved and searched reliably. SQLite is the kind Pots uses.</dd></div>
+<div><dt>Commit / transaction</dt><dd>A change saved as one all-or-nothing unit, like a bank transfer: either all of it is stored or none.</dd></div>
+<div><dt>Journal / write-ahead log</dt><dd>A record of what is about to happen or has happened, written first, so that after a crash you can read it and continue.</dd></div>
+<div><dt>Checkpoint</dt><dd>A saved "I got this far" mark inside a task, like a ticked step on a recipe card.</dd></div>
+<div><dt>Idempotent</dt><dd>Safe to do twice: doing it again has the same result as doing it once. A request with a <code>requestId</code> works this way.</dd></div>
+<div><dt>Event</dt><dd>Something that happened and may need a reaction: a message arrived, a timer fired, a button was tapped.</dd></div>
+<div><dt>Adapter</dt><dd>A translator between one outside platform (e.g. Telegram) and Pots' own internal format.</dd></div>
+<div><dt>Queue (inbox / outbox)</dt><dd>A waiting line. The inbox holds what has come in; the outbox holds what is waiting to go out, in order.</dd></div>
+<div><dt>Cron expression</dt><dd>A compact way to say when to repeat something, for example "at 08:30 every weekday".</dd></div>
+<div><dt>Context window</dt><dd>How much conversation the model can look at in one go. When it fills up, the bot "turns the page".</dd></div>
+<div><dt>Token</dt><dd>A small chunk of text (roughly a word or part of a word), the unit in which models read and write.</dd></div>
+<div><dt>Tool call</dt><dd>The model asking the program to do something, such as read a file or run a command. The program does it and reports back.</dd></div>
+<div><dt>Extension</dt><dd>An add-on that gives pi new tools or new model providers.</dd></div>
+<div><dt>Skill</dt><dd>A playbook file (<code>SKILL.md</code>) the model loads when it is relevant to the task.</dd></div>
+</dl>
+</div></section>
+
+<section id="career"><div class="wrap">
+<div class="kicker">Why we care</div>
+<h2>How this serves the career agent</h2>
+<div class="grid2">
+<div class="card"><h3>24/7</h3><p>The gateway is an OS service on the Oracle VPS; reboots and crashes restart it.</p></div>
+<div class="card"><h3>Durable</h3><p>Every step is journaled; nothing is lost or sent twice, within the limits above (a Telegram crash at the exact moment of sending can still double-send).</p></div>
+<div class="card"><h3>Scheduled</h3><p>Scan, recheck, inbox, brief and digest are routines. <code>--run</code> keeps them free until something is found.</p></div>
+<div class="card"><h3>Reachable</h3><p>Telegram plus pages, from any device.</p></div>
+<div class="card" style="grid-column:1/-1"><h3>Self-maintaining</h3><p>The bot edits its own files and scripts: sources, skills, <code>AGENTS.md</code>.</p></div>
+</div>
+</div></section>
+
+<section id="compare"><div class="wrap">
+<div class="kicker">Alternatives</div>
+<h2>Pots vs Hermes Agent vs OpenClaw vs minimal pi</h2>
+<div class="card"><p style="margin:0"><b>Comparison pending research</b></p></div>
+</div></section>
+
+<footer class="wrap" style="padding:30px 20px 60px;color:var(--mute);font-size:.9rem;border-top:1px solid var(--line)">Based on the official Pi Durable docs and the pi-durable-bot (Pots) docs. Everything here is explained in plain words; follow the docs for exact commands.</footer>
+<script>
+"use strict";
+const $=(s,r=document)=>r.querySelector(s);
+const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* ---------- hero layers ---------- */
+const LAYERS=[
+{n:"The model",add:"Understanding and writing text. It can reason about a request and ask for the right action.",lack:"Memory (every call must resend the whole conversation), hands (it can only ask for actions) and a clock."},
+{n:"Pi",add:"The loop that lets the brain act: it runs the tools the model asks for (read, write, edit, bash), feeds results back, and saves a session transcript. Extensions, skills and AGENTS.md customise it.",lack:"It only works while the terminal is open. No clock, so nothing wakes it at 8:30. If it dies mid-task it does not know which command was half-done."},
+{n:"Pi Durable",add:"A ship's logbook: every step is committed, tasks checkpoint, resume() continues after a crash, timers sleep without a process, and approvals can wait for a person.",lack:"It is a library, not an app: no Telegram, no background service, no schedule command, no web UI. Someone must write the program around it."},
+{n:"Pots",add:"The always-on application: a daemon restarted by the OS, Telegram and other channels, a durable inbox and outbox, a waker, routines and wakes, memory, pages and background helpers.",lack:"It cannot remove every edge: on Telegram, a crash exactly at send time can still double-send. It also needs a model that is reachable (it waits and retries when it is not)."}];
+function showLayer(i){
+  const L=LAYERS[i];
+  $("#layerinfo").innerHTML='<h3>'+L.n+'</h3><p class="add"><b>Adds:</b> <span style="color:var(--ink)">'+L.add+'</span></p><p class="lack"><b>Still lacks:</b> <span style="color:var(--ink)">'+L.lack+'</span></p>';
+  document.querySelectorAll(".layer").forEach(b=>b.setAttribute("aria-pressed",b.dataset.i==i));
+}
+document.querySelectorAll(".layer").forEach(b=>{
+  b.addEventListener("click",()=>showLayer(+b.dataset.i));
+  b.addEventListener("focus",()=>showLayer(+b.dataset.i));
+  b.addEventListener("mouseenter",()=>showLayer(+b.dataset.i));
+});
+showLayer(3);
+
+/* ---------- recipe-card demo ---------- */
+const RC=["Chop onions","Brown the meat","Add tomatoes","Simmer","Plate it"];
+let rcDone=0,rcTimer=null,rcCut=false;
+function rcDraw(){
+  $("#recipe").innerHTML=RC.map((s,i)=>{
+    let c="";if(i<rcDone)c="tick";else if(rcCut&&i===rcDone)c="boom";
+    return '<span class="'+c+'">'+(i<rcDone?"&#10003; ":"")+s+(c==="boom"?" (cut off!)":"")+"</span>";}).join("");
+}
+function rcRun(){
+  clearInterval(rcTimer);rcCut=false;$("#rcResume").disabled=true;$("#rcRun").disabled=true;
+  rcTimer=setInterval(()=>{
+    if(rcDone===3&&!rcCut&&!rcRun.resumed){clearInterval(rcTimer);rcCut=true;$("#rcMsg").textContent="Power cut! Steps 1-3 are ticked in the book. Step 4 was in progress and is marked cut off. Press Resume.";$("#rcResume").disabled=false;rcDraw();return;}
+    rcDone++;rcDraw();$("#rcMsg").textContent="Ticked: "+RC[rcDone-1]+" (written in the book).";
+    if(rcDone===RC.length){clearInterval(rcTimer);$("#rcMsg").textContent="Done. After the cut, only steps 4 and 5 were redone; 1-3 were never repeated.";$("#rcRun").disabled=false;}
+  },700);
+}
+rcRun.resumed=false;
+$("#rcRun").onclick=()=>{rcRun.resumed=false;rcDone=0;rcDraw();rcRun()};
+$("#rcResume").onclick=()=>{rcRun.resumed=true;$("#rcMsg").textContent="Restarted. Reading the book... resuming from step 4.";rcRun()};
+$("#rcReset").onclick=()=>{clearInterval(rcTimer);rcDone=0;rcCut=false;rcRun.resumed=false;$("#rcRun").disabled=false;$("#rcResume").disabled=true;$("#rcMsg").textContent="Ready. Nothing ticked yet.";rcDraw()};
+rcDraw();
+</script>
+<script>
+"use strict";
+const NODES=[
+["person","You (Telegram)","A person on a phone","#6b7886","You, on your phone. You message the bot like a friend, from anywhere. Your phone is outside the gateway."],
+["adapters","Channel adapters","One per account","#b4531a","Translators at the front doors. One per account (Telegram, email, terminal; also Slack, Discord, WhatsApp preview). They convert outside events into one internal format and actions back out, and backfill anything they missed. Platform details never leave them."],
+["inbox","Inbox","Written to disk first","#b4531a","The host with the order book. Every incoming event is written to disk before it is acknowledged, so nothing is lost even if the process dies a millisecond later."],
+["log","Message log","SQLite, keeps everything","#b4531a","The permanent record of everything said (a SQLite database). The bot can query it later to find what happened."],
+["routines","Routines and wakes","The alarm clocks","#b4531a","Alarm clocks on the wall. pots wake is a one-off timed wake; pots routine repeats every N minutes or by a cron expression. They live in the same database, so they survive restarts; a time missed while the gateway was down runs once when it comes back."],
+["waker","Waker","Decides when to call the agent","#b4531a","The manager who decides when to call the chef. A DM or mention wakes the agent at once; other messages close together are grouped (waits 3 s after the last, 20 s at most). Timers and routines wake it too. A wakeFrom allowlist means strangers' messages are logged but can never wake it."],
+["agent","The bot / agent","A Pi Durable conversation","#0a7a6a","The chef. The bot is a folder (bot.json, AGENTS.md, responsibilities.md, notes.md, memory/, workspace/); its agent is a Pi Durable conversation that journals every step. One long conversation per bot, across every channel."],
+["model","The model","The brain (an LLM)","#6b4fbb","The brain. It gets the whole conversation each time and replies with text or tool calls. Pots uses pi's model layer and logins, so any provider pi has works. If it cannot answer, Pots retries about 9 times over about 8.5 minutes, then tells people waiting and keeps checking every 5 minutes (up to 6 h)."],
+["children","Children (helpers)","Background sous-chefs","#0a7a6a","Background agents started with the task tool, each with a brief and its own model, so the main bot stays free to talk. Their final message is kept across crashes, and they can wake the bot with pots wake."],
+["memory","Memory","Markdown files","#0a7a6a","One markdown file per memory plus a MEMORY.md index shown at every wake. Per-bot memory plus shared facts about you. When the context window fills, the bot turns the page: writes notes, starts fresh, keeps memory; the full log stays on disk."],
+["outbox","Outbox","Sends once, in order","#b4531a","The runners. Sends replies in order per place. Each message carries a send ID, so after a crash Pots checks whether it already went out before sending again (fully on Slack; on Telegram a crash exactly at send time can still double-send)."],
+["tools","Tools","read, write, edit, bash...","#0a7a6a","The agent's hands: read, write, edit, bash, grep, find, screen, codemode, task, send, react, call. Each tool call is a checkpointed task."],
+["pages","Pages","Reports, forms, dashboards","#0a7a6a","Web pages the bot writes: reports, dashboards, forms. Answers on a page wake the bot. Also a one-time password page for secrets and a desktop page to hand a captcha or 2FA step to a person. A Cloudflare quick tunnel makes links work from a phone."],
+["journal","Pi Durable journal","The ship's logbook","#0a7a6a","The logbook. Every step is committed and every task saves a checkpoint here. After a crash, resume() reads it and restarts each unfinished task from its last checkpoint."],
+["shell","Shell command","A script run with no model","#6b7886","What a routine's --run option executes. The command itself decides whether to wake the bot, so a check that finds nothing costs zero model calls. Commands are killed after 10 minutes unless given a timeout; a failed run wakes the bot once with the output."],
+["svc","OS service manager","launchd / systemd / Task Scheduler","#16202a","The building manager. Starts the gateway at boot and restarts it after any crash. launchd on macOS, systemd on Linux, Task Scheduler on Windows."]
+];
+const NODE_MAP=Object.fromEntries(NODES.map(n=>[n[0],n]));
+function buildArch(el,interactive,onPick){
+  el.innerHTML="";
+  NODES.forEach(n=>{
+    const b=document.createElement(interactive?"button":"div");
+    b.className="node";b.dataset.id=n[0];b.style.setProperty("--c",n[3]);
+    b.innerHTML='<span class="t">'+n[1]+'</span><span class="s">'+n[2]+'</span>';
+    if(interactive){b.setAttribute("aria-pressed","false");b.onclick=()=>onPick(n[0]);}
+    el.appendChild(b);
+  });
+  const t=document.createElement("div");t.className="token";t.setAttribute("aria-hidden","true");el.appendChild(t);
+}
+const archA=$("#archA");
+buildArch(archA,true,id=>{
+  archA.querySelectorAll(".node").forEach(b=>b.setAttribute("aria-pressed",b.dataset.id===id));
+  const n=NODE_MAP[id];
+  $("#archExplain").innerHTML="<h3>"+n[1]+"</h3><p style='margin:0'>"+n[4]+"</p>";
+});
+archA.querySelector(".token").remove();
+const archB=$("#archB");buildArch(archB,false);
+const token=archB.querySelector(".token");
+
+/* ---------- scenarios ---------- */
+const SC=[
+{k:"A",t:"A Telegram message arrives",s:[
+["person","You send a Telegram message to the bot."],
+["adapters","The Telegram adapter translates it into Pots' own internal format."],
+["inbox","The inbox writes it to disk before anything else. Only now is it safe."],
+["log","It is acknowledged ('got it') and kept in the message log. Even a crash a millisecond later loses nothing."],
+["waker","The waker decides when to call the agent. A DM wakes it at once; chatty messages are grouped (3 s after the last, 20 s at most)."],
+["agent","The agent wakes. It is a Pi Durable conversation, so every step from here is journaled."],
+["model","The whole conversation is sent to the model, which replies with what to do."],
+["tools","The model asks for a tool. Each tool call is a task that saves a checkpoint."],
+["journal","Checkpoint written in the logbook. A crash here would resume from this line."],
+["agent","The answer is committed: all saved or none, and nothing is shown before it is stored."],
+["outbox","The outbox sends the reply in order, with a send ID so it cannot go out twice."],
+["adapters","The Telegram adapter carries the reply out."],
+["person","The reply arrives on your phone. Done.","ok"]]},
+{k:"B",t:"Power cut mid-task",s:[
+["agent","The agent is in the middle of running <code>jh scan</code>, a bash tool task."],
+["tools","The command is running right now. The logbook shows the task started but not finished."],
+["agent","POWER CUT. The whole gateway process dies mid-command.","crash"],
+["svc","Restart: the OS service manager (launchd, systemd or Task Scheduler) notices the gateway is gone and starts it again. Nobody had to log in.","ok"],
+["journal","Journal read: Pi Durable's <code>resume()</code> reads the logbook and finds every unfinished task."],
+["agent","Resume from checkpoint: the interrupted tool comes back marked <b>interrupted</b>. Earlier finished steps are not redone."],
+["tools","The agent decides to run <code>jh scan</code> again, then carries on."],
+["outbox","The reply goes to the outbox with its send ID. Pots first checks it has not already gone out."],
+["person","Reply sent once. The crash cost a few seconds, not a lost or doubled message. (On Telegram, a crash exactly at send time can still double-send.)","ok"]]},
+{k:"C",t:"A routine at 08:30",s:[
+["routines","A routine is stored in the database: 'at 08:30 run <code>jh scan --wake-if 1</code>'. It survives restarts."],
+["routines","08:30 arrives. The routine fires."],
+["shell","The shell command <code>jh scan --wake-if 1</code> runs. No model is involved, so no model cost yet."],
+["shell","If nothing new is found, the command just ends here: zero model calls, zero cost. Now suppose it found something new.","ok"],
+["waker","The command runs <code>pots wake</code>, which asks the waker to call the agent."],
+["agent","The agent wakes with a note about the new finding."],
+["model","The model helps write the morning brief."],
+["outbox","The brief is committed and handed to the outbox."],
+["person","The morning brief arrives on your phone.","ok"]]},
+{k:"D",t:"An approval",s:[
+["agent","The agent drafts a job application and proposes it. It must not submit without your OK."],
+["outbox","It sends a message with Approve and Reject buttons through the outbox."],
+["adapters","The Telegram adapter delivers the buttons."],
+["person","You see the buttons on your phone."],
+["journal","Meanwhile the agent waits, written in the logbook. While waiting it holds no running process at all."],
+["person","You tap Approve, maybe hours later."],
+["adapters","The tap comes back through the adapter as an event."],
+["inbox","It is written to disk first, like any other event."],
+["waker","The event wakes the bot."],
+["agent","The agent continues exactly where it paused."],
+["tools","It submits the application.","ok"]]},
+{k:"E",t:"A reminder in 3 days",s:[
+["person","You say: 'Remind me about this in 3 days.'"],
+["agent","The agent receives the request and decides to set a wake."],
+["routines","It runs <code>pots wake --at</code>. The time is written to the database."],
+["svc","Three days pass. The laptop sleeps, even reboots. The service manager starts the gateway again.","ok"],
+["routines","On the day, the timer is re-armed and fires. If the time passed while the gateway was down, it runs once when it comes back."],
+["waker","The waker calls the agent."],
+["agent","The bot wakes with the note you left for it."],
+["outbox","It writes the reminder and hands it to the outbox."],
+["person","Your reminder arrives on time.","ok"]]}
+];
+let cur=0,idx=-1,timer=null;
+const tabs=$("#tabs");
+SC.forEach((s,i)=>{const b=document.createElement("button");b.className="tab";b.setAttribute("role","tab");b.id="tab"+s.k;b.innerHTML="<b>"+s.k+".</b> "+s.t;b.onclick=()=>pick(i);tabs.appendChild(b);});
+function place(id){
+  const n=archB.querySelector('[data-id="'+id+'"]');
+  token.style.display="block";
+  token.style.transform="translate("+(n.offsetLeft+n.offsetWidth-34)+"px,"+(n.offsetTop+n.offsetHeight-32)+"px)";
+}
+function render(){
+  const s=SC[cur];
+  tabs.querySelectorAll(".tab").forEach((b,i)=>b.setAttribute("aria-selected",i===cur));
+  $("#stepDots").innerHTML=s.s.map((_,i)=>'<li class="'+(i<idx?"done":i===idx?"cur":"")+'">'+(i+1)+"</li>").join("");
+  $("#bCount").textContent=idx<0?s.s.length+" steps":"Step "+(idx+1)+" of "+s.s.length;
+  archB.querySelectorAll(".node").forEach(n=>n.className="node");
+  token.classList.remove("crash");
+  if(idx<0){token.style.display="none";$("#caption").innerHTML='<span class="st">Scenario '+s.k+'</span>'+s.t+'. Press Play or Step to begin.';}
+  else{
+    const st=s.s[idx],n=archB.querySelector('[data-id="'+st[0]+'"]');
+    n.classList.add(st[2]||"on");if(st[2]==="crash")token.classList.add("crash");
+    place(st[0]);
+    $("#caption").innerHTML='<span class="st">Step '+(idx+1)+" of "+s.s.length+" &middot; "+NODE_MAP[st[0]][1]+"</span>"+st[1];
+  }
+  $("#bStep").disabled=idx>=s.s.length-1;
+  $("#bPlay").textContent=timer?"Pause":(idx>=s.s.length-1?"Replay":"Play");
+}
+function stop(){clearInterval(timer);timer=null}
+function pick(i){stop();cur=i;idx=-1;render();}
+function step(){if(idx<SC[cur].s.length-1){idx++;render();}else stop();if(idx>=SC[cur].s.length-1){stop();render();}}
+$("#bStep").onclick=()=>{stop();step();};
+$("#bReset").onclick=()=>{stop();idx=-1;render();};
+$("#bPlay").onclick=()=>{
+  if(timer){stop();render();return;}
+  if(idx>=SC[cur].s.length-1)idx=-1;
+  step();timer=setInterval(step,reduce?3200:2800);render();
+};
+addEventListener("resize",()=>{if(idx>=0)place(SC[cur].s[idx][0])});
+pick(0);
+</script>
+</body>
+</html>
