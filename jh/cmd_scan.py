@@ -1,5 +1,274 @@
-"""Placeholder: replaced by its owner (docs/P2-jh-spec.md)."""
+"""`jh scan`, `jh verify` and `jh score`: fetch the sources, store and score new jobs, check that jobs are still open.
+
+Each `ws` call runs outside any database write transaction: a scan or verify opens short transactions per job, so the
+bot's own `jh` commands are not blocked while a slow page check is running."""
+
+import fcntl
+import json
+import os
+import shlex
+import sys
+from datetime import timedelta
+
+from jh import act, jobs_store as store, prefs as preferences, score, sources, wsparse
+from jh.shared import UsageError, emit, open_db, require_workspace
+from jh.timeutil import iso, utc_now
+
+SCAN_LOCK = "scan.lock"
+DEFAULT_WAKE_COMMAND = "pots wake --from jh-scan --note"
+OPEN_RATE_FLOOR = 0.9
+DUE_HOURS = 24
+FINAL_STAGES = ("accepted", "rejected", "withdrawn", "ghosted")
+BAD_FRESHNESS = ("likely_closed", "closed")
+
+
+def cmd_scan(args):
+    home = require_workspace(args)
+    lock = acquire_scan_lock(home)
+    if lock is None:
+        return {"skipped": "already running"}
+    with lock:
+        return run_scan(home, args.source, args.no_verify, args.dry_run, args.wake_if)
+
+
+def acquire_scan_lock(home):
+    """An exclusive, non-blocking lock on the workspace. None when another scan holds it."""
+    handle = open(home / SCAN_LOCK, "a")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        return None
+    return handle
+
+
+def run_scan(home, only, no_verify, dry_run, wake_if):
+    now = utc_now()
+    search = preferences.load(home)["search"]
+    state = sources.read_state(home)
+    report = {"sources": {}, "failed": [], "above_bar": [], "dry_run": dry_run}
+    for source in scan_sources(home, only):
+        name = source["name"]
+        run = sources.run_source(source, now)
+        error = sources.failure(run, sources.last_found(state, name))
+        kept = None
+        if error is not None:
+            report["failed"].append({"name": name, "error": error})
+        elif dry_run:
+            report["sources"][name] = {"found": len(run["jobs"])}
+        else:
+            summary, cleared = scan_source(home, source, run, search, verify=not no_verify, now=now)
+            report["sources"][name] = summary
+            report["above_bar"].extend(cleared)
+            kept = len(cleared)
+        if not dry_run:
+            sources.record(state, name, run, error, now, kept)
+            sources.write_state(home, state)
+    report["above_bar"] = [report_entry(job) for job in report["above_bar"]]
+    if wake_if and not dry_run and len(report["above_bar"]) >= wake_if:
+        wake(report["above_bar"])
+    return report
+
+
+def report_entry(job):
+    return {
+        "id": job["id"],
+        "title": job["title"],
+        "company": job["company"],
+        "fit": job["fit"],
+        "ghost": job["ghost"],
+        "url": job["canonical_url"],
+    }
+
+
+def scan_sources(home, only):
+    registry = sources.read_sources(home)
+    if only is None:
+        return [entry for entry in registry if entry["active"]]
+    return [sources.find_source(registry, only)]
+
+
+def scan_source(home, source, run, search, verify, now):
+    """Store one source's jobs. Returns ({found, new}, the new jobs that clear the bar)."""
+    new_ids = store_jobs(home, source, run["jobs"])
+    new_jobs = [assess_new_job(home, job_id, verify, search, now) for job_id in new_ids]
+    cleared = [job for job in new_jobs if clears_bar(job, search)]
+    return {"found": len(run["jobs"]), "new": len(new_jobs)}, cleared
+
+
+def store_jobs(home, source, jobs):
+    """Upsert the parsed jobs in one short transaction. Returns the ids of the jobs that were new."""
+    new_ids = []
+    with open_db(home) as conn:
+        for job in jobs:
+            job_id, created = store.upsert_job(
+                conn, job["url"], title=job["title"], company=job["company"] or None,
+                source=job["source"] or source["name"], **job_columns(job))
+            if created:
+                new_ids.append(job_id)
+    return new_ids
+
+
+def job_columns(job):
+    """The jobs columns a parsed ws job fills. The skills become the description, which scoring reads."""
+    skills = job.get("skills")
+    return {
+        "location": job.get("location"),
+        "remote": job.get("remote"),
+        "exp_text": job.get("exp_text"),
+        "posted_at": job.get("posted_at"),
+        "comp_text": job.get("comp_text"),
+        "comp_min": job.get("comp_min"),
+        "comp_max": job.get("comp_max"),
+        "comp_currency": job.get("comp_currency"),
+        "description": ("Skills: " + ", ".join(skills)) if skills else None,
+    }
+
+
+def assess_new_job(home, job_id, verify, search, now):
+    """Verify (unless told not to) and score one new job, in its own short transaction."""
+    with open_db(home) as conn:
+        if verify:
+            verify_job(conn, store.get_row(conn, "jobs", job_id, "job"), now)
+        return score_job(conn, job_id, search, now)
+
+
+def clears_bar(job, search):
+    return (job["fit"] >= search["fit_bar"] and job["ghost"] <= search["ghost_ceiling"]
+            and job["freshness"] not in BAD_FRESHNESS)
+
+
+def wake(above_bar):
+    titles = ", ".join(job["title"] for job in above_bar[:3])
+    summary = f"{len(above_bar)} new jobs above the bar: {titles}"
+    argv = shlex.split(os.environ.get("JH_WAKE_CMD", DEFAULT_WAKE_COMMAND)) + [summary]
+    code, _, stderr = sources.run_command(argv)
+    if code != 0:
+        raise UsageError(f"wake command exited {code}: {stderr.strip()}")
+
+
+def job_with_company(conn, job_id):
+    row = conn.execute(
+        """SELECT j.*, c.name AS company, c.tier AS company_tier, c.employer_type
+           FROM jobs j LEFT JOIN companies c ON c.id = j.company_id WHERE j.id = ?""",
+        (job_id,),
+    ).fetchone()
+    return dict(row)
+
+
+def score_job(conn, job_id, search, now):
+    """Store fit, ghost and their reasons for one job. Returns the job with those values."""
+    job = job_with_company(conn, job_id)
+    if job["comp_max"] is None:
+        job.update(wsparse.parse_pay(job["comp_text"]))
+    fit_score, fit_reasons = score.fit(job, search, now)
+    ghost_score, ghost_reasons = score.ghost(job, now)
+    reasons = json.dumps({"fit": fit_reasons, "ghost": ghost_reasons})
+    store.update_row(conn, "jobs", job_id, {"fit": fit_score, "ghost": ghost_score, "reasons": reasons})
+    return {**job, "fit": fit_score, "ghost": ghost_score}
+
+
+def verify_job_id(home, job_id, now):
+    with open_db(home) as conn:
+        return verify_job(conn, store.get_row(conn, "jobs", job_id, "job"), now)
+
+
+def verify_job(conn, job, now):
+    """Ask ws whether a job page is still open and store the answer. A failed check stores nothing.
+    The ws call comes before any write, so it does not hold the database write lock."""
+    url = job["canonical_url"]
+    code, output, _ = sources.run_command(sources.ws_command("jobs", "--url", url, "--follow"))
+    freshness, reason = wsparse.judge_freshness(output, code, url)
+    if code == 0:
+        store.update_row(conn, "jobs", job["id"], {"freshness": freshness, "verified_at": iso(now)})
+        if freshness == "closed" and job["freshness"] != "closed":
+            log_closed_application(conn, job, reason)
+    return {"id": job["id"], "freshness": freshness, "reason": reason}
+
+
+def log_closed_application(conn, job, reason):
+    application = conn.execute("SELECT stage FROM applications WHERE job_id = ?", (job["id"],)).fetchone()
+    if application is not None and application["stage"] not in FINAL_STAGES:
+        act.log_event(conn, "job_closed", target=f"job:{job['id']}", summary=f"{job['title']}: {reason}")
+
+
+def cmd_verify(args):
+    chosen = [args.job_id is not None, args.due, args.sample is not None]
+    if sum(chosen) != 1:
+        raise UsageError("give exactly one of JOB_ID, --due or --sample N")
+    home = require_workspace(args)
+    now = utc_now()
+    if args.job_id is not None:
+        return verify_job_id(home, args.job_id, now)
+    if args.due:
+        return verify_many(home, due_job_ids(home, utc_now()), now)
+    result = verify_sample(home, args.sample, now)
+    if result["open_rate"] is not None and result["open_rate"] < OPEN_RATE_FLOOR:
+        emit(result, as_json=args.json)
+        sys.exit(2)
+    return result
+
+
+def verify_many(home, job_ids, now):
+    results = [verify_job_id(home, job_id, now) for job_id in job_ids]
+    return {"checked": len(results), "results": results}
+
+
+def due_job_ids(home, now):
+    """Jobs being acted on whose last check is more than a day old, or missing."""
+    cutoff = iso(now - timedelta(hours=DUE_HOURS))
+    with open_db(home) as conn:
+        rows = conn.execute(
+            """SELECT id FROM jobs WHERE status IN ('shortlisted', 'applying', 'applied')
+               AND (verified_at IS NULL OR verified_at < ?) ORDER BY id""",
+            (cutoff,),
+        ).fetchall()
+    return [row["id"] for row in rows]
+
+
+def verify_sample(home, count, now):
+    """Re-check a random sample of jobs marked open. The weekly health check reads the open rate."""
+    with open_db(home) as conn:
+        rows = conn.execute(
+            "SELECT id FROM jobs WHERE freshness = 'verified_open' ORDER BY RANDOM() LIMIT ?", (count,)
+        ).fetchall()
+    results = [verify_job_id(home, row["id"], now) for row in rows]
+    still_open = sum(1 for result in results if result["freshness"] == "verified_open")
+    open_rate = still_open / len(results) if results else None
+    return {"checked": len(results), "still_open": still_open, "open_rate": open_rate}
+
+
+def cmd_score(args):
+    if (args.job_id is not None) == args.unscored:
+        raise UsageError("give exactly one of JOB_ID or --unscored")
+    home = require_workspace(args)
+    search = preferences.load(home)["search"]
+    now = utc_now()
+    with open_db(home) as conn:
+        if args.job_id is not None:
+            job_ids = [store.get_row(conn, "jobs", args.job_id, "job")["id"]]
+        else:
+            job_ids = [row["id"] for row in conn.execute("SELECT id FROM jobs WHERE fit IS NULL ORDER BY id")]
+        results = [score_job(conn, job_id, search, now) for job_id in job_ids]
+    scored = [{"id": job["id"], "fit": job["fit"], "ghost": job["ghost"]} for job in results]
+    return {"scored": len(scored), "results": scored}
 
 
 def register(commands, common):
-    pass
+    scan = commands.add_parser("scan", parents=[common], help="fetch the active sources; store and score new jobs")
+    scan.add_argument("--source", metavar="NAME", help="only this source")
+    scan.add_argument("--wake-if", type=int, metavar="N", help="wake the bot once if N or more new jobs clear the bar")
+    scan.add_argument("--no-verify", action="store_true", help="do not check new jobs are still open")
+    scan.add_argument("--dry-run", action="store_true", help="count what would be found; write nothing")
+    scan.set_defaults(handler=cmd_scan)
+
+    verify = commands.add_parser("verify", parents=[common], help="check that jobs are still open")
+    verify.add_argument("job_id", nargs="?", type=int)
+    verify.add_argument("--due", action="store_true", help="jobs being acted on and not checked in a day")
+    verify.add_argument("--sample", type=int, metavar="N", help="re-check N jobs marked open; exit 2 below a 0.9 open rate")
+    verify.set_defaults(handler=cmd_verify)
+
+    score_parser = commands.add_parser("score", parents=[common], help="score one job, or all unscored jobs")
+    score_parser.add_argument("job_id", nargs="?", type=int)
+    score_parser.add_argument("--unscored", action="store_true")
+    score_parser.set_defaults(handler=cmd_score)

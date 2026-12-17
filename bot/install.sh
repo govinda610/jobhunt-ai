@@ -1,0 +1,56 @@
+#!/bin/sh
+# Install or refresh the career agent in a Pots bot's workspace. Safe to run again.
+# Usage: bot/install.sh [BOT_NAME]          (default: career; POTS_HOME defaults to ~/.pots)
+#
+# What it does:
+#   1. creates the workspace (jh init) if needed
+#   2. links skills/<name> into <workspace>/.pi/skills/ (links, so repo updates apply at once)
+#   3. marks the workspace folder trusted in pi's trust file, so the bot loads its project skills
+#   4. installs the operating instructions (bot/AGENTS.career.md) into the bot's AGENTS.md between markers
+#   5. copies the per-bot MCP config (bot/mcp.json) to <workspace>/.pi/mcp.json
+set -eu
+
+repo=$(cd "$(dirname "$0")/.." && pwd)
+bot=${1:-career}
+pots_home=${POTS_HOME:-$HOME/.pots}
+bot_dir=$pots_home/bots/$bot
+workspace=$bot_dir/workspace
+
+[ -d "$bot_dir" ] || { echo "install: no bot at $bot_dir (run: pots init)" >&2; exit 1; }
+
+# 1. workspace
+jh init --home "$workspace" >/dev/null
+
+# 2. skills
+mkdir -p "$workspace/.pi/skills"
+for skill in "$repo"/skills/*/; do
+    [ -f "$skill/SKILL.md" ] || continue
+    ln -sfn "${skill%/}" "$workspace/.pi/skills/$(basename "$skill")"
+done
+
+# 3. trust (pi reads project skills only from trusted folders)
+python3 - "$workspace" <<'EOF'
+import json, os, sys
+path = os.path.expanduser("~/.pi/agent/trust.json")
+trust = json.load(open(path)) if os.path.exists(path) else {}
+if not trust.get(sys.argv[1]):
+    trust[sys.argv[1]] = True
+    json.dump(trust, open(path, "w"), indent=2)
+EOF
+
+# 4. operating instructions between markers in AGENTS.md
+python3 - "$bot_dir/AGENTS.md" "$repo/bot/AGENTS.career.md" <<'EOF'
+import re, sys
+target, block_file = sys.argv[1], sys.argv[2]
+block = open(block_file).read().strip() + "\n"
+text = open(target).read() if __import__("os").path.exists(target) else ""
+pattern = re.compile(r"<!-- BEGIN jobhuntai.*?<!-- END jobhuntai -->\n?", re.S)
+text = pattern.sub(block, text) if pattern.search(text) else text.rstrip("\n") + "\n\n" + block
+open(target, "w").write(text)
+EOF
+
+# 5. per-bot MCP config
+mkdir -p "$workspace/.pi"
+cp "$repo/bot/mcp.json" "$workspace/.pi/mcp.json"
+
+echo "installed: skills=$(ls "$workspace/.pi/skills" | wc -l | tr -d ' ') workspace=$workspace"

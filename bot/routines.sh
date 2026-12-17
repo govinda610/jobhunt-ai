@@ -1,0 +1,47 @@
+#!/bin/sh
+# Create the career agent's routines in Pots. Safe to run again (a routine with the same name is replaced).
+# Usage: bot/routines.sh [BOT_NAME]
+# Cron times are in this computer's time zone. `--run` commands cost no model call unless they wake the bot.
+set -eu
+
+repo=$(cd "$(dirname "$0")/.." && pwd)
+bot=${1:-career}
+pots_home=${POTS_HOME:-$HOME/.pots}
+workspace=$pots_home/bots/$bot/workspace
+backups=${JH_BACKUP_DIR:-$HOME/jobhuntai-backups/$bot}
+# Models tried in order by the fallback routine (pots_name|pi_name when the names differ).
+chain=${JH_MODEL_CHAIN:-zai/glm-5.3-flash,kimi-coding/kimi-for-coding,minimax/MiniMax-M3.1-Flash,agy/gemini-4-hydrogen|antigravity/gemini-4-hydrogen}
+
+r() { pots routine add "$@" --bot "$bot"; }
+# Children default to the bot's model at "xhigh" thinking, which is costly for routine work: pin them.
+child_model=${JH_CHILD_MODEL:-zai/glm-5.3-flash}
+
+# Heartbeat: discover -> verify -> score in one pass; wakes only when something clears the bar.
+r scan --every 4h --run "jh scan --wake-if 1" --timeout 20m
+# Jobs the person already follows: did any close?
+r recheck --cron "0 7 * * *" --run "jh verify --due" --timeout 15m
+# Follow-ups, assessments, offer deadlines.
+r due --cron "30 9 * * *" --run "jh due --wake"
+# A source broke? Exits 2 (and wakes the bot once) when any active source fails.
+r sources --cron "0 6 * * *" --run "jh source health" --timeout 15m
+# Weekly: are the jobs we promote still open, is Google sign-in alive?
+r health --cron "0 9 * * 0" --run "sh $repo/scripts/health.sh" --timeout 15m
+# Backups and a monthly restore check.
+r backup --cron "0 2 * * *" --run "sh $repo/scripts/backup.sh $workspace $backups" --timeout 15m
+# Keep the bot on a model that answers.
+r model-fallback --every 30m --run "python3 $repo/scripts/model_fallback.py --bot-json $pots_home/bots/$bot/bot.json --chain '$chain'" --timeout 10m
+
+# Briefs and reviews: these wake the bot (it writes them).
+r morning-brief --cron "30 8 * * *" --note "Morning brief. Load the discover skill. Show the person the best new jobs (the count is brief_jobs in preferences.toml, default 5): \`jh list --status new --min-fit <fit_bar> --limit <brief_jobs> --json\`; for each give role, company, fit and ghost with the reason, whether the posting is verified open, and the best person to ask (\`jh contact path <id>\`). Add people actions (follow-ups from \`jh due\`, recruiters to answer), approvals waiting (\`jh act list --state proposed\`) and today's interviews (Calendar). One short Telegram message, decision first; if nothing is worth their time, say so in one line."
+r digest --cron "0 19 * * *" --note "Evening digest: five lines at most. What moved today (applications, replies, new contacts), what is waiting on the person (\`jh act list --state proposed\`), and tomorrow's one most useful action."
+r people --cron "0 10 * * 1" --model "$child_model" --thinking low --child "Weekly network upkeep. Load the people skill and do its weekly routine: who changed company or got promoted among the contacts, who has gone quiet in the inner circle, recruiters worth reactivating, three new relevant people at target companies. Draft the notes and propose them through the approvals flow; wake the main agent with a summary only if there is something to approve."
+r weekly-review --cron "0 10 * * 0" --model "$child_model" --thinking low --child "Weekly review. Load the weekly-review skill and run it. Wake the main agent with the one-page summary and your proposed changes."
+
+# Pots' built-in `look` routine (it checks every few hours for what the person would want to know) also defaults to
+# xhigh thinking: keep it, but cheap.
+brief=$(pots routine list --bot "$bot" | sed -n 's/^- look: .*starts a child with the brief "\(.*\)"$/\1/p')
+if [ -n "$brief" ]; then
+    r look --cron "0 8-22/3 * * *" --model "$child_model" --thinking low --child "$brief"
+fi
+
+echo "routines for $bot:"; pots routine list --bot "$bot" | grep -E "^- " | cut -d: -f1
