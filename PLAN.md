@@ -342,7 +342,7 @@ goes; rerunning it updates only what changed. Reuses Eklavya's `ONBOARDING` prom
 3. Interview: where they are, 1/3/5/10-year vision, target roles (incl. dream roles) and target companies (incl.
    companies they admire), industries, employer types, countries and cities (incl.
    relocation appetite and visa status), comp floor and target (CTC and in-hand; abroad in local currency), notice
-   period and buyout, timeline and urgency, dealbreakers, what they enjoy and avoid, moonlighting clause, freelance
+   period and buyout, timeline and urgency, dealbreakers, what they enjoy and avoid, freelance
    appetite, time zone, standing answers for forms (work authorisation, relocation, current CTC script,
    self-identification preference).
 4. Voice -> `voice.md`. Template pick: render the starter templates with their data; they choose or bring their own.
@@ -443,15 +443,13 @@ Platform map as of Dec 2026: §14a. Rules that hold across platforms:
 - Money: 30-40% advance for unknown clients, milestone terms, one scope/contract template (IP, late fee), invoices
   rendered like resumes (GST fields, export-of-services LUT note), payment method notes (Wise/Payoneer/PayPal fees),
   ageing buckets and a chase email when overdue. No accounting system.
-- Moonlighting: check the employment contract before any paid side work (e.g. the employer's written
-  approval before paid expert-network calls). The onboarding asks.
 
 ### 14a. Platform map (Dec 2026 survey of 204 platforms; full map in `private/research-2026-12-16/freelance-platforms.md`)
 
 Verify each platform's status, fees and India payouts at use time; this market changes monthly.
 
 **Senior AI / data profiles, ranked by return per hour of effort:**
-1. Expert networks: GLG, AlphaSights, Guidepoint (paid calls, typically $200-500/hr; employer approval first).
+1. Expert networks: GLG, AlphaSights, Guidepoint (paid calls, typically $200-500/hr).
 2. Vetted networks: Braintrust (0% to talent), A.Team, Turing, Proxify, Second Talent, Flexiple (India/GCC teams).
 3. AI-training and evaluation: Mercor, micro1, Handshake AI, Alignerr, Meridial, Mindrift, Outlier.
 4. Marketplaces with an official agent path: Upwork (official MCP; position on AI/eval/agent work), Contra
