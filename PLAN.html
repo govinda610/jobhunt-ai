@@ -165,7 +165,7 @@ h1{font-size:27px}h2{font-size:22px}.lede{font-size:17px}
 <div class="bar">Career bot &middot; Telegram</div>
 <div class="bub">
 <p><b>Morning brief</b></p>
-<p>Job 1 of 3: a role at one of your target companies. Employer posting confirmed live. Fit and ghost score shown with reasons.</p>
+<p>Job 1 of 5: a role at one of your target companies. Employer posting confirmed live. Fit and ghost score shown with reasons.</p>
 <p>People path: best person to ask, ranked by relationship strength. Draft note in your voice is ready.</p>
 <p>Approval waiting: referral packet for Job 1.</p>
 <div class="time">08:30</div>
@@ -178,8 +178,8 @@ h1{font-size:27px}h2{font-size:22px}.lede{font-size:17px}
 <h3 style="margin-top:0">Other heartbeat routines</h3>
 <div class="tw"><table>
 <tr><th>Routine</th><th>When</th><th>Wakes the bot when</th></tr>
-<tr><td>scan</td><td>every 4 h</td><td>a new verified job clears the bar</td></tr>
-<tr><td>verify</td><td>daily 07:00</td><td>a shortlisted or applied job closed</td></tr>
+<tr><td>scan</td><td>every 4 h</td><td>a new job clears the bar (each new posting is verified at the employer in the same pass)</td></tr>
+<tr><td>recheck</td><td>daily 07:00</td><td>a shortlisted or applied job closed since it was found</td></tr>
 <tr><td>inbox</td><td>every 30 min</td><td>job mail arrives</td></tr>
 <tr><td>due</td><td>daily 09:30</td><td>follow-ups, assessments, offer deadlines</td></tr>
 <tr><td>gigs</td><td>every 6 h</td><td>a good gig appears</td></tr>
@@ -187,7 +187,7 @@ h1{font-size:27px}h2{font-size:22px}.lede{font-size:17px}
 <tr><td>health</td><td>Sun 09:00</td><td>fewer than 9/10 promoted jobs open, or Google auth broke</td></tr>
 <tr><td>backup</td><td>daily 02:00</td><td>backup or monthly restore test failed</td></tr>
 </table></div>
-<p style="font-size:14px">One-off reminders (interview tomorrow, offer expires) are <code>pots wake --at</code>. Approvals expire after 48 h. <span class="ref">&sect;8 &sect;17b</span></p>
+<p style="font-size:14px">One-off reminders (interview tomorrow, offer expires) are <code>pots wake --at</code>. Approvals expire after 48 h. The agent reaches out <b>whenever</b> it needs the user (an approval mid-task, a hot job, a recruiter reply); the brief and digest only summarise. <span class="ref">&sect;8 &sect;17b</span></p>
 </div>
 </div>
 </section>
@@ -286,11 +286,12 @@ h1{font-size:27px}h2{font-size:22px}.lede{font-size:17px}
 <h2 id="h-src">Discovery sources and freelance platforms</h2>
 <p class="sub">Discovery is as wide as the profile allows; ranking by target list, warm path, fit and freshness keeps it from becoming noise. Only <code>verified_open</code> jobs reach the digest. <span class="ref">&sect;11</span></p>
 <div class="grid g3">
-<div class="card"><h3>India</h3><div class="src"><span>LinkedIn</span><span>Naukri</span><span>Indeed</span><span>Glassdoor</span><span>foundit</span><span>Shine</span><span>Hirist</span><span>iimjobs</span><span>Apna</span><span>TimesJobs</span><span>Unstop</span><span>Internshala</span><span>Instahyre*</span><span>Cutshort*</span><span>Wellfound*</span><span>Darwinbox*</span><span>Zoho Recruit*</span><span>Keka*</span></div><p style="font-size:12.5px;color:var(--mute)">* to add to ws</p></div>
-<div class="card"><h3>Employer boards (the truth)</h3><div class="src"><span>Greenhouse</span><span>Lever</span><span>Ashby</span><span>SmartRecruiters</span><span>Workable</span><span>Recruitee</span><span>Workday</span><span>Oracle</span></div><p style="font-size:14px">Plus careers-page discovery for unknown companies.</p></div>
-<div class="card"><h3>Remote and startups</h3><div class="src"><span>Remotive</span><span>Himalayas</span><span>RemoteOK</span><span>Arbeitnow</span><span>We Work Remotely</span><span>Working Nomads</span><span>Jobicy</span><span>RemoteRocketship</span><span>YC Work at a Startup</span><span>BuiltIn</span><span>4 Day Week</span><span>HN Who is Hiring</span></div></div>
-<div class="card"><h3>Abroad by preference</h3><div class="src"><span>UAE: Bayt</span><span>UK: Reed</span><span>US: Dice</span><span>SG: JobStreet</span><span>AU: Seek</span><span>CH: jobup</span><span>FR: HelloWork</span></div><p style="font-size:14px">Visa-sponsor filters and relocation prep per country.</p></div>
-<div class="card"><h3>Email digests</h3><p>The user subscribes once to alerts; <code>jh scan</code> reads them via gws from a dedicated Gmail label. No scraping, no ban risk.</p></div>
+<div class="card"><h3>Any company's careers page</h3><div class="src"><span>Greenhouse</span><span>Lever</span><span>Ashby</span><span>SmartRecruiters</span><span>Workable</span><span>Recruitee</span><span>Workday</span><span>Oracle</span><span>Darwinbox*</span><span>Zoho Recruit*</span><span>Keka*</span><span>SuccessFactors*</span><span>iCIMS*</span><span>Taleo*</span></div><p style="font-size:14px">Non-ATS sites read directly (JobPosting data, page JSON, crawl, browser). Any company the user names is covered.</p></div>
+<div class="card"><h3>India</h3><div class="src"><span>LinkedIn</span><span>Naukri</span><span>Indeed</span><span>Glassdoor</span><span>foundit</span><span>Shine</span><span>Hirist</span><span>iimjobs</span><span>Apna</span><span>TimesJobs</span><span>Unstop</span><span>Internshala</span><span>Instahyre*</span><span>Cutshort*</span><span>Hasjob*</span><span>Hirect*</span><span>Wellfound India*</span><span>Uplers*</span></div></div>
+<div class="card"><h3>Hiring posts</h3><div class="src"><span>LinkedIn posts</span><span>X posts*</span><span>Telegram channels*</span><span>WhatsApp channels*</span><span>Reddit hiring threads*</span><span>HN Who is Hiring</span></div><p style="font-size:14px">A large share of Indian and startup hiring never becomes a listing.</p></div>
+<div class="card"><h3>Remote and startups</h3><div class="src"><span>Remotive</span><span>Himalayas</span><span>RemoteOK</span><span>Arbeitnow</span><span>We Work Remotely</span><span>Working Nomads</span><span>Jobicy</span><span>RemoteRocketship</span><span>4 Day Week</span><span>Remote.co*</span><span>JustRemote*</span><span>DailyRemote*</span><span>Arc.dev*</span><span>Wellfound</span><span>YC Work at a Startup</span><span>BuiltIn</span><span>Welcome to the Jungle*</span></div></div>
+<div class="card"><h3>Abroad by preference</h3><div class="src"><span>UAE: Bayt</span><span>GulfTalent*</span><span>NaukriGulf*</span><span>SG: JobStreet</span><span>MyCareersFuture*</span><span>UK: Reed</span><span>Totaljobs*</span><span>CWJobs*</span><span>gov.uk Find a Job*</span><span>US: Dice</span><span>EU: StepStone*</span><span>CH: jobup</span><span>FR: HelloWork</span><span>AU: Seek</span><span>CA: Job Bank*</span><span>Relocate.me*</span><span>VisaSponsor.jobs*</span></div><p style="font-size:14px">Visa-sponsor filters and relocation prep per country. * = to add to ws.</p></div>
+<div class="card"><h3>Email digests and Google</h3><p>Alerts from every board read via gws from a dedicated Gmail label, plus Google's job results: more channels alongside direct reading of every board.</p></div>
 <div class="card"><h3>Shields and signals</h3><p><span class="tag t-bad">Scam shield</span><span class="tag t-warn">Ghost score</span><span class="tag t-ppl">Hiring-intent alerts</span></p><p style="font-size:14px">Flags fee-charging consultancies, fake HR numbers, resume-harvesting posts.</p></div>
 </div>
 
@@ -300,16 +301,12 @@ h1{font-size:27px}h2{font-size:22px}.lede{font-size:17px}
 <tr><td>1</td><td>Expert networks (paid calls, typically $200-500/hr; employer approval first)</td><td>GLG, AlphaSights, Guidepoint</td></tr>
 <tr><td>2</td><td>Vetted networks</td><td>Braintrust (0% to talent), A.Team, Turing, Proxify, Second Talent, Flexiple</td></tr>
 <tr><td>3</td><td>AI-training and evaluation</td><td>Mercor, micro1, Handshake AI, Alignerr, Meridial, Mindrift, Outlier</td></tr>
-<tr><td>4</td><td>Marketplaces with a sanctioned agent path</td><td>Upwork (official MCP), Contra (0% commission, prepare-and-confirm)</td></tr>
-<tr><td>5</td><td>Competitions and bounties</td><td>Kaggle (official API), Opire; Toptal: strong vetting, slow, no API</td></tr>
+<tr><td>4</td><td>Marketplaces with an official agent path</td><td>Upwork (official MCP), Contra (0% commission, prepare-and-confirm)</td></tr>
+<tr><td>5</td><td>Bounties</td><td>Opire (small); Toptal: strong vetting, slow. Kaggle is a portfolio channel, not income.</td></tr>
 </table></div>
 <p style="font-size:14px"><b>Avoid:</b> Fiverr, Appen, PeoplePerHour, Workana, Malt (no India), Replit and Gitcoin bounties (gone).</p>
-<h3>What the agent may do on each platform</h3>
-<div class="grid g3">
-<div class="card" style="border-top:4px solid var(--ok)"><span class="tag t-ok">Sanctioned API / MCP</span><p>Upwork, Contra, Kaggle, Opire, Freelancer.com, ENTRA. Read and draft; a person confirms every binding action.</p></div>
-<div class="card" style="border-top:4px solid var(--warn)"><span class="tag t-warn">Email alerts and public pages</span><p>Braintrust, Toptal, micro1, Turing, Alignerr, Handshake AI, Topmate. Read alerts and prepare; no scraping.</p></div>
-<div class="card" style="border-top:4px solid var(--bad)"><span class="tag t-bad">Human by construction</span><p>Screening tests and interviews, graded AI-training work, every expert-network answer, anything with escrow.</p></div>
-</div>
+<h3>How the agent reaches each platform</h3>
+<p style="font-size:15px">Official APIs and MCPs where they exist (Upwork, Contra, Freelancer.com, ENTRA); otherwise feeds, pages and the logged-in browser. The user does what only a person can: live screening interviews and expert calls; the agent preps for them. Outbound actions go through the permission system.</p>
 </section>
 
 <section id="where" aria-labelledby="h-where">
@@ -360,7 +357,7 @@ h1{font-size:27px}h2{font-size:22px}.lede{font-size:17px}
 <div class="ph"><h3>P4 Apply and inbox (3 d)</h3><p>Apply skill, archive, follow-ups, inbox taxonomy and drafts, assessments, scheduling.</p><div class="done"><b>Done when</b> approve flow on Greenhouse, Lever, Workday; second apply refused; expired approval does nothing; recruiter mail lands in the pipeline.</div></div>
 <div class="ph"><h3>P5 Intel, pay, offers (2-3 d)</h3><p>Company cards, pay store, interview briefs, jh comp, negotiation, exits.</p><div class="done"><b>Done when</b> cards for 5 targets; two offers compared and checked by hand; offer deadline wakes the bot.</div></div>
 <div class="ph"><h3>P6 Freelance and portfolio (3 d)</h3><p>Freelance skill on shortlisted platforms, profiles, invoices, portfolio help.</p><div class="done"><b>Done when</b> 10 scored gigs; 2 proposals approved; an invoice PDF; an overdue chase draft.</div></div>
-<div class="ph"><h3>P7 Second person and learning (3 d)</h3><p>Second person's bot (migrate any existing agent), segment branching, weekly review.</p><div class="done"><b>Done when</b> her bot runs alone; the weekly review proposes a change from data.</div></div>
+<div class="ph"><h3>P7 Second person and learning (3 d)</h3><p>Second person's bot (onboarded fresh), segment branching, weekly review.</p><div class="done"><b>Done when</b> her bot runs alone; the weekly review proposes a change from data.</div></div>
 <div class="ph"><h3>P8 Pages polish</h3><p>Predefined Pots page templates refined from real use.</p><div class="done"><b>Done when</b> each template used for a week without manual fixes.</div></div>
 <div class="ph"><h3>P9 PWA</h3><p>Installable app over jh.db + page templates.</p><div class="done"><b>Done when</b> later.</div></div>
 </div>
@@ -398,12 +395,12 @@ h1{font-size:27px}h2{font-size:22px}.lede{font-size:17px}
 <div class="tw"><table>
 <tr><th>Status</th><th>Question</th></tr>
 <tr><td><span class="tag t-ok">Decided</span></td><td>First host: develop locally; agent's home is an Ubuntu VPS (Oracle) from P2.5.</td></tr>
-<tr><td><span class="tag t-ok">Decided</span></td><td>LinkedIn: live read-only browser search; user sends connection notes; auto connects capped.</td></tr>
+<tr><td><span class="tag t-ok">Decided</span></td><td>LinkedIn: full browser use at human pace (search, profiles, connect, message); outbound actions go through the permission system.</td></tr>
 <tr><td><span class="tag t-warn">Open</span></td><td>Paid sources (Apify actors, paid APIs): still needs a yes/no.</td></tr>
 <tr><td><span class="tag t-ok">Decided</span></td><td>Models: default zai/glm-5.3-flash, any pi provider.</td></tr>
-<tr><td><span class="tag t-warn">Open</span></td><td>Second person's existing career agent: where are its files, for P7 migration?</td></tr>
+<tr><td><span class="tag t-ok">Decided</span></td><td>Second person: no existing agent; P7 onboards her fresh.</td></tr>
 <tr><td><span class="tag t-ok">Decided</span></td><td>Contra MCP lives in the career bot's own <code>.pi/mcp.json</code>.</td></tr>
-<tr><td><span class="tag t-warn">Open</span></td><td>Copy the Kaggle token to the Oracle ws <code>.env</code>? Recommended: yes.</td></tr>
+<tr><td><span class="tag t-ok">Decided</span></td><td>Kaggle token copied to the Oracle ws instance.</td></tr>
 <tr><td><span class="tag t-gray">Deferred</span></td><td>Master CV: keep canonical numbers, collect every resume, resolve open questions later.</td></tr>
 </table></div>
 <footer>Source: PLAN.md (JobHuntAI v6). This page summarises it; PLAN.md is the authority.</footer>
