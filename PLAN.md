@@ -563,8 +563,12 @@ The bot uses whatever providers the user has configured in pi; Pots reads pi's m
 - background children (scan triage, verify, health, people search): `zai/glm-5.3-flash`
 - reviewer child for outgoing drafts: a different family, e.g. `minimax/MiniMax-M3.1-Flash`
 - fallback order when a plan's quota runs out: Qwen token plan -> MiniMax -> Antigravity
-- claude-bridge only for rare hard calls the user asks for (it is a pi-extension provider: verify Pots loads
-  extension providers in P0).
+- claude-bridge only for rare hard calls the user asks for.
+Verified with Pots 0.9.7 installed (2026-12-17): `pots login --list` shows zai (incl. `zai/glm-5.3-flash`), the
+Qwen token plan, MiniMax, Kimi, Groq, OpenAI, xAI and llama.cpp from pi's logins. Pi-extension providers are not
+inherited: they load only from `"extensions"` in `$POTS_HOME/settings.json` (`npm:pi-claude-bridge` for Claude);
+Antigravity comes through `pots login` -> "Google AI Pro or Ultra" (the `pi-agy` extension, subscription, no API
+key). `google/*` also appears but bills the paid Gemini API key: never configure it for a bot.
 Deployed: the same coding plans and API keys, configured on the server's `~/.pi/agent`.
 
 ## 17. Operations and robustness
