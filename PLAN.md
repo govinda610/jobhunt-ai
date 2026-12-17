@@ -580,6 +580,12 @@ Deployed: the same coding plans and API keys, configured on the server's `~/.pi/
   the health routine checks `gws auth status` and alerts on Telegram.
 - **Time zones:** stored UTC; routines and `pots wake --at` converted to the machine's zone at install.
 - **Idempotency:** UNIQUE keys on job, application, event; the send order in §8.
+- **Crash test result (Pots 0.9.7, macOS, 2026-12-17):** `kill -9` on the gateway mid-task: launchd restarted it in
+  under 3 s, the run resumed from its journal, the interrupted bash command was re-run by the bot, and exactly one
+  Telegram message went out. **Finding:** the killed gateway's child process (the shell command) is *not* killed;
+  it kept running as an orphan while the bot started a second copy, so the side effects ran twice. Every command a
+  skill or routine runs (`jh scan`, sends, uploads) must therefore be safe to run twice at once: UNIQUE keys,
+  propose-before-send in `jh act`, and a per-command lock in `jh scan`. Add a regression test for this in P0.
 - **Prompt injection:** principle 5 in AGENTS.md and every outside-content skill; approvals show exact payloads.
 - **Servers:** fonts (`fonts-noto-core`), headless Chrome `--headless=new --no-sandbox`, `pymupdf`; `gws` file
   keyring backend; Pots `systemd --user` + linger so it survives logout and reboot; secrets in `POTS_HOME/secrets`
