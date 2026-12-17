@@ -23,7 +23,7 @@ We write almost no infrastructure:
   registry with discovery of more, employer-posting follow, salary, interviews, employer reviews, news, social, a
   logged-in browser, watches), `gws` (Gmail incl. drafts, Calendar, Drive, Sheets, Docs, Contacts, Tasks), `pots`
   (wake, routine, send).
-- **Our code: `jh`**, a small deterministic Python CLI over one SQLite file per person (5 tables) plus plain files.
+- **Our code: `jh`**, a small deterministic Python CLI over one SQLite file per person (6 tables) plus plain files.
 - **Our playbooks: 11 Agent Skills** (SKILL.md), usable in Pots, plain `pi`, Claude Code or Codex.
 
 Two engines of equal weight run side by side: the **Jobs engine** (find, verify, rank, tailor, apply) and the
@@ -49,6 +49,13 @@ the network keeps growing when no job is open.
 | D13 | Writing must sound like the user. |
 | D14 | Company intel matters (reviews, culture, interview process by role, pay). No question bank. |
 | D15 | Subagents on the cheapest flash models of the newest generation. |
+| D16 | Models: default `zai/glm-5.3-flash`; the bot may use any provider the user has configured in pi (Pots uses pi's model layer and `~/.pi/agent` logins). Locally that is zai, the Qwen token plan, MiniMax, claude-bridge, Antigravity; deployed, the same coding plans and API keys. |
+| D17 | Target both roles and companies, chosen at onboarding; the agent also surfaces companies and dream roles the user didn't know about. |
+| D18 | Companies are the hub: a sixth `jh` table, and a living dossier per company (open roles, people map, hiring signals, intel, status). |
+| D19 | Referrals: warm first, but cold referrals from strangers are a real tier, not skipped. Follow-up after 3 days, not 5. |
+| D20 | The People engine works live (browser search on LinkedIn, profiles the user shares), not only from the static export. |
+| D21 | Telegram + Pots pages first; a PWA later (section 17b). |
+| D22 | Adopted: scam shield, offer synchronization, career layer, document vault, recruiter mining (history + live search), interviewers into contacts, hiring-intent alerts, voice notes, role-family resume variants. Family mode only for joint relocation decisions. |
 
 
 ## 2. Principles
@@ -87,7 +94,8 @@ the network keeps growing when no job is open.
 Per person, inside the bot's workspace (`$POTS_HOME/bots/<name>/workspace/`):
 
 ```
-profile/    profile.md  master_cv.md  voice.md  preferences.yaml  answers.yaml  stories.md
+profile/    profile.md  master_cv.md  voice.md  preferences.toml  answers.toml  stories.md
+vault/      offer letters, payslips, Form 16, relieving letters, certificates, IDs (mode 700; see section 13)
 people/     linkedin-export/ (raw)  notes per important contact (<slug>.md)
 companies/  <slug>.md   company cards (reviews, culture, interview process, pay, news; dated)
 pay/        observations.jsonl   every pay figure seen (role, level, company, city, figure, source, date)
@@ -112,11 +120,48 @@ employer type, notice fit) -> shortlist -> company card -> tailor -> apply -> tr
 
 **People engine:** warm map (LinkedIn export, Gmail, contacts, ex-colleagues, alumni) -> for each target company and
 each shortlisted job, the best path ranked by relationship strength (ex-colleague > alumni 1st-degree > 2nd-degree
-intro > recruiter/hiring manager > stranger) -> referral ask or hiring-manager note -> follow up once -> track.
+intro > recruiter/hiring manager > a stranger at the company) -> referral ask or hiring-manager note -> one
+follow-up on day 3 -> track. Cold asks to strangers are a real tier (section 4b), not skipped.
 Continuous, even with no opening: keep warm ties warm, follow recruiters and hiring managers at target companies,
 log every recruiter who reaches out, notice when someone moves company (a new warm path), help them back.
 
-Both feed one daily digest and one weekly review. Applying through the portal still happens for referred jobs
+### 4a. What the user targets: roles, companies, or both
+
+Onboarding asks for both: target roles (incl. dream roles, even at companies the user doesn't know) and target
+companies (incl. companies they admire for any reason). Each search mode feeds the other:
+- **Role-first:** every source is swept for the target roles; a strong match at an unknown company surfaces with a
+  "why this company" card (what it does, stage, pay, reviews, growth) and an offer to add it to the watchlist.
+- **Company-first:** each target company's own board is read for every relevant role, incl. adjacent titles.
+- **Discovery of great companies:** the weekly review proposes 3-5 companies the user isn't tracking but should be
+  (hiring signals in their function, strong pay bands, good reviews, warm paths), with reasons.
+
+### 4b. The People engine in detail
+
+- **Live, not a snapshot.** The LinkedIn export seeds the warm map; after that the agent keeps it current: it
+  searches LinkedIn through the logged-in browser (read-only, human pace, caps) for the right people at each target
+  company (recruiters for the function, hiring managers, team members, alumni, ex-colleagues), and it reads the
+  notification emails LinkedIn already sends (job changes, accepted invites, messages).
+- **Share to add.** While the user browses LinkedIn on any device, they share a profile to the Telegram bot; the
+  agent adds the person, researches them, says why they matter and drafts a short, human connection note.
+- **Connecting:** the agent finds the most relevant people, drafts each note in the user's voice (no AI tells,
+  under 200 characters for invites) and, in `ask` mode, opens it ready for the user to press Send; `auto` is
+  capped per day and limited to people who are not first contacts the user knows.
+- **Recruiter goldmine:** every recruiter who ever wrote to the user (Gmail, LinkedIn messages, Naukri mail), plus
+  recruiters found by live search at target companies; segmented by agency, in-house, function and company;
+  reactivation notes when the user is looking.
+- **Referral tiers:** ex-colleague you know > alumni you know > intro via a mutual > recruiter > cold ask to an
+  employee you don't know. Cold referrals still route a resume to a human screen at many companies (in India
+  especially), so they are used, ranked below warm ones. A cold ask must give the stranger a reason (shared
+  school, past employer or field, a specific job and requisition id) and cost them two minutes; caps prevent spam.
+  (Evidence note: studies find stranger referrals convert well below warm ones; that argues for ranking, not for
+  skipping.)
+- **Referral packet:** job link + requisition id, three-line "why I fit" in voice, the tailored PDF, a forwardable
+  blurb, the referral-form fields pre-filled. One follow-up on day 3. A thank-you whatever the outcome.
+- **Give first:** congratulate on moves and promotions, genuine replies to their posts, about five meaningful
+  touches a week; keep-in-touch tiers (inner circle quarterly, wider ring twice a year).
+- **Interviewers become contacts**, rejected or not. **Events:** local meetups and conferences in the user's field.
+
+Both engines feed one morning brief, one evening digest and one weekly review. Applying through the portal still happens for referred jobs
 (get the requisition ID, then ask).
 
 Hard rule from LinkedIn's change on **20 Dec 2026** (connections export loses company, title and email): take a full
@@ -125,14 +170,17 @@ LinkedIn data export before that date, and from then on record company and title
 
 ## 5. `jh`: the one piece of new code
 
-Python, stdlib (`argparse`, `sqlite3`, `json`) plus `pymupdf` for PDF text. One SQLite file per person. Never calls
+Python, stdlib only (`argparse`, `sqlite3`, `json`, `tomllib`, `unittest`); `pymupdf` joins in P3 for PDF text. One SQLite file per person. Never calls
 a model. Every command prints short text, or JSON with `--json` (skills use JSON, never parse prose). WAL mode,
 `busy_timeout`, UNIQUE keys for idempotency (no global lock, so a long scan never blocks the bot). All times UTC,
-shown in the person's zone from `preferences.yaml`. Raw text is kept next to every parsed field; a parse failure is
+shown in the person's zone from `preferences.toml`. Raw text is kept next to every parsed field; a parse failure is
 flagged, never guessed. Target: ~1.2-1.7k lines + ~0.8k lines of tests.
 
-### Five tables
+### Six tables
 
+- `companies` the hub: name, tier (target / watching / discovered / avoid), ATS + slug, careers URL, employer type,
+  status (cold, warming, referred, applied, interviewing, closed, cooldown + until), hiring-signal counts by scan,
+  card path, notes. Jobs and contacts link to it.
 - `jobs` one per real job: canonical employer URL, ATS + job id, title, company, employer type (product, GCC,
   services, consultancy/staffing, startup), location, country, remote, visa sponsorship, comp text + parsed range
   and currency, experience range, notice/joining text, posted_at, first/last seen, sources, description, hash,
@@ -151,7 +199,7 @@ flagged, never guessed. Target: ~1.2-1.7k lines + ~0.8k lines of tests.
   (proposed, approved, done, rejected, expired), payload path, who approved, and an idempotency key. The approval
   trail and the learning loop both read it.
 
-Files instead of tables: company cards (`companies/`), answers bank (`profile/answers.yaml`), pay observations
+Files next to the tables: company cards (`companies/<slug>.md`, linked from the `companies` table), answers bank (`profile/answers.toml`), pay observations
 (`pay/observations.jsonl`), saved searches (they live in `ws` watchers, which already keep seen-job keys).
 
 ### Commands
@@ -205,15 +253,15 @@ Each skill is one SKILL.md in `skills/<name>/`, plain instructions that call CLI
 |---|---|---|
 | `onboarding` | Eklavya-style interview; profile, goals, preferences, answers; collects every resume; master CV with an inconsistency audit; voice; LinkedIn export; ToS risks explained once | gws, jh, read/write |
 | `presence` | Inbound surfaces: LinkedIn headline/about/skills/open-to-work, Naukri key skills + expected-CTC strategy + refresh, levels.fyi talent pool, freelance-platform profiles; builds a portfolio site if missing and walks the user through deploying it (GitHub Pages); light branding | ws browse, write |
-| `discover` | Saved searches (ws watchers), target-company list, every source group the profile needs (§11), abroad and relocation, triage and labels, shortlist | jh, ws |
-| `people` | Warm map, best path per job and per target company, referral asks, hiring-manager notes, recruiter relationships, weekly network upkeep (follow, reconnect, notice moves) | jh contact, ws, gws |
+| `discover` | Target roles AND target companies; saved searches (ws watchers); every source group the profile needs (§11), abroad and relocation; role-first finds unknown great companies ("why this company" card); company-first reads each target's own board; scam shield + ghost score; fit memo (must-haves -> evidence -> gaps -> angle -> apply or not); triage, labels, shortlist | jh, ws |
+| `people` | Warm map seeded from the export and kept live (LinkedIn search via the browser, notification emails, profiles shared to Telegram); people map per target company; referral tiers incl. cold asks; referral packets; connection notes for the user to send; recruiter goldmine (history + live search); interviewers into contacts; give-first touches and keep-in-touch tiers; events | jh contact, ws browse, gws |
 | `company-intel` | Company card: reviews and culture themes (de-gamed: recent reviews, role-filtered, Reddit/Blind cross-check), interview process and questions others report for the role, pay bands, layoffs/funding/news, red flags | ws |
-| `tailor` | Template choice; select and order master-CV facts for the job; cover letter; form answers; `jh claims`; drafter -> reviewer child; render PDF; `jh pdfcheck` | jh, chrome |
+| `tailor` | Role-family resume variants (about five bases) tuned lightly per job; template choice; cover letter only where it matters; form answers; `jh claims`; drafter -> reviewer child; render PDF; `jh pdfcheck` | jh, chrome |
 | `apply` | Re-verify; open the employer form; fill; upload; archive; stop at submit unless `auto`; set follow-up dates | ws browse, jh act |
 | `inbox` | Job-mail taxonomy (recruiter screen, interested, scheduling, assessment, referral, offer, rejection, spam/consultancy); pipeline updates; replies drafted in voice as Gmail drafts; time-zone-explicit scheduling | gws, jh |
-| `interview-offer` | Prep brief per round (company card, role questions, matching stories); debrief; thank-you; offers: `jh comp`, bands, negotiation script, deadlines, counter-offers, resignation, notice and buyout, background-verification checklist | jh, ws, gws |
+| `interview-offer` | Prep brief per round (company card, role questions, matching stories); debrief from voice notes; thank-you; offers: `jh comp`, bands, negotiation script, deadlines; **offer synchronization** (pace processes so offers land together); counter-offers, resignation, notice and buyout; document vault and background-verification checklist | jh, ws, gws |
 | `freelance` | Gigs end to end on the chosen platforms (§14): scan, score clients, proposals (draft locally, submit by hand where ToS requires), contracts, time, invoices, payment chase, network-sourced consulting | ws, jh gig, gws |
-| `weekly-review` | Funnel and reply rates by channel, source, resume variant; pay-band drift; source health; proposes changes for approval; never edits searches or weights on its own | jh (SQL) |
+| `weekly-review` | Funnel and reply rates by channel, source, resume variant; pay-band drift; source health; 3-5 companies worth adding; **career layer** (gaps -> the public artifact or skill that unlocks the target roles); proposes changes for approval; never edits searches or weights on its own | jh (SQL) |
 
 Every skill that reads outside content repeats principle 5.
 
@@ -228,7 +276,8 @@ cheap model (`--model`), the main bot on a strong one. Times are converted to th
 | verify | daily 07:00 | `--run "jh verify --due"` | a shortlisted or applied job closed |
 | inbox | every 30 min | `--run` gws check for unread job mail | job mail arrives |
 | due | daily 09:30 | `--run "jh due --wake"` | follow-ups, assessments, offer deadlines |
-| digest | daily 19:00 | `--note` | always: short summary + approvals waiting |
+| morning-brief | daily 08:30 | `--note` | always: 3 jobs worth acting on (each with its people path), people actions, approvals, today's interviews |
+| digest | daily 19:00 | `--note` | always: 5-line summary + approvals waiting |
 | gigs | every 6 h | `--run "jh scan --freelance --wake-if 1"` | a good gig appears |
 | people | Mon 10:00 | `--child` (people skill, network upkeep) | something worth doing this week |
 | health | Sun 09:00 | `--run "jh verify --sample 10"` + `gws auth status` | fewer than 9/10 promoted jobs open, or Google auth broke |
@@ -240,7 +289,7 @@ One-off reminders (interview tomorrow, follow up Thursday, offer expires) are `p
 
 ## 8. Approvals and YOLO
 
-`preferences.yaml` sets a mode per action kind: `apply`, `email_send`, `message`, `connect`, `proposal`,
+`preferences.toml` sets a mode per action kind: `apply`, `email_send`, `message`, `connect`, `proposal`,
 `follow_up`, `profile_edit`, `negotiate`. Each is `ask` (default) or `auto`.
 
 - **One approval system: `jh act`.** The bot prepares everything (filled form, PDF, Gmail draft, message text),
@@ -252,7 +301,7 @@ One-off reminders (interview tomorrow, follow up Thursday, offer expires) are `p
   file). One human approval, still a hard stop if the model slips. For `auto` kinds the gate is open.
 - **Never auto, whatever the setting:** first messages to people the user knows, referral asks, anything public
   (posts, comments), email beyond logistics, accepting or declining offers, negotiation messages, anything that
-  costs money (Upwork connects, paid InMail), self-identification answers not in `answers.yaml`.
+  costs money (Upwork connects, paid InMail), self-identification answers not in `answers.toml`.
 - **Limits YOLO can't lift:** never apply twice (UNIQUE), never inside a company cooldown, at most one application
   per company per quarter unless the user says so, daily caps per kind, never below the fit floor or above the
   ghost ceiling, never to do-not-contact people, never invent facts.
@@ -275,7 +324,7 @@ One-off reminders (interview tomorrow, follow up Thursday, offer expires) are `p
   `jh claims`, relationship claims via contact notes, and length. It rewrites, not just flags.
 - Honest limit: this fools people and keeps the text truthful; it does not promise to beat AI detectors.
 - Message shapes from the Oct 2026 research (`private/research-2026-10/`, R21d §4.3): hiring-manager note 50-125 words, 3-4 word subject, one
-  question, one proof point, a forwardable blurb, one follow-up on day 5, then stop.
+  question, one proof point, a forwardable blurb, one follow-up on day 3, then stop.
 - ATS honesty: one-column templates, real text layer, no hidden keywords; knock-out questions answered truthfully.
 
 ## 10. Onboarding and presence
@@ -286,13 +335,14 @@ goes; rerunning it updates only what changed. Reuses Eklavya's `ONBOARDING` prom
 1. Collect: every resume/CV (Drive, uploads, email attachments), LinkedIn export, portfolio, writing samples.
 2. Master CV: reconcile into `master_cv.md` with canonical metrics, a status per project (shipped / in progress /
    planned, never claimed) and the open questions it can't settle. the first user's v2 is done.
-3. Interview: where they are, 1/3/5/10-year vision, roles, industries, employer types, countries and cities (incl.
+3. Interview: where they are, 1/3/5/10-year vision, target roles (incl. dream roles) and target companies (incl.
+   companies they admire), industries, employer types, countries and cities (incl.
    relocation appetite and visa status), comp floor and target (CTC and in-hand; abroad in local currency), notice
    period and buyout, timeline and urgency, dealbreakers, what they enjoy and avoid, moonlighting clause, freelance
    appetite, time zone, standing answers for forms (work authorisation, relocation, current CTC script,
    self-identification preference).
 4. Voice -> `voice.md`. Template pick: render the starter templates with their data; they choose or bring their own.
-5. People: warm map from the export, who they'd ask for what.
+5. People: warm map from the export, who they'd ask for what; recruiter goldmine from Gmail history.
 6. Modes per action (ask/auto), Telegram set-up, and a plain explanation of LinkedIn/Naukri automation risk.
 7. Calibration: first scan, the user labels 15-20 jobs, weights adjusted, routines on.
 A 10-minute minimal version (roles, places, comp floor, dealbreakers, time zone) runs on day one.
@@ -326,6 +376,10 @@ is proposed as a diff and approved (`profile_edit`).
 - **Relocation prep (per target country):** visa route and timeline, sponsor likelihood, cost of living vs offer
   (net, not gross), what interviewers there expect, notice and relocation-package norms. Pay floors are kept per
   country in local currency (net).
+- **Scam shield:** flags fee-charging "consultancies", fake HR WhatsApp numbers, resume-harvesting postings,
+  too-good-to-be-true remote offers and domain-mismatch recruiter emails, before they reach the user.
+- **Hiring-intent alerts:** before a posting exists (new leader in the user's function, a new GCC, role growth on
+  a target's board, a funding round), so the People engine can warm up the right contacts early.
 - **Breadth vs focus:** discovery is as wide as the profile allows; what reaches the user is ranked by target list,
   warm path, fit and freshness, so breadth never becomes noise.
 
@@ -351,6 +405,12 @@ is proposed as a diff and approved (`profile_edit`).
 - Deadlines: offer expiry with wakes; extension requests drafted in voice.
 - Exits: resignation letter, notice-period plan and buyout talks, counter-offer handling, background-verification
   pack (relieving and experience letters, payslips, Form 16, UAN), never fudging dates; gaps explained honestly.
+- **Offer synchronization:** several offers landing together is the strongest negotiating position. The agent
+  paces processes (asks slow ones to move faster, asks for extensions on fast ones) so offers converge.
+- **Document vault** (`vault/`, mode 700, local only): offer letters, payslips, Form 16, relieving and experience
+  letters, degree certificates, ID copies. The agent knows what is present and what's missing for each stage
+  (background verification, visa and relocation), reminds before it's needed, redacts Aadhaar/PAN before anything
+  is shared, and shares only on approval. Nothing in it is ever uploaded anywhere else.
 - After any rejection: company cooldown recorded (default 6 months).
 
 ## 14. Freelancing
@@ -414,9 +474,12 @@ lives on the same host as its ws (Oracle), so the same localhost config works ev
 
 - **The first users:** the primary user, their spouse, then friends. Their profiles, seeds and specifics are in
   `private/people.md` (git-ignored; this repo is public).
-- **Any field:** `preferences.yaml` has a `segment`; skills branch on it: sources (non-tech: Naukri, Apna, Indeed,
+- **Any field:** `preferences.toml` has a `segment`; skills branch on it: sources (non-tech: Naukri, Apna, Indeed,
   staffing firms, walk-ins), templates (one-column professional, functional with honest gap framing), comp sources
   (AmbitionBox first), people channels (WhatsApp groups, alumni, professional bodies), freelance platforms.
+- **Family mode, relocation only:** each person's bot is separate; when a household is deciding where to live,
+  the two bots can share one relocation view (cities, both people's traction there, cost of living) with both
+  people's consent. Nothing else is shared.
 - **Existing agents are migrated, not rebuilt:** if a person already has a career agent (skills, logs, settings),
   P7 imports them.
 
@@ -453,6 +516,18 @@ Lightsail is full) and never depend on the user's machines being on or the user 
   two people need separate LinkedIn/Naukri logins), Telegram bot token, time zone. Set up in P0 so the second
   person is a copy.
 
+### 16a. Models
+
+The bot uses whatever providers the user has configured in pi; Pots reads pi's model layer and logins
+(`~/.pi/agent`). Default model: `zai/glm-5.3-flash`. Suggested split, all changeable in `bot.json`:
+- main bot: `zai/glm-5.3-flash` (default; step up to `zai/glm-5.3` for heavier sessions if wanted)
+- background children (scan triage, verify, health, people search): `zai/glm-5.3-flash`
+- reviewer child for outgoing drafts: a different family, e.g. `minimax/MiniMax-M3.1-Flash`
+- fallback order when a plan's quota runs out: Qwen token plan -> MiniMax -> Antigravity
+- claude-bridge only for rare hard calls the user asks for (it is a pi-extension provider: verify Pots loads
+  extension providers in P0).
+Deployed: the same coding plans and API keys, configured on the server's `~/.pi/agent`.
+
 ## 17. Operations and robustness
 
 - **Backups:** `scripts/backup.sh` nightly: `sqlite3 jh.db .backup`, tar of the workspace and `bot.json` + `memory/`
@@ -468,6 +543,27 @@ Lightsail is full) and never depend on the user's machines being on or the user 
   and the ws `.env`, never in git.
 - **Privacy:** `out/` and `jh.db` mode 700/600; resumes and contacts never pasted into Telegram in bulk.
 - **Source health:** `ws` already skips failing sources; the weekly health sample catches silent rot.
+
+## 17b. Interfaces: Telegram now, a PWA later
+
+**Now: Telegram + Pots pages.** Telegram already gives chat, inline buttons, voice notes both ways, files, push
+notifications on every device, and nothing to install or host. What doesn't fit a chat message becomes a **Pots
+page**: the bot sends a link that opens a web page on any phone, tablet or desktop. Predefined page templates:
+- morning brief (jobs with people paths, one-tap actions)
+- company dossier (open roles, people map, hiring signals, intel, status)
+- pipeline board (every application by stage)
+- approvals batch (approve, edit or skip many drafts at once)
+- people map / network view (who, how warm, last touch, next action)
+- offer comparison (`jh comp` side by side, bands, deadlines)
+- weekly review (funnel, what's working, proposed changes)
+plus custom pages the agent writes for one-off needs (a relocation comparison, a salary chart). Answers on a page
+(approve, choose, comment) wake the bot immediately.
+
+**Later (P9): a PWA** over `jh.db` and the page templates, installable on phone, tablet and desktop, once the
+workflows are proven. What it adds that Telegram can't: a persistent dashboard you can search and filter;
+drag-and-drop boards; bulk editing; one place for users who don't use Telegram (WhatsApp is more common in India;
+Pots has a WhatsApp preview channel too); offline viewing; and a product identity for people beyond the family.
+It does not replace the chat: talking to the agent stays the main way to use it.
 
 ## 18. What makes it better than what exists
 
@@ -534,7 +630,8 @@ A `NOTICE` file credits them.
 | P5 Intel, pay, offers (2-3 d) | company cards, pay store, interview briefs, jh comp, negotiation, exits | cards for 5 targets; two offers compared and checked by hand; offer deadline wakes the bot |
 | P6 Freelance and portfolio (3 d) | freelance skill on the shortlisted platforms, profiles, invoices; portfolio site help | 10 scored gigs; 2 proposals approved; an invoice PDF; an overdue chase draft |
 | P7 Second person and learning (3 d) | second person's bot (migrate any existing agent), segment branching, weekly review | her bot runs alone; the weekly review proposes a change from data |
-| P8 Always-on host, then UI | home box or VPS with home egress; UI over jh.db last | later |
+| P8 Pages polish | the predefined Pots page templates (§17b) refined from real use | each template used for a week without manual fixes |
+| P9 PWA | installable app over jh.db + page templates | later |
 
 ## 21. Risks
 
@@ -549,9 +646,9 @@ A `NOTICE` file credits them.
 ## 22. Open questions
 
 1. ~~First host~~ Decided: develop locally, but the agent's home is an Ubuntu VPS (Oracle) from P2.5; headless-safe from P0. A Windows desktop later becomes the optional residential node.
-2. LinkedIn: read-only plus messages you approve, or capped automated connects too?
+2. ~~LinkedIn~~ Decided: live browser search (read-only, human pace) + connection notes the user sends; `auto` connects capped and never for first contacts the user knows.
 3. Paid sources (Apify actors, paid APIs): the new AI-training feed is free; anything paid still needs a yes/no.
-4. Models: which for the main bot, which for drafter/reviewer children?
+4. ~~Models~~ Decided: default `zai/glm-5.3-flash`, any pi provider; split in §16a.
 5. Second person's existing career agent: where are its files, so P7 can migrate them (see private/people.md)?
 6. ~~Contra MCP~~ Decided: it lives in the career bot's own `.pi/mcp.json` (from `bot/mcp.json`), never in the
    global pi agent config.
