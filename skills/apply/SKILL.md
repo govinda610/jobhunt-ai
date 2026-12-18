@@ -1,6 +1,6 @@
 ---
 name: apply
-description: Apply to a verified job through the employer's own form: re-verify the posting, fill the form in the logged-in browser up to the submit button, archive the posting, PDF and answers, get approval on the exact filled form, then submit, record it and set a follow-up date. Use when a job is shortlisted or applying and the person says apply, or when a routine marks a job ready to apply.
+description: "Apply to a verified job through the employer's own form: re-verify the posting, fill the form in the logged-in browser up to the submit button, archive the posting, PDF and answers, get approval on the exact filled form, then submit, record it and set a follow-up date. Use when a job is shortlisted or applying and the person says apply, or when a routine marks a job ready to apply."
 ---
 # Apply: fill, approve, submit, record
 

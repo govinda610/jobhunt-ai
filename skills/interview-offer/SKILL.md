@@ -1,6 +1,6 @@
 ---
 name: interview-offer
-description: Run the interview and offer stage for one application. Prepare a brief per round from the company card and reported questions, debrief from the person's notes or voice notes, compare an offer with jh comp, draft negotiation and exit messages for approval, pace parallel processes so offers land together, track offer deadlines, and keep the document vault checklist. Use when an interview is booked, a round is tomorrow, the person sends a debrief, an offer or expiry arrives, or the person asks about negotiation, notice, resignation, buyout or documents.
+description: "Run the interview and offer stage for one application. Prepare a brief per round from the company card and reported questions, debrief from the person's notes or voice notes, compare an offer with jh comp, draft negotiation and exit messages for approval, pace parallel processes so offers land together, track offer deadlines, and keep the document vault checklist. Use when an interview is booked, a round is tomorrow, the person sends a debrief, an offer or expiry arrives, or the person asks about negotiation, notice, resignation, buyout or documents."
 ---
 # Interview and offer: prepare, debrief, negotiate, exit
 

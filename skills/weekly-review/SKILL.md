@@ -1,6 +1,6 @@
 ---
 name: weekly-review
-description: Run the weekly review of the search. Read the funnel, reply rates by channel, source and resume variant, pay-band drift, source yield, companies worth adding and career-layer gaps from the database and the pay and source files, then propose any change for approval. Use on the Sunday weekly-review routine, or when the person asks how the search is going, what is working, or what to change.
+description: "Run the weekly review of the search. Read the funnel, reply rates by channel, source and resume variant, pay-band drift, source yield, companies worth adding and career-layer gaps from the database and the pay and source files, then propose any change for approval. Use on the Sunday weekly-review routine, or when the person asks how the search is going, what is working, or what to change."
 ---
 # Weekly review: what is working, what to change
 

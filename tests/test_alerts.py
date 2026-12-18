@@ -14,8 +14,10 @@ import unittest
 from collections import Counter
 from contextlib import closing
 from pathlib import Path
+from unittest import mock
 
 from jh import mailalerts, wsparse
+from jh.shared import UsageError
 
 REPO = Path(__file__).resolve().parent.parent
 FIXTURES = REPO / "tests" / "fixtures" / "alerts"
@@ -41,13 +43,26 @@ FAKE_GWS = """import json, os, sys
 args = sys.argv[1:]
 with open(os.environ["FAKE_GWS_LOG"], "a") as log:
     log.write(json.dumps(args) + "\\n")
+if os.environ.get("FAKE_GWS_QUOTA_FAILS"):
+    counter = os.environ["FAKE_GWS_QUOTA_FAILS"]
+    left = int(open(counter).read())
+    if left > 0:
+        open(counter, "w").write(str(left - 1))
+        print("error[api]: Quota exceeded for quota metric 'Total Query Cost' and limit 'Units per minute per user'")
+        sys.exit(1)
 if os.environ.get("FAKE_GWS_FAIL"):
     print("gws: auth expired", file=sys.stderr)
     sys.exit(3)
 mailbox = json.load(open(os.environ["FAKE_GWS_MAILBOX"]))
 print("Using keyring backend: keyring")
 if "list" in args:
-    print(json.dumps({"messages": [{"id": mail["id"], "threadId": mail["id"]} for mail in mailbox]}))
+    # Two messages per page, as Gmail pages a long listing with nextPageToken.
+    params = json.loads(args[args.index("--params") + 1])
+    start = int(params.get("pageToken", 0))
+    page = {"messages": [{"id": mail["id"], "threadId": mail["id"]} for mail in mailbox[start:start + 2]]}
+    if start + 2 < len(mailbox):
+        page["nextPageToken"] = str(start + 2)
+    print(json.dumps(page))
 else:
     params = json.loads(args[args.index("--params") + 1])
     mail = next(mail for mail in mailbox if mail["id"] == params["id"])
@@ -264,15 +279,38 @@ class AlertsCommandTests(unittest.TestCase):
         self.alerts("--days", "5")
         listing = next(call for call in self.gws_calls() if "list" in call)
         query = json.loads(listing[listing.index("--params") + 1])
-        self.assertEqual(query["maxResults"], 100)
+        self.assertEqual(query["maxResults"], 500)
         self.assertTrue(query["q"].startswith("newer_than:5d ("))
         for domain in ("hirist.com", "naukri.com", "indeed.com", "linkedin.com", "foundit.in", "monsterindia.com"):
             self.assertIn(f"from:{domain}", query["q"])
+
+    def test_every_page_of_the_listing_is_read(self):
+        self.alerts()
+        listings = [json.loads(call[call.index("--params") + 1]) for call in self.gws_calls() if "list" in call]
+        self.assertEqual(len(listings), (MESSAGES + 1) // 2)
+        self.assertEqual(sum(1 for call in self.gws_calls() if "get" in call), MESSAGES)
 
     def test_only_reads_mail(self):
         self.alerts()
         verbs = {tuple(call[2:4]) for call in self.gws_calls()}
         self.assertEqual(verbs, {("messages", "list"), ("messages", "get")})
+
+    def test_a_quota_error_is_retried_after_a_pause(self):
+        counter = Path(self.log).parent / "quota_fails"
+        counter.write_text("2")
+        env = {**self.env, "FAKE_GWS_QUOTA_FAILS": str(counter)}
+        with mock.patch.dict(os.environ, env), mock.patch("jh.mailalerts.time.sleep") as pause:
+            listing = mailalerts.gws_json("messages", "list", params={"userId": "me", "q": "x"})
+        self.assertEqual(len(listing["messages"]), 2)
+        self.assertEqual(pause.call_count, 2)
+
+    def test_a_quota_error_that_never_clears_is_an_error(self):
+        counter = Path(self.log).parent / "quota_fails"
+        counter.write_text("99")
+        env = {**self.env, "FAKE_GWS_QUOTA_FAILS": str(counter)}
+        with mock.patch.dict(os.environ, env), mock.patch("jh.mailalerts.time.sleep"):
+            with self.assertRaises(UsageError):
+                mailalerts.gws_json("messages", "list", params={"userId": "me", "q": "x"})
 
     def test_gws_failure_exits_1_with_the_message_on_stderr(self):
         result = self.alerts(env={"FAKE_GWS_FAIL": "1"})

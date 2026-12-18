@@ -1,6 +1,6 @@
 ---
 name: people
-description: Build and use the person's network for a job search: find the best people to reach at a target company (warm map, live LinkedIn search, Gmail recruiter history, a shared profile), draft and route referral asks, hiring-manager notes and connection notes, and keep contacts warm. Use when the person asks who they know at a company or wants a referral or intro, shares a LinkedIn profile to the chat, asks about a recruiter or hiring manager, or a routine says a job has a referral path to work.
+description: "Build and use the person's network for a job search: find the best people to reach at a target company (warm map, live LinkedIn search, Gmail recruiter history, a shared profile), draft and route referral asks, hiring-manager notes and connection notes, and keep contacts warm. Use when the person asks who they know at a company or wants a referral or intro, shares a LinkedIn profile to the chat, asks about a recruiter or hiring manager, or a routine says a job has a referral path to work."
 ---
 # People: warm map, referrals, outreach
 

@@ -1,6 +1,6 @@
 ---
 name: discover
-description: Finds and ranks jobs for the person's target roles and companies. Triage of new scan results, shortlisting, a fit memo per shortlisted job, "why this company" cards for unknown companies, the scam shield, hiring-intent signals, abroad and visa searches, and adding companies to the watchlist. Use when the person asks what is new or what to apply to, asks about a job or company, asks for roles or companies abroad, or when the morning brief or a scan wake needs triage.
+description: "Finds and ranks jobs for the person's target roles and companies. Triage of new scan results, shortlisting, a fit memo per shortlisted job, \"why this company\" cards for unknown companies, the scam shield, hiring-intent signals, abroad and visa searches, and adding companies to the watchlist. Use when the person asks what is new or what to apply to, asks about a job or company, asks for roles or companies abroad, or when the morning brief or a scan wake needs triage."
 ---
 # Discover
 

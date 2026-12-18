@@ -1,6 +1,6 @@
 ---
 name: presence
-description: Makes the person findable and attractive to recruiters and clients on LinkedIn, Naukri, talent pools, freelance profiles, the GitHub profile and a portfolio site. Use when the person asks to check or improve a profile, after a new CV version, when onboarding finds a profile missing, or when a routine reports a profile out of date. Every edit is proposed as a diff and approved first.
+description: "Makes the person findable and attractive to recruiters and clients on LinkedIn, Naukri, talent pools, freelance profiles, the GitHub profile and a portfolio site. Use when the person asks to check or improve a profile, after a new CV version, when onboarding finds a profile missing, or when a routine reports a profile out of date. Every edit is proposed as a diff and approved first."
 ---
 # Presence
 

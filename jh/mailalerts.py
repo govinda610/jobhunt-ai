@@ -8,6 +8,8 @@ import os
 import re
 import shlex
 import subprocess
+import time
+from concurrent.futures import ThreadPoolExecutor
 from email.utils import parseaddr
 from html.parser import HTMLParser
 from typing import NamedTuple
@@ -28,14 +30,29 @@ BOARD_BY_SENDER = {
 BOARD_ORDER = ("hirist", "naukri", "indeed", "linkedin", "foundit")
 SENDER_DOMAINS = ("hirist.com", "naukri.com", "indeed.com", "linkedin.com", "foundit.in", "monsterindia.com")
 WS_FIELDS = ("title", "company", "location", "comp", "experience")
-LIST_LIMIT = 100
+PAGE_SIZE = 500  # the most Gmail returns per page; later pages follow nextPageToken
+PARALLEL_READS = 4  # each read is one gws call of a second or two; a year of alerts is thousands of mails
 
 
 def fetch_messages(days):
     """The alert mails of the last `days` days: a dict per mail with its id, From, Subject and HTML (None if none)."""
     query = f"newer_than:{days}d (" + " OR ".join(f"from:{domain}" for domain in SENDER_DOMAINS) + ")"
-    listing = gws_json("messages", "list", params={"userId": "me", "q": query, "maxResults": LIST_LIMIT})
-    return [read_gmail_message(item["id"]) for item in listing.get("messages", [])]
+    with ThreadPoolExecutor(max_workers=PARALLEL_READS) as pool:
+        return list(pool.map(read_gmail_message, list_message_ids(query)))
+
+
+def list_message_ids(query):
+    """Every message id the query matches, page after page."""
+    ids, page_token = [], None
+    while True:
+        params = {"userId": "me", "q": query, "maxResults": PAGE_SIZE}
+        if page_token:
+            params["pageToken"] = page_token
+        listing = gws_json("messages", "list", params=params)
+        ids += [item["id"] for item in listing.get("messages", [])]
+        page_token = listing.get("nextPageToken")
+        if not page_token:
+            return ids
 
 
 def read_gmail_message(message_id):
@@ -60,13 +77,20 @@ def decode_base64url(data):
     return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4)).decode("utf-8", errors="replace")
 
 
+QUOTA_RETRIES = 6  # Gmail's per-minute quota clears within a minute: pauses of 2, 4, 8, 16, 32, 64 seconds
+QUOTA_ERRORS = ("quota exceeded", "ratelimitexceeded", "rate limit", "429")
+
+
 def gws_json(*args, params):
-    """Run `gws gmail users <args> --params JSON` and return its JSON. gws prints a keyring line before the JSON."""
+    """Run `gws gmail users <args> --params JSON` and return its JSON. gws prints a keyring line before the JSON.
+    A quota error (Gmail allows so many requests a minute) is retried after a growing pause."""
     argv = shlex.split(os.environ.get("JH_GWS", "gws")) + ["gmail", "users", *args, "--params", json.dumps(params)]
-    try:
-        done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    except FileNotFoundError:
-        raise UsageError(f"gws is not installed or JH_GWS is wrong: {argv[0]}") from None
+    for attempt in range(QUOTA_RETRIES + 1):
+        done = run_gws(argv)
+        output = (done.stderr + done.stdout).lower()
+        if done.returncode == 0 or attempt == QUOTA_RETRIES or not any(word in output for word in QUOTA_ERRORS):
+            break
+        time.sleep(2 ** (attempt + 1))
     if done.returncode != 0:
         raise UsageError(f"gws exited {done.returncode}: {(done.stderr or done.stdout).strip()}")
     text = done.stdout[done.stdout.find("{"):] if "{" in done.stdout else ""
@@ -74,6 +98,13 @@ def gws_json(*args, params):
         return json.loads(text)
     except json.JSONDecodeError:
         raise UsageError("gws printed no JSON") from None
+
+
+def run_gws(argv):
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        raise UsageError(f"gws is not installed or JH_GWS is wrong: {argv[0]}") from None
 
 
 def read_message(message):

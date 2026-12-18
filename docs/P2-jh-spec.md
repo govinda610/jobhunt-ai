@@ -68,9 +68,10 @@ while its last successful run returned some.
 ## `jh scan [--source NAME] [--wake-if N] [--no-verify] [--dry-run]`
 Exclusive non-blocking `fcntl.flock` on `scan.lock` in the workspace: if another scan holds it, print
 `{"skipped": "already running"}` and exit 0. For every active source (or the one named): run it, parse, then for each
-item `upsert_job`. For each **new** job: verify (unless `--no-verify`), then score and store `fit`, `ghost`, `reasons`
-(JSON). A failing source is recorded and skipped, never fatal. Result: per-source `{found, new}`, and `above_bar`: the
-new jobs with `fit >= fit_bar`, `ghost <= ghost_ceiling` and freshness not closed or likely_closed (id, title,
+item `upsert_job`. Then score **every unscored job** (the new ones, and any a stopped scan stored but never scored)
+and store `fit`, `ghost`, `reasons` (JSON); then verify (unless `--no-verify`) only the jobs that clear the bar, since a
+page check is slow, and score those again. A failing source is recorded and skipped, never fatal. Result: per-source
+`{found, new}`, and `above_bar`: the scored jobs with `fit >= fit_bar`, `ghost <= ghost_ceiling` and freshness not closed or likely_closed (id, title,
 company, fit, ghost, url). If `--wake-if N` and `len(above_bar) >= N`, run the wake command with one extra
 argument: `"<n> new jobs above the bar: <first three titles>"`. `--dry-run` parses and counts but writes nothing.
 Per-source state is updated after each run.

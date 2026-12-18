@@ -1,6 +1,6 @@
 ---
 name: company-intel
-description: Build or refresh a company card (companies/<slug>.md) with reviews and culture themes, the interview process and questions reported for a role, pay bands, news and layoffs, red flags and employer type. Use when a job is shortlisted and the company has no card, when the person asks "is X worth it" or "what does X pay", before an interview, or when a news item or a routine says a company changed.
+description: "Build or refresh a company card (companies/<slug>.md) with reviews and culture themes, the interview process and questions reported for a role, pay bands, news and layoffs, red flags and employer type. Use when a job is shortlisted and the company has no card, when the person asks \"is X worth it\" or \"what does X pay\", before an interview, or when a news item or a routine says a company changed."
 ---
 # Company intel: the company card
 

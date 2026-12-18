@@ -104,6 +104,10 @@ class ScanTestCase(unittest.TestCase):
 
 
 class ScanStorageTests(ScanTestCase):
+    @staticmethod
+    def fixture_urls():
+        return [line.rsplit(" · ", 1)[1] for line in FIXTURE.read_text().splitlines() if " · http" in line]
+
     def test_new_jobs_are_stored_and_a_second_scan_adds_none(self):
         first = self.scan("--no-verify")
         self.assertEqual(first["sources"], {"good": {"found": 12, "new": 12}})
@@ -119,12 +123,33 @@ class ScanStorageTests(ScanTestCase):
         self.assertIsNotNone(job["ghost"])
         self.assertTrue(json.loads(job["reasons"])["fit"])
 
-    def test_verification_runs_for_new_jobs_by_default(self):
+    def test_verification_runs_for_new_jobs_that_clear_the_bar(self):
+        self.write_preferences('roles = ["ai ml engineer"]\nfit_bar = 60\n')
         (self.fake_dir / f"follow-{NAUKRI_URL.rsplit('/', 1)[1]}").write_text("Company's own posting: Optum")
         self.scan()
         job = self.row("SELECT freshness, verified_at FROM jobs WHERE canonical_url = ?", (NAUKRI_URL,))
         self.assertEqual(job["freshness"], "verified_open")
         self.assertIsNotNone(job["verified_at"])
+
+    def test_jobs_below_the_bar_are_not_verified(self):
+        # Checking a page is slow; a scan of many new jobs must not spend it on jobs nobody will see.
+        self.write_preferences('roles = ["ai ml engineer"]\nfit_bar = 60\n')
+        for job in ScanStorageTests.fixture_urls():
+            (self.fake_dir / f"follow-{job.rsplit('/', 1)[1]}").write_text("Company's own posting")
+        self.scan()
+        checked = {job["id"] for job in self.query("SELECT id FROM jobs WHERE verified_at IS NOT NULL")}
+        above = {job["id"] for job in self.query("SELECT id FROM jobs WHERE fit >= 60")}
+        self.assertTrue(checked)
+        self.assertEqual(checked, above)
+        self.assertLess(len(checked), self.job_count())
+
+    def test_jobs_a_stopped_scan_left_unscored_are_scored_by_the_next(self):
+        self.ok("add", "https://example.com/jobs/1", "--title", "Ai Ml Engineer", "--company", "Acme")
+        self.write_preferences('roles = ["ai ml engineer"]\nfit_bar = 60\n')
+        data = self.scan("--no-verify")
+        left_over = self.row("SELECT id, fit FROM jobs WHERE canonical_url = 'https://example.com/jobs/1'")
+        self.assertIsNotNone(left_over["fit"])
+        self.assertIn(left_over["id"], [job["id"] for job in data["above_bar"]])
 
     def test_no_verify_leaves_jobs_unverified(self):
         self.scan("--no-verify")

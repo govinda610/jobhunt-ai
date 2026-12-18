@@ -1,6 +1,6 @@
 ---
 name: freelance
-description: Run the freelance practice end to end. Find gigs on the chosen platforms, score clients, record gigs, write proposals and submit them only after approval, draft contracts with an advance and milestones, track hours, send invoices with GST fields, and chase overdue payments. Use when a gig alert or the gigs routine says a good gig appeared, when the person asks about freelancing, a proposal, a client reply, a contract, an invoice or an overdue payment, or about network consulting.
+description: "Run the freelance practice end to end. Find gigs on the chosen platforms, score clients, record gigs, write proposals and submit them only after approval, draft contracts with an advance and milestones, track hours, send invoices with GST fields, and chase overdue payments. Use when a gig alert or the gigs routine says a good gig appeared, when the person asks about freelancing, a proposal, a client reply, a contract, an invoice or an overdue payment, or about network consulting."
 ---
 # Freelance: gigs to payment
 

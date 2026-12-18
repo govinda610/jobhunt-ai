@@ -1,6 +1,6 @@
 ---
 name: sources
-description: Manages the job-source registry (profile/sources.toml). Adds sources for a new country, kind of job or company, tests and repairs them, retires unused ones, and writes a small reader script when ws cannot read a site. Use when the person names a country, sector or company to cover, when `jh source health` fails or a scan finds nothing, when the sources routine reports a broken source, or when asked which sources are in use.
+description: "Manages the job-source registry (profile/sources.toml). Adds sources for a new country, kind of job or company, tests and repairs them, retires unused ones, and writes a small reader script when ws cannot read a site. Use when the person names a country, sector or company to cover, when `jh source health` fails or a scan finds nothing, when the sources routine reports a broken source, or when asked which sources are in use."
 ---
 # Sources
 

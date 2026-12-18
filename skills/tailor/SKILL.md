@@ -1,6 +1,6 @@
 ---
 name: tailor
-description: Tailor the person's resume (one-page ATS-friendly PDF from the starter template), choose the right role-family base, select and reorder master-CV facts for one job, answer application form questions from answers.toml, and draft a cover letter only when it matters. Use when a job is shortlisted or applying and needs a resume, when a form asks questions, or when the person asks for a resume or cover letter for a role.
+description: "Tailor the person's resume (one-page ATS-friendly PDF from the starter template), choose the right role-family base, select and reorder master-CV facts for one job, answer application form questions from answers.toml, and draft a cover letter only when it matters. Use when a job is shortlisted or applying and needs a resume, when a form asks questions, or when the person asks for a resume or cover letter for a role."
 ---
 # Tailor: resume, form answers, cover letter
 

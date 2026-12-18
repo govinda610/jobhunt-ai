@@ -47,24 +47,29 @@ def run_scan(home, only, no_verify, dry_run, wake_if):
     search = preferences.load(home)["search"]
     state = sources.read_state(home)
     report = {"sources": {}, "failed": [], "above_bar": [], "dry_run": dry_run}
+    new_by_source = {}
     for source in scan_sources(home, only):
         name = source["name"]
         run = sources.run_source(source, now)
         error = sources.failure(run, sources.last_found(state, name))
-        kept = None
         if error is not None:
             report["failed"].append({"name": name, "error": error})
         elif dry_run:
             report["sources"][name] = {"found": len(run["jobs"])}
         else:
-            summary, cleared = scan_source(home, source, run, search, verify=not no_verify, now=now)
-            report["sources"][name] = summary
-            report["above_bar"].extend(cleared)
-            kept = len(cleared)
+            new_by_source[name] = store_jobs(home, source, run["jobs"])
+            report["sources"][name] = {"found": len(run["jobs"]), "new": len(new_by_source[name])}
         if not dry_run:
-            sources.record(state, name, run, error, now, kept)
+            sources.record(state, name, run, error, now)
             sources.write_state(home, state)
-    report["above_bar"] = [report_entry(job) for job in report["above_bar"]]
+    if dry_run:
+        return report
+    cleared = assess_unscored(home, search, verify=not no_verify, now=now)
+    cleared_ids = {job["id"] for job in cleared}
+    for name, new_ids in new_by_source.items():
+        state[name]["kept"] = len(cleared_ids.intersection(new_ids))
+    sources.write_state(home, state)
+    report["above_bar"] = [report_entry(job) for job in cleared]
     if wake_if and not dry_run and len(report["above_bar"]) >= wake_if:
         wake(report["above_bar"])
     return report
@@ -86,14 +91,6 @@ def scan_sources(home, only):
     if only is None:
         return [entry for entry in registry if entry["active"]]
     return [sources.find_source(registry, only)]
-
-
-def scan_source(home, source, run, search, verify, now):
-    """Store one source's jobs. Returns ({found, new}, the new jobs that clear the bar)."""
-    new_ids = store_jobs(home, source, run["jobs"])
-    new_jobs = [assess_new_job(home, job_id, verify, search, now) for job_id in new_ids]
-    cleared = [job for job in new_jobs if clears_bar(job, search)]
-    return {"found": len(run["jobs"]), "new": len(new_jobs)}, cleared
 
 
 def store_jobs(home, source, jobs):
@@ -125,12 +122,28 @@ def job_columns(job):
     }
 
 
-def assess_new_job(home, job_id, verify, search, now):
-    """Verify (unless told not to) and score one new job, in its own short transaction."""
+def assess_unscored(home, search, verify, now):
+    """Score every unscored job: this scan's new ones, and any a stopped scan stored but never scored. Then check
+    the page of each job that clears the bar (a check is slow, so only those) and score it again with the answer.
+    Returns the jobs that still clear the bar. Each job is written in its own short transaction."""
     with open_db(home) as conn:
-        if verify:
-            verify_job(conn, store.get_row(conn, "jobs", job_id, "job"), now)
-        return score_job(conn, job_id, search, now)
+        job_ids = [row["id"] for row in conn.execute("SELECT id FROM jobs WHERE fit IS NULL ORDER BY id")]
+    candidates = []
+    for job_id in job_ids:
+        with open_db(home) as conn:
+            job = score_job(conn, job_id, search, now)
+        if clears_bar(job, search):
+            candidates.append(job)
+    if not verify:
+        return candidates
+    cleared = []
+    for job in candidates:
+        with open_db(home) as conn:
+            verify_job(conn, store.get_row(conn, "jobs", job["id"], "job"), now)
+            job = score_job(conn, job["id"], search, now)
+        if clears_bar(job, search):
+            cleared.append(job)
+    return cleared
 
 
 def clears_bar(job, search):

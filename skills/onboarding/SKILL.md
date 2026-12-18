@@ -1,6 +1,6 @@
 ---
 name: onboarding
-description: Career interview and profile setup for one person, in small threads. Use when a new person starts, when they say "set me up", "onboard" or "update my profile", when they send a new CV or LinkedIn export, or when profile/ files are missing. Builds the master CV, voice, preferences, standing answers and targets; a 10-minute minimal version comes first.
+description: "Career interview and profile setup for one person, in small threads. Use when a new person starts, when they say \"set me up\", \"onboard\" or \"update my profile\", when they send a new CV or LinkedIn export, or when profile/ files are missing. Builds the master CV, voice, preferences, standing answers and targets; a 10-minute minimal version comes first."
 ---
 # Onboarding
 

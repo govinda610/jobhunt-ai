@@ -1,6 +1,6 @@
 ---
 name: inbox
-description: Handle the person's job-related email. Classify each new message (recruiter screen, interest, scheduling, assessment, referral, offer, rejection, scam), update the pipeline with jh, and draft replies, scheduling notes, thank-yous and follow-ups in their voice, sent only after approval. Use when the inbox routine says job mail arrived, when the person asks about a recruiter, interview invite, assessment, offer or rejection email, or when jh due lists a follow-up.
+description: "Handle the person's job-related email. Classify each new message (recruiter screen, interest, scheduling, assessment, referral, offer, rejection, scam), update the pipeline with jh, and draft replies, scheduling notes, thank-yous and follow-ups in their voice, sent only after approval. Use when the inbox routine says job mail arrived, when the person asks about a recruiter, interview invite, assessment, offer or rejection email, or when jh due lists a follow-up."
 ---
 # Inbox: classify, update the pipeline, reply in voice
 
