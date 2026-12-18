@@ -3,6 +3,7 @@
 import sqlite3
 from datetime import timedelta
 
+from jh import jobs_store as store
 from jh.timeutil import iso, parse, utc_now
 
 STATES = ("logged", "proposed", "approved", "done", "rejected", "expired")
@@ -64,26 +65,39 @@ def is_stale(row, now):
     return row["state"] == "proposed" and now > parse(row["expires_at"])
 
 
-def require_no_cooldown(conn, kind, target, now):
-    """A company that rejected us is off limits for applications until its cooldown ends."""
+def apply_job_id(kind, target):
+    """The job an apply proposal targets (job:N), else None."""
     if kind != "apply" or not target.startswith("job:"):
-        return
+        return None
     job_id = target.removeprefix("job:")
-    if not job_id.isdigit():
+    return int(job_id) if job_id.isdigit() else None
+
+
+def require_no_cooldown(conn, job_id, now):
+    """A company, or its group root, with an explicit cooldown still running refuses applications."""
+    job = conn.execute("SELECT company_id FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    if job is None or job["company_id"] is None:
         return
-    row = conn.execute(
-        "SELECT companies.name, companies.cooldown_until FROM jobs JOIN companies ON companies.id = jobs.company_id "
-        "WHERE jobs.id = ?",
-        (int(job_id),),
-    ).fetchone()
-    if row is not None and row["cooldown_until"] and parse(row["cooldown_until"]) > now:
-        raise Refused(f"company {row['name']} is in cooldown until {row['cooldown_until'][:10]}")
+    company = store.get_row(conn, "companies", job["company_id"], "company")
+    root, _ = store.group_of(conn, company["id"])
+    for row in (company, root):
+        if row["cooldown_until"] and parse(row["cooldown_until"]) > now:
+            raise Refused(f"company {row['name']} is in cooldown until {row['cooldown_until'][:10]}")
 
 
 def propose(conn, prefs, kind, target, summary=None, payload_path=None):
-    key = f"{kind}:{target}"
     now = utc_now()
-    require_no_cooldown(conn, kind, target, now)
+    job_id = apply_job_id(kind, target)
+    if job_id is not None:
+        require_no_cooldown(conn, job_id, now)
+    result = propose_event(conn, prefs, kind, target, summary, payload_path, now)
+    if job_id is not None:
+        result["history"] = store.application_history(conn, job_id)
+    return result
+
+
+def propose_event(conn, prefs, kind, target, summary, payload_path, now):
+    key = f"{kind}:{target}"
     existing = conn.execute("SELECT * FROM events WHERE idem_key = ?", (key,)).fetchone()
     live = ("proposed", "approved", "done")
     if existing is not None and existing["state"] in live and not is_stale(existing, now):

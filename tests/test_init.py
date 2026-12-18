@@ -8,6 +8,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+
+from jh import db
 from contextlib import closing
 from pathlib import Path
 
@@ -49,14 +51,27 @@ class InitTests(unittest.TestCase):
         self.assertEqual(mode(self.home / "vault"), 0o700)
         self.assertEqual(mode(self.home / "jh.db"), 0o600)
 
-    def test_schema_version_is_1_and_all_six_tables_exist(self):
+    def test_schema_version_is_current_and_all_six_tables_exist(self):
         run_jh("init", home=self.home)
         with closing(sqlite3.connect(self.home / "jh.db")) as conn:
             version = conn.execute("PRAGMA user_version").fetchone()[0]
             tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-        self.assertEqual(version, 1)
+        self.assertEqual(version, len(db.MIGRATIONS))
         expected = {"companies", "jobs", "applications", "contacts", "gigs", "events"}
         self.assertTrue(expected.issubset(tables), tables)
+
+    def test_any_command_upgrades_a_workspace_made_by_an_older_jh(self):
+        run_jh("init", home=self.home)
+        with closing(sqlite3.connect(self.home / "jh.db")) as conn:  # back to version 1, as an old jh left it
+            conn.execute("DROP INDEX companies_name_key")
+            conn.execute("ALTER TABLE companies DROP COLUMN parent_id")
+            conn.execute("ALTER TABLE companies DROP COLUMN name_key")
+            conn.execute("PRAGMA user_version = 1")
+        result = run_jh("company", "add", "Acme India Pvt Ltd", home=self.home)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with closing(sqlite3.connect(self.home / "jh.db")) as conn:
+            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], len(db.MIGRATIONS))
+            self.assertEqual(conn.execute("SELECT name_key FROM companies").fetchone()[0], "acme")
 
     def test_database_uses_wal_mode(self):
         run_jh("init", home=self.home)

@@ -4,7 +4,42 @@ import sqlite3
 
 DB_FILENAME = "jh.db"
 
-# Each migration runs once, in order; PRAGMA user_version records how many have run.
+def merge_company(conn, kept_id, merged_id):
+    """Move the merged row's jobs and contacts to the kept row, fill its empty columns, delete the merged row."""
+    kept = conn.execute("SELECT * FROM companies WHERE id = ?", (kept_id,)).fetchone()
+    merged = conn.execute("SELECT * FROM companies WHERE id = ?", (merged_id,)).fetchone()
+    fills = {column: merged[column] for column in kept.keys()
+             if column not in ("id", "name", "name_key", "parent_id")
+             and kept[column] in (None, "") and merged[column] not in (None, "")}
+    if fills:
+        assignments = ", ".join(f"{column} = ?" for column in fills)
+        conn.execute(f"UPDATE companies SET {assignments} WHERE id = ?", (*fills.values(), kept_id))
+    conn.execute("UPDATE jobs SET company_id = ? WHERE company_id = ?", (kept_id, merged_id))
+    conn.execute("UPDATE contacts SET company_id = ? WHERE company_id = ?", (kept_id, merged_id))
+    conn.execute("DELETE FROM companies WHERE id = ?", (merged_id,))
+
+
+def add_company_keys_and_groups(conn):
+    """Companies get a normalized name_key and an optional parent; companies with equal keys become one row."""
+    # Imported here: jobs_store -> shared -> db would be a circular import at module load.
+    from jh.jobs_store import name_key
+
+    conn.execute("ALTER TABLE companies ADD COLUMN name_key TEXT")
+    conn.execute("ALTER TABLE companies ADD COLUMN parent_id INTEGER REFERENCES companies(id)")
+    conn.execute("CREATE INDEX companies_name_key ON companies(name_key)")
+    for row in conn.execute("SELECT id, name FROM companies").fetchall():
+        conn.execute("UPDATE companies SET name_key = ? WHERE id = ?", (name_key(row["name"]), row["id"]))
+    duplicate_keys = [row["name_key"] for row in conn.execute(
+        "SELECT name_key FROM companies GROUP BY name_key HAVING COUNT(*) > 1").fetchall()]
+    for key in duplicate_keys:
+        kept_id, *merged_ids = [row["id"] for row in conn.execute(
+            "SELECT id FROM companies WHERE name_key = ? ORDER BY id", (key,)).fetchall()]
+        for merged_id in merged_ids:
+            merge_company(conn, kept_id, merged_id)
+
+
+# Each migration runs once, in order, inside one transaction; PRAGMA user_version records how many have run.
+# A migration is SQL text or a function (conn) -> None.
 MIGRATIONS = [
     """
 CREATE TABLE companies (
@@ -122,6 +157,7 @@ CREATE TABLE events (
     idem_key TEXT UNIQUE
 );
 """,
+    add_company_keys_and_groups,
 ]
 
 
@@ -136,6 +172,20 @@ def connect(db_path):
 
 def migrate(conn):
     current = conn.execute("PRAGMA user_version").fetchone()[0]
-    for version, sql in enumerate(MIGRATIONS, start=1):
+    for version, step in enumerate(MIGRATIONS, start=1):
         if version > current:
-            conn.executescript(f"BEGIN;\n{sql}\nPRAGMA user_version = {version};\nCOMMIT;")
+            apply_migration(conn, version, step)
+
+
+def apply_migration(conn, version, step):
+    if isinstance(step, str):
+        conn.executescript(f"BEGIN;\n{step}\nPRAGMA user_version = {version};\nCOMMIT;")
+        return
+    conn.execute("BEGIN")
+    try:
+        step(conn)
+        conn.execute(f"PRAGMA user_version = {version}")
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise

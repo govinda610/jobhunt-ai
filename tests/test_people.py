@@ -157,6 +157,26 @@ class PeopleTests(unittest.TestCase):
             self.add_at(f"Contact {index}", "alumni", index % 10)
         self.assertEqual(len(self.path_names(job_id)), 10)
 
+    def test_path_covers_the_group_and_ranks_the_job_company_first_within_a_tier(self):
+        self.seed_company("Acme")
+        self.seed_company("Acme Tech")
+        self.command("company", "link", "Acme Tech", "Acme")
+        job_id = self.seed_job("Acme Tech")
+        self.add_at("Root Alumni", "alumni", 9, company="Acme")
+        self.add_at("Same Alumni", "alumni", 2, company="Acme Tech")
+        self.add_at("Tier Winner", "ex-colleague", 1, company="Acme")
+        contacts = self.command("contact", "path", str(job_id))["contacts"]
+        self.assertEqual([contact["name"] for contact in contacts], ["Tier Winner", "Same Alumni", "Root Alumni"])
+        self.assertEqual([contact["same_company"] for contact in contacts], [False, True, False])
+        self.assertEqual([contact["company"] for contact in contacts], ["Acme", "Acme Tech", "Acme"])
+
+    def test_empty_path_hint_names_the_group_root(self):
+        self.seed_company("Acme")
+        self.seed_company("Acme Tech")
+        self.command("company", "link", "Acme Tech", "Acme")
+        job_id = self.seed_job("Acme Tech")
+        self.assertEqual(self.command("contact", "path", str(job_id))["hint"], "no known contact at Acme")
+
     def test_path_without_contacts_gives_hint(self):
         self.seed_company("Acme")
         job_id = self.seed_job("Acme")

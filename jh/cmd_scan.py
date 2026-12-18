@@ -8,9 +8,10 @@ import json
 import os
 import shlex
 import sys
+from collections import Counter
 from datetime import timedelta
 
-from jh import act, jobs_store as store, prefs as preferences, score, sources, wsparse
+from jh import act, jobs_store as store, prefs as preferences, score, sources, synonyms, wsparse
 from jh.shared import UsageError, emit, open_db, require_workspace
 from jh.timeutil import iso, utc_now
 
@@ -20,6 +21,11 @@ OPEN_RATE_FLOOR = 0.9
 DUE_HOURS = 24
 FINAL_STAGES = ("accepted", "rejected", "withdrawn", "ghosted")
 BAD_FRESHNESS = ("likely_closed", "closed")
+STALE_HOURS = 72
+STALE_LIMIT = 40
+PRUNE_DAYS = 30
+PRUNABLE_STATUSES = ("new", "skipped", "archived")
+DEAD_FRESHNESS = ("closed", "likely_closed")
 
 
 def cmd_scan(args):
@@ -128,10 +134,11 @@ def assess_unscored(home, search, verify, now):
     Returns the jobs that still clear the bar. Each job is written in its own short transaction."""
     with open_db(home) as conn:
         job_ids = [row["id"] for row in conn.execute("SELECT id FROM jobs WHERE fit IS NULL ORDER BY id")]
+    groups = synonyms.load_groups(home)
     candidates = []
     for job_id in job_ids:
         with open_db(home) as conn:
-            job = score_job(conn, job_id, search, now)
+            job = score_job(conn, job_id, search, now, groups)
         if clears_bar(job, search):
             candidates.append(job)
     if not verify:
@@ -140,7 +147,7 @@ def assess_unscored(home, search, verify, now):
     for job in candidates:
         with open_db(home) as conn:
             verify_job(conn, store.get_row(conn, "jobs", job["id"], "job"), now)
-            job = score_job(conn, job["id"], search, now)
+            job = score_job(conn, job["id"], search, now, groups)
         if clears_bar(job, search):
             cleared.append(job)
     return cleared
@@ -169,12 +176,12 @@ def job_with_company(conn, job_id):
     return dict(row)
 
 
-def score_job(conn, job_id, search, now):
+def score_job(conn, job_id, search, now, groups):
     """Store fit, ghost and their reasons for one job. Returns the job with those values."""
     job = job_with_company(conn, job_id)
     if job["comp_max"] is None:
         job.update(wsparse.parse_pay(job["comp_text"]))
-    fit_score, fit_reasons = score.fit(job, search, now)
+    fit_score, fit_reasons = score.fit(job, search, now, groups)
     ghost_score, ghost_reasons = score.ghost(job, now)
     reasons = json.dumps({"fit": fit_reasons, "ghost": ghost_reasons})
     store.update_row(conn, "jobs", job_id, {"fit": fit_score, "ghost": ghost_score, "reasons": reasons})
@@ -206,15 +213,17 @@ def log_closed_application(conn, job, reason):
 
 
 def cmd_verify(args):
-    chosen = [args.job_id is not None, args.due, args.sample is not None]
+    chosen = [args.job_id is not None, args.due, args.sample is not None, args.stale]
     if sum(chosen) != 1:
-        raise UsageError("give exactly one of JOB_ID, --due or --sample N")
+        raise UsageError("give exactly one of JOB_ID, --due, --sample N or --stale")
     home = require_workspace(args)
     now = utc_now()
     if args.job_id is not None:
         return verify_job_id(home, args.job_id, now)
     if args.due:
         return verify_many(home, due_job_ids(home, utc_now()), now)
+    if args.stale:
+        return verify_many(home, stale_job_ids(home, args.limit, now), now)
     result = verify_sample(home, args.sample, now)
     if result["open_rate"] is not None and result["open_rate"] < OPEN_RATE_FLOOR:
         emit(result, as_json=args.json)
@@ -239,6 +248,19 @@ def due_job_ids(home, now):
     return [row["id"] for row in rows]
 
 
+def stale_job_ids(home, limit, now):
+    """Jobs a person may still see (new or shortlisted, at the fit bar, not closed) and not checked in 72 hours."""
+    fit_bar = preferences.load(home)["search"]["fit_bar"]
+    cutoff = iso(now - timedelta(hours=STALE_HOURS))
+    with open_db(home) as conn:
+        rows = conn.execute(
+            """SELECT id FROM jobs WHERE status IN ('new', 'shortlisted') AND fit >= ? AND freshness IS NOT 'closed'
+               AND (verified_at IS NULL OR verified_at < ?) ORDER BY fit DESC, id LIMIT ?""",
+            (fit_bar, cutoff, limit),
+        ).fetchall()
+    return [row["id"] for row in rows]
+
+
 def verify_sample(home, count, now):
     """Re-check a random sample of jobs marked open. The weekly health check reads the open rate."""
     with open_db(home) as conn:
@@ -251,18 +273,56 @@ def verify_sample(home, count, now):
     return {"checked": len(results), "still_open": still_open, "open_rate": open_rate}
 
 
+def keep_reason(job, cutoff):
+    """Why prune keeps a job, or None when it may delete it."""
+    if job["status"] not in PRUNABLE_STATUSES:
+        return job["status"]
+    if job["application_id"] is not None:
+        return "application"
+    if job["label"] is not None:
+        return "labelled"
+    if job["freshness"] in DEAD_FRESHNESS:
+        return None
+    if job["last_seen"] >= cutoff:
+        return "recent"
+    return None
+
+
+def cmd_prune(args):
+    home = require_workspace(args)
+    cutoff = iso(utc_now() - timedelta(days=args.days))
+    kept = Counter()
+    doomed = []
+    with open_db(home) as conn:
+        jobs = conn.execute(
+            """SELECT j.id, j.status, j.label, j.freshness, j.last_seen, a.id AS application_id
+               FROM jobs j LEFT JOIN applications a ON a.job_id = j.id"""
+        ).fetchall()
+        for job in jobs:
+            reason = keep_reason(job, cutoff)
+            if reason is None:
+                doomed.append((job["id"],))
+            else:
+                kept[reason] += 1
+        if not args.dry_run:
+            conn.executemany("DELETE FROM jobs WHERE id = ?", doomed)
+    return {"deleted": len(doomed), "kept_reasons": dict(kept), "dry_run": args.dry_run}
+
+
 def cmd_score(args):
-    if (args.job_id is not None) == args.unscored:
-        raise UsageError("give exactly one of JOB_ID or --unscored")
+    if sum([args.job_id is not None, args.unscored, args.all]) != 1:
+        raise UsageError("give exactly one of JOB_ID, --unscored or --all")
     home = require_workspace(args)
     search = preferences.load(home)["search"]
+    groups = synonyms.load_groups(home)
     now = utc_now()
     with open_db(home) as conn:
         if args.job_id is not None:
             job_ids = [store.get_row(conn, "jobs", args.job_id, "job")["id"]]
         else:
-            job_ids = [row["id"] for row in conn.execute("SELECT id FROM jobs WHERE fit IS NULL ORDER BY id")]
-        results = [score_job(conn, job_id, search, now) for job_id in job_ids]
+            where = "" if args.all else "WHERE fit IS NULL"
+            job_ids = [row["id"] for row in conn.execute(f"SELECT id FROM jobs {where} ORDER BY id")]
+        results = [score_job(conn, job_id, search, now, groups) for job_id in job_ids]
     scored = [{"id": job["id"], "fit": job["fit"], "ghost": job["ghost"]} for job in results]
     return {"scored": len(scored), "results": scored}
 
@@ -279,9 +339,17 @@ def register(commands, common):
     verify.add_argument("job_id", nargs="?", type=int)
     verify.add_argument("--due", action="store_true", help="jobs being acted on and not checked in a day")
     verify.add_argument("--sample", type=int, metavar="N", help="re-check N jobs marked open; exit 2 below a 0.9 open rate")
+    verify.add_argument("--stale", action="store_true", help="jobs still on the person's list, not checked in 72 hours")
+    verify.add_argument("--limit", type=int, default=STALE_LIMIT, metavar="N", help="with --stale: at most N jobs (default 40)")
     verify.set_defaults(handler=cmd_verify)
+
+    prune = commands.add_parser("prune", parents=[common], help="delete jobs nobody needs")
+    prune.add_argument("--days", type=int, default=PRUNE_DAYS, help="also delete jobs unseen for this many days (default 30)")
+    prune.add_argument("--dry-run", action="store_true", help="count what would be deleted; delete nothing")
+    prune.set_defaults(handler=cmd_prune)
 
     score_parser = commands.add_parser("score", parents=[common], help="score one job, or all unscored jobs")
     score_parser.add_argument("job_id", nargs="?", type=int)
     score_parser.add_argument("--unscored", action="store_true")
+    score_parser.add_argument("--all", action="store_true", help="rescore every job (after the preferences or synonyms change)")
     score_parser.set_defaults(handler=cmd_score)

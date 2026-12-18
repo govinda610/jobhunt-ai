@@ -205,5 +205,44 @@ class SampleTests(VerifyTestCase):
         self.assertEqual((data["checked"], data["open_rate"]), (0, None))
 
 
+class StaleTests(VerifyTestCase):
+    """`verify --stale`: jobs a person may still see, not checked in 72 hours, best fit first."""
+
+    def stamp(self, hours_ago):
+        return (datetime.now(timezone.utc) - timedelta(hours=hours_ago)).strftime(FORMAT)
+
+    def make(self, name, fit, status="new", freshness="unverified", verified_hours_ago=None):
+        job = self.add(name)
+        verified = None if verified_hours_ago is None else self.stamp(verified_hours_ago)
+        self.seed("UPDATE jobs SET fit = ?, status = ?, freshness = ?, verified_at = ? WHERE id = ?",
+                  (fit, status, freshness, verified, job))
+        self.follow(name, "Company's own posting")
+        return job
+
+    def test_checks_only_jobs_a_person_may_still_see_best_fit_first(self):
+        shortlisted = self.make("s", 90, status="shortlisted")
+        new = self.make("n", 80)
+        never_checked = self.make("u", 70)
+        checked_long_ago = self.make("o", 65, verified_hours_ago=100)
+        self.make("below", 59)
+        self.make("applied", 75, status="applied")
+        self.make("closed", 85, freshness="closed")
+        self.make("fresh", 72, verified_hours_ago=1)
+        data = self.ok("verify", "--stale")
+        self.assertEqual([result["id"] for result in data["results"]], [shortlisted, new, never_checked, checked_long_ago])
+        self.assertIsNotNone(self.row("SELECT verified_at FROM jobs WHERE id = ?", (new,))["verified_at"])
+
+    def test_limit_caps_how_many_are_checked(self):
+        best = self.make("best", 95)
+        self.make("second", 90)
+        self.make("third", 85)
+        data = self.ok("verify", "--stale", "--limit", "1")
+        self.assertEqual((data["checked"], [result["id"] for result in data["results"]]), (1, [best]))
+
+    def test_stale_is_one_target_among_the_others(self):
+        self.assertEqual(self.call("verify", "--stale", "--due")[0], 1)
+        self.assertEqual(self.call("verify", "--stale", "1")[0], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

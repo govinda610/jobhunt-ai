@@ -8,7 +8,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-from jh import act
+from jh import act, jobs_store as store
 from jh.shared import UsageError, open_db, require_workspace
 from jh.timeutil import iso, utc_now
 
@@ -99,18 +99,9 @@ def today(now):
     return now.date().isoformat()
 
 
-def company_id_for(conn, name):
-    """The company with this name (case-insensitive), created as `discovered` when it is new."""
-    row = conn.execute("SELECT id FROM companies WHERE name = ?", (name,)).fetchone()
-    if row is not None:
-        return row["id"]
-    stamp = iso(utc_now())
-    return insert_row(conn, "companies", {"name": name, "tier": "discovered", "created_at": stamp, "updated_at": stamp})
-
-
 def contact_value(conn, key, text):
     if key == "company":
-        return company_id_for(conn, text) if text else None
+        return store.upsert_company(conn, text) if text else None
     if key == "strength":
         return parse_range(text, 0, 10, key)
     if key == "kind":
@@ -162,10 +153,11 @@ def get_contact(conn, contact_id):
     return row
 
 
-def referral_key(row):
+def referral_key(row, job_company_id):
     rank = REFERRAL_ORDER.index(row["kind"]) if row["kind"] in REFERRAL_ORDER else len(REFERRAL_ORDER)
-    # Stronger ties first; never-contacted (empty last_contact) first among equals.
-    return (rank, -(row["strength"] or 0), row["last_contact"] or "")
+    # Within a tier: the job's own company first, then stronger ties; never-contacted (empty last_contact) first.
+    other_company = row["company_id"] != job_company_id
+    return (rank, other_company, -(row["strength"] or 0), row["last_contact"] or "")
 
 
 def path_reason(row):
@@ -267,29 +259,40 @@ def cmd_contact_touch(args):
     return {"id": args.id, "last_contact": stamp}
 
 
-def path_entry(row):
-    return {"id": row["id"], "name": row["name"], "title": row["title"], "tier": row["kind"], "reason": path_reason(row)}
+def path_entry(row, job_company_id):
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "title": row["title"],
+        "tier": row["kind"],
+        "reason": path_reason(row),
+        "company": row["company"],
+        "same_company": row["company_id"] == job_company_id,
+    }
 
 
 def cmd_contact_path(args):
     home = require_workspace(args)
     with open_db(home) as conn:
-        job = conn.execute(
-            "SELECT j.company_id, co.name AS company FROM jobs j LEFT JOIN companies co ON co.id = j.company_id WHERE j.id = ?",
-            (args.job_id,),
-        ).fetchone()
+        job = conn.execute("SELECT company_id FROM jobs WHERE id = ?", (args.job_id,)).fetchone()
         if job is None:
             raise LookupError(f"no job with id {args.job_id}")
+        company_id = job["company_id"]
         rows = []
-        if job["company_id"] is not None:
+        group_name = None
+        if company_id is not None:
+            root, members = store.group_of(conn, company_id)
+            marks = ", ".join("?" for _ in members)
             rows = conn.execute(
-                f"{CONTACT_SELECT} WHERE c.company_id = ? AND c.do_not_contact = 0",
-                (job["company_id"],),
+                f"{CONTACT_SELECT} WHERE c.company_id IN ({marks}) AND c.do_not_contact = 0",
+                [row["id"] for row in members],
             ).fetchall()
-    contacts = [path_entry(row) for row in sorted(rows, key=referral_key)[:PATH_LIMIT]]
+            group_name = root["name"]
+    ordered = sorted(rows, key=lambda row: referral_key(row, company_id))
+    contacts = [path_entry(row, company_id) for row in ordered[:PATH_LIMIT]]
     result = {"contacts": contacts}
     if not contacts:
-        result["hint"] = f"no known contact at {job['company'] or 'this job'}"
+        result["hint"] = f"no known contact at {group_name or 'this job'}"
     return result
 
 
@@ -308,7 +311,7 @@ def cmd_contact_import(args):
             company = cell(row, "Company")
             values = {
                 "name": name,
-                "company_id": company_id_for(conn, company) if company else None,
+                "company_id": store.upsert_company(conn, company) if company else None,
                 "title": cell(row, "Position"),
                 "email": cell(row, "Email Address"),
                 "profile_url": cell(row, "URL"),

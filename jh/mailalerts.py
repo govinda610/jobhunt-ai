@@ -8,13 +8,17 @@ import os
 import re
 import shlex
 import subprocess
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from email.utils import parseaddr
 from html.parser import HTMLParser
+from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from jh import timeutil
 from jh.shared import UsageError
 
 BOARD_BY_SENDER = {
@@ -25,20 +29,58 @@ BOARD_BY_SENDER = {
     "toptier@naukri.com": "naukri",
     "donotreply@match.indeed.com": "indeed",
     "jobs-noreply@linkedin.com": "linkedin",
+    "jobalerts-noreply@linkedin.com": "linkedin",
+    "inmail-hit-reply@linkedin.com": "linkedin",
     "jobmessenger@monsterindia.com": "foundit",
 }
 BOARD_ORDER = ("hirist", "naukri", "indeed", "linkedin", "foundit")
 SENDER_DOMAINS = ("hirist.com", "naukri.com", "indeed.com", "linkedin.com", "foundit.in", "monsterindia.com")
 WS_FIELDS = ("title", "company", "location", "comp", "experience")
 PAGE_SIZE = 500  # the most Gmail returns per page; later pages follow nextPageToken
-PARALLEL_READS = 4  # each read is one gws call of a second or two; a year of alerts is thousands of mails
+READS_PER_SECOND = 4  # Gmail allows far more; the pace keeps a year of alerts (thousands of mails) gentle on the quota
+INMAIL_SENDER = "inmail-hit-reply@linkedin.com"
+PROFILE_PATH = "/comm/in/"
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+STATE_PATH = Path("profile") / "alerts.state.json"
+SEEN_DAYS = 400  # a mail read this long ago is not read again
 
 
-def fetch_messages(days):
-    """The alert mails of the last `days` days: a dict per mail with its id, From, Subject and HTML (None if none)."""
+def window_ids(days):
+    """The ids of the alert mails of the last `days` days, newest first."""
     query = f"newer_than:{days}d (" + " OR ".join(f"from:{domain}" for domain in SENDER_DOMAINS) + ")"
-    with ThreadPoolExecutor(max_workers=PARALLEL_READS) as pool:
-        return list(pool.map(read_gmail_message, list_message_ids(query)))
+    return list_message_ids(query)
+
+
+def fetch_messages(message_ids):
+    """Read these mails from Gmail: a dict per mail with its id, From, Subject and HTML (None if none)."""
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return list(pool.map(read_gmail_message, message_ids))
+
+
+def load_state(home):
+    """The cache of mails already read: {"messages": {id: {"at", "jobs", "recruiter", "skipped"}}, "last_run"}.
+    Each mail is read from Gmail once; later runs print its jobs from here, so a scan that died after a run still gets
+    them. No file, or a file in the old id-only format: an empty cache."""
+    path = home / STATE_PATH
+    if not path.exists():
+        return {"messages": {}, "last_run": None}
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        raise UsageError(f"{path} is not valid JSON; move it aside to start over") from None
+    return {"messages": state.get("messages", {}), "last_run": state.get("last_run")}
+
+
+def record_run(home, state, fresh, now):
+    """Save the state after a successful run: `fresh` ({id: entry}) joins the cache with the time it was read, and
+    entries older than SEEN_DAYS are dropped."""
+    stamp = timeutil.iso(now)
+    cutoff = timeutil.iso(now - timedelta(days=SEEN_DAYS))
+    messages = {mail_id: entry for mail_id, entry in state["messages"].items() if entry["at"] >= cutoff}
+    for mail_id, entry in fresh.items():
+        messages[mail_id] = {"at": stamp, **entry}
+    path = home / STATE_PATH
+    path.write_text(json.dumps({"messages": messages, "last_run": stamp}), encoding="utf-8")
 
 
 def list_message_ids(query):
@@ -77,6 +119,27 @@ def decode_base64url(data):
     return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4)).decode("utf-8", errors="replace")
 
 
+class Pacer:
+    """Spaces gws calls so that at most `per_second` start in any one second, across threads. Each call takes the next free
+    start time under a lock, then sleeps until it. The clock and the sleep are injected for tests."""
+
+    def __init__(self, per_second, clock, sleep):
+        self.interval = 1 / per_second
+        self.clock = clock
+        self.sleep = sleep
+        self.next_start = 0.0
+        self.lock = threading.Lock()
+
+    def wait(self):
+        with self.lock:
+            now = self.clock()
+            start = max(now, self.next_start)
+            self.next_start = start + self.interval
+        if start > now:
+            self.sleep(start - now)
+
+
+READ_PACER = Pacer(float(os.environ.get("JH_GMAIL_READS_PER_SECOND", READS_PER_SECOND)), time.monotonic, time.sleep)
 QUOTA_RETRIES = 6  # Gmail's per-minute quota clears within a minute: pauses of 2, 4, 8, 16, 32, 64 seconds
 QUOTA_ERRORS = ("quota exceeded", "ratelimitexceeded", "rate limit", "429")
 
@@ -86,6 +149,7 @@ def gws_json(*args, params):
     A quota error (Gmail allows so many requests a minute) is retried after a growing pause."""
     argv = shlex.split(os.environ.get("JH_GWS", "gws")) + ["gmail", "users", *args, "--params", json.dumps(params)]
     for attempt in range(QUOTA_RETRIES + 1):
+        READ_PACER.wait()
         done = run_gws(argv)
         output = (done.stderr + done.stdout).lower()
         if done.returncode == 0 or attempt == QUOTA_RETRIES or not any(word in output for word in QUOTA_ERRORS):
@@ -108,18 +172,35 @@ def run_gws(argv):
 
 
 def read_message(message):
-    """(jobs, reason) for one fetched mail. The reason says why it gave no jobs; it is None when it gave some."""
+    """(jobs, recruiter, reason) for one fetched mail. The recruiter is set when a recruiter wrote the mail, and each job
+    of that mail carries it. The reason says why the mail gave nothing; it is None when it gave something."""
     if board_of(message["from"]) is None:
-        return [], "unknown sender"
+        return [], None, "unknown sender"
     if message["html"] is None:
-        return [], "no html"
+        return [], None, "no html"
+    recruiter = recruiter_of(message["from"], message["html"])
     jobs = parse(message["from"], message["subject"], message["html"])
-    return jobs, (None if jobs else "no jobs")
+    if recruiter is not None:
+        jobs = [{**found, "recruiter": recruiter} for found in jobs]
+    return jobs, recruiter, (None if jobs or recruiter else "no jobs")
+
+
+def sender_address(sender):
+    return parseaddr(sender)[1].lower()
 
 
 def board_of(sender):
-    """The job board a sender belongs to, or None. Accepts `Name <address>` as well as a bare address."""
-    return BOARD_BY_SENDER.get(parseaddr(sender)[1].lower())
+    """The job board a sender belongs to, or None. Accepts `Name <address>` as well as a bare address. Recruiters write
+    from opaque addresses on naukri.com, so any naukri.com address counts as Naukri."""
+    address = sender_address(sender)
+    if address.endswith("@naukri.com"):
+        return "naukri"
+    return BOARD_BY_SENDER.get(address)
+
+
+def is_naukri_relay(sender):
+    """A recruiter's mail: from a naukri.com address that is not one of the alert senders."""
+    return board_of(sender) == "naukri" and sender_address(sender) not in BOARD_BY_SENDER
 
 
 def parse(sender, subject, html):
@@ -130,8 +211,14 @@ def parse(sender, subject, html):
     lines = html_lines(html or "")
     if board == "indeed":
         return first_per_url(parse_indeed(lines, subject))
+    return first_per_url(job_parser(sender, board)(lines))
+
+
+def job_parser(sender, board):
+    if is_naukri_relay(sender):
+        return parse_naukri_recruiter
     parsers = {"hirist": parse_hirist, "naukri": parse_naukri, "linkedin": parse_linkedin, "foundit": parse_foundit}
-    return first_per_url(parsers[board](lines))
+    return parsers[board]
 
 
 def make_job(board, title, url, company="", location="", experience="", comp=""):
@@ -322,16 +409,13 @@ LINKEDIN_JOB = re.compile(r"/jobs/view/(\d+)")
 
 
 def parse_linkedin(lines):
-    """The `application was sent` mail lists the job applied to first, then similar jobs. Only the similar jobs are
-    new. Each one is a linked title, then `Company · Location (mode)`."""
+    """The `application was sent` mail lists the job applied to first, then similar jobs: only the similar ones are new,
+    so cards above that heading are skipped. Alert digests have no heading and every card is new."""
+    start = next((index + 1 for index, line in enumerate(lines) if line.text == SIMILAR_JOBS_LINE), 0)
     jobs = []
-    similar = False
-    for index, line in enumerate(lines):
-        if line.text == SIMILAR_JOBS_LINE:
-            similar = True
-            continue
+    for index, line in enumerate(lines[start:-1], start=start):
         found = LINKEDIN_JOB.search(line.href or "")
-        if similar and found and index + 1 < len(lines):
+        if found:
             company, _, location = lines[index + 1].text.partition(" · ")
             url = f"https://www.linkedin.com/jobs/view/{found.group(1)}/"
             jobs.append(make_job("linkedin", line.text, url, company=company, location=location))
@@ -349,3 +433,84 @@ def parse_foundit(lines):
             title, company, location = (item.text for item in lines[index - 3:index])
             jobs.append(make_job("foundit", title, line.href, company=company, location=location))
     return jobs
+
+
+RECRUITER_APPLY = "Apply now"
+RATING = re.compile(r"\d(?:\.\d)?")
+
+
+def parse_naukri_recruiter(lines):
+    """A recruiter's mail shows its job as a card: company line, rating, title, location, pay, experience, then `Apply
+    now`. The first `Apply now` is the card; the one after the description repeats its link."""
+    card = next((index for index, line in enumerate(lines)
+                 if line.text == RECRUITER_APPLY and line.href and index >= 4), None)
+    if card is None:
+        return []
+    title, location, comp, experience = (item.text for item in lines[card - 4:card])
+    company = card_company(lines[:card - 4])
+    return [make_job("naukri", title, lines[card].href, company=company, location=location,
+                     experience=experience, comp=stated(comp))]
+
+
+def card_company(above):
+    """The company line above a card's title: `Posted by X.` or the name itself, skipping a rating line. `Hiring for ...`
+    names no company."""
+    texts = [line.text for line in above]
+    if texts and RATING.fullmatch(texts[-1]):
+        texts = texts[:-1]
+    if not texts or texts[-1].startswith("Hiring for"):
+        return ""
+    return texts[-1].removeprefix("Posted by ").rstrip(".")
+
+
+def recruiter_of(sender, html):
+    """The recruiter who wrote the mail, or None: the sender of a Naukri relay, or the writer of a LinkedIn InMail.
+    Facts the mail does not state are left out."""
+    lines = html_lines(html or "")
+    if is_naukri_relay(sender):
+        jobs = parse_naukri_recruiter(lines)
+        facts = {"name": parseaddr(sender)[0], "company": jobs[0]["company"] if jobs else "",
+                 "email": stated_email(lines)}
+    elif sender_address(sender) == INMAIL_SENDER:
+        facts = inmail_recruiter(lines)
+    else:
+        return None
+    return {key: value for key, value in facts.items() if value} or None
+
+
+def inmail_recruiter(lines):
+    """The writer of an InMail: the name linked to their profile, the line under it (`Title`, or `Title at Company`), and
+    the signature under the message, which repeats the name and may give the company."""
+    index = next((number for number, line in enumerate(lines) if profile_url(line.href)), None)
+    if index is None:
+        return {}
+    name = lines[index].text
+    header = lines[index + 1].text if index + 1 < len(lines) else ""
+    signature = next((lines[number + 1].text for number in range(index + 1, len(lines) - 1)
+                      if lines[number].text == name), "")
+    title, _, company = header.partition(" at ")
+    _, _, signed_company = signature.partition(" at ")
+    return {"name": name, "title": title, "company": company or signed_company,
+            "profile_url": profile_url(lines[index].href), "email": stated_email(lines)}
+
+
+def profile_url(href):
+    """The LinkedIn profile a link points to, as `https://www.linkedin.com/in/<slug>`, or None for any other link."""
+    path = urlsplit(href or "").path
+    if not path.startswith(PROFILE_PATH) or len(path) == len(PROFILE_PATH):
+        return None
+    return f"https://www.linkedin.com/in/{path[len(PROFILE_PATH):].strip('/')}"
+
+
+def stated_email(lines):
+    """The first e-mail address in the mail's text that is not on a job-board domain (their footers name some)."""
+    for line in lines:
+        for address in EMAIL.findall(line.text):
+            if not on_job_board(address):
+                return address
+    return ""
+
+
+def on_job_board(address):
+    domain = address.rsplit("@", 1)[1].lower()
+    return any(domain == board or domain.endswith("." + board) for board in SENDER_DOMAINS)

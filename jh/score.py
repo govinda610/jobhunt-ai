@@ -4,6 +4,8 @@ Missing data never excludes a job: an unknown value scores a neutral half. Exclu
 
 import re
 
+from jh import synonyms
+from jh.synonyms import DEFAULT_GROUPS
 from jh.timeutil import parse
 
 ROLE_WEIGHT = 30
@@ -19,10 +21,15 @@ CONSULTANCY_TYPES = ("consultancy", "staffing")
 ASKS_FOR_MONEY = ("registration fee", "security deposit", "pay fees", "training fee", "refundable")
 TITLE_SIGNALS = ("walk-in", "urgent hiring", "multiple openings", "work from home", "earn")
 SHORT_DESCRIPTION = 200
+SEARCH_TERM_FIELDS = ("roles", "skills", "locations", "dealbreakers")
+JOB_TEXT_FIELDS = ("title", "description", "location")
 
 
-def fit(job, search, now):
-    """(score 0-100, reasons). A stated contradiction gives 0 and a reason starting `excluded:`."""
+def fit(job, search, now, groups=DEFAULT_GROUPS):
+    """(score 0-100, reasons). A stated contradiction gives 0 and a reason starting `excluded:`.
+    Text is compared in canonical form, so abbreviations and spellings in the groups match."""
+    job = canonical_job(job, groups)
+    search = canonical_search(search, groups)
     excluded = exclusion(job, search)
     if excluded:
         return 0, [f"excluded: {excluded}"]
@@ -51,6 +58,14 @@ def ghost(job, now):
     ]
     found = [signal for signal in signals if signal is not None]
     return min(100, sum(points for points, _ in found)), [reason for _, reason in found]
+
+
+def canonical_job(job, groups):
+    return {**job, **{field: synonyms.canonical(job.get(field) or "", groups) for field in JOB_TEXT_FIELDS}}
+
+
+def canonical_search(search, groups):
+    return {**search, **{field: [synonyms.canonical(term, groups) for term in search[field]] for field in SEARCH_TERM_FIELDS}}
 
 
 def exclusion(job, search):

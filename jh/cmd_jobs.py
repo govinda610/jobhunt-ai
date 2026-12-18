@@ -16,7 +16,6 @@ APPLICATION_SETTABLE = ("channel", "resume_variant", "archive_path", "assessment
 APPLICATION_DATES = ("assessment_due", "offer_expires", "next_action_at")
 LABELS = {"+1": 1, "-1": -1, "0": 0}
 FOLLOW_UP_DAYS = 3
-COOLDOWN_DAYS = 180
 
 
 def chosen(args, names):
@@ -79,7 +78,11 @@ def company_show(args):
             "SELECT COUNT(*) FROM applications JOIN jobs ON jobs.id = applications.job_id WHERE jobs.company_id = ?",
             (company_id,),
         ).fetchone()[0]
-    return {**dict(company), "jobs": jobs, "contacts": contacts, "applications": applications}
+        parent = conn.execute("SELECT name FROM companies WHERE id = ?", (company["parent_id"],)).fetchone()
+        children = [row["name"] for row in conn.execute(
+            "SELECT name FROM companies WHERE parent_id = ? ORDER BY name", (company_id,)).fetchall()]
+    return {**dict(company), "parent": None if parent is None else parent["name"], "children": children,
+            "jobs": jobs, "contacts": contacts, "applications": applications}
 
 
 def company_set(args):
@@ -91,6 +94,37 @@ def company_set(args):
         company = store.get_company(conn, args.name)
         store.update_row(conn, "companies", company["id"], {**changes, "updated_at": iso(utc_now())})
     return {"id": company["id"], "updated": sorted(changes)}
+
+
+def company_link(args):
+    with open_db(require_workspace(args)) as conn:
+        child = store.get_company(conn, args.child)
+        parent_id = store.upsert_company(conn, args.parent)
+        if store.makes_cycle(conn, child["id"], parent_id):
+            raise UsageError(f"linking {args.child} under {args.parent} would make a cycle")
+        store.update_row(conn, "companies", child["id"], {"parent_id": parent_id, "updated_at": iso(utc_now())})
+        parent = store.get_row(conn, "companies", parent_id, "company")
+    return {"id": child["id"], "name": child["name"], "parent": parent["name"]}
+
+
+def company_unlink(args):
+    with open_db(require_workspace(args)) as conn:
+        child = store.get_company(conn, args.child)
+        store.update_row(conn, "companies", child["id"], {"parent_id": None, "updated_at": iso(utc_now())})
+    return {"id": child["id"], "name": child["name"], "parent": None}
+
+
+def company_group(args):
+    with open_db(require_workspace(args)) as conn:
+        company = store.get_company(conn, args.name)
+        root, members = store.group_of(conn, company["id"])
+    return {"root": root["name"], "members": [{"id": row["id"], "name": row["name"]} for row in members]}
+
+
+def company_suggest_groups(args):
+    with open_db(require_workspace(args)) as conn:
+        pairs = store.suggested_groups(conn)
+    return {"pairs": pairs[:args.limit]}
 
 
 def job_add(args):
@@ -176,12 +210,6 @@ def app_stage(args):
         if args.stage == "applied":
             changes["next_action_at"] = iso(now + timedelta(days=FOLLOW_UP_DAYS))
             store.update_row(conn, "jobs", job["id"], {"status": "applied"})
-        if args.stage == "rejected" and job["company_id"] is not None:
-            store.update_row(conn, "companies", job["company_id"], {
-                "cooldown_until": iso(now + timedelta(days=COOLDOWN_DAYS)),
-                "status": "cooldown",
-                "updated_at": iso(now),
-            })
         store.update_row(conn, "applications", application["id"], changes)
         summary = f"{application['stage']} -> {args.stage}" + (f": {args.note}" if args.note else "")
         act.log_event(conn, "app_stage", target=f"app:{application['id']}", summary=summary)
@@ -234,6 +262,23 @@ def register(commands, common):
     setter.add_argument("name")
     setter.add_argument("pairs", nargs="+", metavar="KEY=VALUE")
     setter.set_defaults(handler=company_set)
+
+    link = company.add_parser("link", parents=[common], help="make CHILD part of PARENT's group")
+    link.add_argument("child")
+    link.add_argument("parent")
+    link.set_defaults(handler=company_link)
+
+    unlink = company.add_parser("unlink", parents=[common], help="remove CHILD's parent")
+    unlink.add_argument("child")
+    unlink.set_defaults(handler=company_unlink)
+
+    group = company.add_parser("group", parents=[common], help="the group root and every company in it")
+    group.add_argument("name")
+    group.set_defaults(handler=company_group)
+
+    suggest = company.add_parser("suggest-groups", parents=[common], help="likely parent links; changes nothing")
+    suggest.add_argument("--limit", type=int, default=20)
+    suggest.set_defaults(handler=company_suggest_groups)
 
     job_add_parser = commands.add_parser("add", parents=[common], help="add a job by URL")
     job_add_parser.add_argument("url")

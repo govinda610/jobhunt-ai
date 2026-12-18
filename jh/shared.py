@@ -57,7 +57,9 @@ def require_workspace(args):
 
 @contextmanager
 def open_db(home):
+    """The workspace database, upgraded first if an older jh made it (a no-op when it is current)."""
     conn = db.connect(home / db.DB_FILENAME)
+    db.migrate(conn)
     try:
         with conn:
             yield conn

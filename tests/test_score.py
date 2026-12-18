@@ -158,6 +158,33 @@ class FitTests(unittest.TestCase):
         self.assertFalse(reasons[0].startswith("excluded:"))
 
 
+class SynonymFitTests(unittest.TestCase):
+    def test_abbreviated_title_matches_the_full_role(self):
+        _, reasons = score.fit(job(title="Sr. ML Engineer"), search(roles=["senior machine learning engineer"]), NOW)
+        self.assertEqual(points(reasons, "role"), 30, reasons)
+
+    def test_abbreviated_skill_in_the_description_matches(self):
+        _, reasons = score.fit(job(description="GenAI platform"), search(skills=["generative ai"]), NOW)
+        self.assertEqual(points(reasons, "skills"), 25, reasons)
+
+    def test_city_spellings_match(self):
+        _, reasons = score.fit(job(location="Bangalore"), search(locations=["Bengaluru"]), NOW)
+        self.assertEqual(points(reasons, "location"), 10, reasons)
+
+    def test_dealbreaker_is_matched_on_canonical_text(self):
+        fit_score, reasons = score.fit(job(description="Generative AI role"), search(dealbreakers=["Gen-AI"]), NOW)
+        self.assertEqual(fit_score, 0)
+        self.assertTrue(reasons[0].startswith("excluded:"), reasons)
+
+    def test_the_person_groups_are_used_when_passed(self):
+        groups = [["agentic ai", "ai agents"]]
+        candidate = job(description="We build AI agents")
+        _, without = score.fit(candidate, search(skills=["agentic ai"]), NOW)
+        _, with_groups = score.fit(candidate, search(skills=["agentic ai"]), NOW, groups=groups)
+        self.assertEqual(points(without, "skills"), 0)
+        self.assertEqual(points(with_groups, "skills"), 25)
+
+
 class GhostTests(unittest.TestCase):
     CASES = [
         ("fresh with a full description", job(description=LONG, comp_max=3000000), 0),

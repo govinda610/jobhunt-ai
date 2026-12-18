@@ -13,10 +13,11 @@ import tempfile
 import unittest
 from collections import Counter
 from contextlib import closing
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from jh import mailalerts, wsparse
+from jh import mailalerts, timeutil, wsparse
 from jh.shared import UsageError
 
 REPO = Path(__file__).resolve().parent.parent
@@ -35,8 +36,12 @@ MAILS = [
     ("foundit", "jobmessenger@monsterindia.com", "Picks this week", "foundit-list.html"),
     ("unknown", "Digest <digest@example.org>", "Weekly digest", "unknown-sender.html"),
     ("text-only", "info@hirist.com", "Plain text mail", None),
+    ("linkedin-alert", "LinkedIn Job Alerts <jobalerts-noreply@linkedin.com>", "Job alert", "linkedin-alert.html"),
+    ("linkedin-inmail", "Synthetic Person <inmail-hit-reply@linkedin.com>", "Opportunity", "linkedin-inmail.html"),
+    ("naukri-recruiter", "Hiring Desk <c3ludGhldGljQG5hdWtyaS5jb20=@naukri.com>", "Job | Computer Vision",
+     "naukri-recruiter.html"),
 ]
-JOBS_IN_ALL_MAILS = 13
+JOBS_IN_ALL_MAILS = 16
 MESSAGES = len(MAILS)
 
 FAKE_GWS = """import json, os, sys
@@ -105,7 +110,7 @@ def fake_gmail(root):
                for mail_id, sender, subject, name in MAILS]
     (root / "mailbox.json").write_text(json.dumps(mailbox))
     log = root / "gws.log"
-    env = {"JH_GWS": f"{sys.executable} {fake}", "FAKE_GWS_MAILBOX": str(root / "mailbox.json"),
+    env = {"JH_GWS": f"{sys.executable} {fake}", "JH_GMAIL_READS_PER_SECOND": "1000", "FAKE_GWS_MAILBOX": str(root / "mailbox.json"),
            "FAKE_GWS_LOG": str(log)}
     return env, log
 
@@ -207,12 +212,14 @@ class SenderAndMessageTests(unittest.TestCase):
 
     def test_read_message_says_why_a_mail_is_skipped(self):
         known = {"from": "info@hirist.com", "subject": "x", "html": load("hirist-picks.html")}
-        self.assertEqual(len(mailalerts.read_message(known)[0]), 2)
-        self.assertIsNone(mailalerts.read_message(known)[1])
-        self.assertEqual(mailalerts.read_message({**known, "html": None}), ([], "no html"))
-        self.assertEqual(mailalerts.read_message({**known, "from": "x@example.org"}), ([], "unknown sender"))
+        jobs, recruiter, reason = mailalerts.read_message(known)
+        self.assertEqual(len(jobs), 2)
+        self.assertIsNone(recruiter)
+        self.assertIsNone(reason)
+        self.assertEqual(mailalerts.read_message({**known, "html": None}), ([], None, "no html"))
+        self.assertEqual(mailalerts.read_message({**known, "from": "x@example.org"}), ([], None, "unknown sender"))
         marketing = {"from": "jobalert@naukri.com", "subject": "x", "html": load("naukri-marketing.html")}
-        self.assertEqual(mailalerts.read_message(marketing), ([], "no jobs"))
+        self.assertEqual(mailalerts.read_message(marketing), ([], None, "no jobs"))
 
 
 class WsTextTests(unittest.TestCase):
@@ -243,9 +250,11 @@ class AlertsCommandTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.env, self.log = fake_gmail(Path(tmp.name))
+        self.home = Path(tmp.name) / "workspace"
+        self.assertEqual(run_jh("init", home=self.home).returncode, 0)
 
     def alerts(self, *args, env=None):
-        return run_jh("alerts", *args, env={**self.env, **(env or {})})
+        return run_jh("alerts", *args, home=self.home, env={**self.env, **(env or {})})
 
     def gws_calls(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()]
@@ -257,9 +266,9 @@ class AlertsCommandTests(unittest.TestCase):
         self.assertEqual(parsed["warnings"], [])
         self.assertEqual(len(parsed["jobs"]), JOBS_IN_ALL_MAILS)
         self.assertEqual(Counter(item["source"] for item in parsed["jobs"]),
-                         Counter({"hirist": 4, "naukri": 3, "indeed": 1, "linkedin": 2, "foundit": 3}))
+                         Counter({"hirist": 4, "naukri": 4, "indeed": 1, "linkedin": 4, "foundit": 3}))
         self.assertEqual(result.stdout.splitlines()[0],
-                         "sources: hirist: 4, naukri: 3, indeed: 1, linkedin: 2, foundit: 3")
+                         "sources: hirist: 4, naukri: 4, indeed: 1, linkedin: 4, foundit: 3")
 
     def test_json_output_has_jobs_with_message_ids_and_skip_reasons(self):
         result = self.alerts("--json")
@@ -269,6 +278,7 @@ class AlertsCommandTests(unittest.TestCase):
         self.assertEqual(data["messages"], MESSAGES)
         self.assertEqual(len(data["jobs"]), JOBS_IN_ALL_MAILS)
         self.assertEqual(set(data["jobs"][0]), set(JOB_FIELDS) | {"message_id"})
+        self.assertEqual(sorted(item["message_id"] for item in data["recruiters"]), ["linkedin-inmail", "naukri-recruiter"])
         self.assertEqual(sorted((item["message_id"], item["reason"]) for item in data["skipped"]), [
             ("naukri-marketing", "no jobs"),
             ("text-only", "no html"),
@@ -312,6 +322,48 @@ class AlertsCommandTests(unittest.TestCase):
             with self.assertRaises(UsageError):
                 mailalerts.gws_json("messages", "list", params={"userId": "me", "q": "x"})
 
+    def state_path(self):
+        return self.home / "profile" / "alerts.state.json"
+
+    def test_a_run_records_every_mail_it_read(self):
+        self.alerts()
+        self.assertEqual(set(json.loads(self.state_path().read_text())["messages"]), {mail[0] for mail in MAILS})
+
+    def test_a_second_run_reads_no_mail_but_prints_the_same_jobs(self):
+        # A scan that died after the first run must still get every job: the cache serves them, Gmail is not read.
+        first = json.loads(self.alerts("--json").stdout)
+        self.log.write_text("")
+        second = json.loads(self.alerts("--json").stdout)
+        self.assertEqual(second["jobs"], first["jobs"])
+        self.assertEqual(second["read"], 0)
+        self.assertEqual([call for call in self.gws_calls() if "get" in call], [])
+
+    def test_a_second_run_reads_only_the_mail_that_arrived_since(self):
+        self.alerts()
+        mailbox_path = Path(self.env["FAKE_GWS_MAILBOX"])
+        mailbox = json.loads(mailbox_path.read_text())
+        mailbox.append({"id": "later", "message": gmail_message("later", "Naukri <naukrialerts@naukri.com>", "New",
+                                                              load("naukri-one-job.html"))})
+        mailbox_path.write_text(json.dumps(mailbox))
+        self.log.write_text("")
+        result = self.alerts("--json")
+        reads = [json.loads(call[call.index("--params") + 1])["id"] for call in self.gws_calls() if "get" in call]
+        self.assertEqual(reads, ["later"])
+        self.assertIn("later", [item["message_id"] for item in json.loads(result.stdout)["jobs"]])
+        self.assertEqual(json.loads(result.stdout)["read"], 1)
+
+    def test_again_reads_everything_and_leaves_the_state_alone(self):
+        self.alerts()
+        before = self.state_path().read_text()
+        result = self.alerts("--again", "--json")
+        self.assertEqual(json.loads(result.stdout)["messages"], MESSAGES)
+        self.assertEqual(self.state_path().read_text(), before)
+
+    def test_a_failed_run_writes_no_state(self):
+        result = self.alerts(env={"FAKE_GWS_FAIL": "1"})
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse(self.state_path().exists())
+
     def test_gws_failure_exits_1_with_the_message_on_stderr(self):
         result = self.alerts(env={"FAKE_GWS_FAIL": "1"})
         self.assertEqual(result.returncode, 1)
@@ -327,6 +379,137 @@ class AlertsCommandTests(unittest.TestCase):
         result = self.alerts(env={"JH_GWS": "/nonexistent/dir/gws"})
         self.assertEqual(result.returncode, 1)
         self.assertIn("gws", result.stderr)
+
+
+class LinkedInAlertTests(unittest.TestCase):
+    def test_alert_digest_cards_are_all_new_jobs(self):
+        jobs = mailalerts.parse("LinkedIn Job Alerts <jobalerts-noreply@linkedin.com>", "Job alert", load("linkedin-alert.html"))
+        self.assertEqual(jobs, [
+            job("linkedin", "Machine Learning Engineer", "Acme Robotics", "Pune, Maharashtra, India", "", "",
+                "https://www.linkedin.com/jobs/view/5000001/"),
+            job("linkedin", "Data Engineer", "Initech Labs", "Remote", "", "", "https://www.linkedin.com/jobs/view/5000002/"),
+        ])
+
+    def test_board_of_a_naukri_relay_address_is_naukri(self):
+        self.assertEqual(mailalerts.board_of("Hiring Desk <c3ludGhldGljQG5hdWtyaS5jb20=@naukri.com>"), "naukri")
+
+
+RECRUITER = {"name": "Hiring Desk", "company": "Acme Robotics", "email": "hiring@acme-robotics.example"}
+
+
+class RecruiterTests(unittest.TestCase):
+    def test_naukri_recruiter_mail_gives_its_job_with_the_recruiter_and_the_company_on_the_card(self):
+        jobs, recruiter, reason = mailalerts.read_message({
+            "from": "Hiring Desk <c3ludGhldGljQG5hdWtyaS5jb20=@naukri.com>", "subject": "Job | Vision in Pune",
+            "html": load("naukri-recruiter.html")})
+        self.assertEqual(jobs, [{**job("naukri", "Computer Vision Engineer", "Acme Robotics", "Remote, Pune", "3-6 years", "",
+                                       "https://www.naukri.com/toptier/inbox/invites/mail?tok=synthetic"),
+                                 "recruiter": RECRUITER}])
+        self.assertEqual(recruiter, RECRUITER)
+        self.assertIsNone(reason)
+
+    def test_inmail_gives_the_recruiter_and_no_job(self):
+        jobs, recruiter, reason = mailalerts.read_message({
+            "from": "Synthetic Person <inmail-hit-reply@linkedin.com>", "subject": "Opportunity",
+            "html": load("linkedin-inmail.html")})
+        self.assertEqual(jobs, [])
+        self.assertEqual(recruiter, {"name": "Synthetic Person", "title": "Talent Partner", "company": "Umbrella Data",
+                                     "profile_url": "https://www.linkedin.com/in/synthetic-person-1234",
+                                     "email": "recruiter.example@umbrella-data.example"})
+        self.assertIsNone(reason)
+
+    def test_a_recruiter_mail_without_a_job_is_still_a_recruiter(self):
+        sender = "Hiring Desk <c3ludGhldGljQG5hdWtyaS5jb20=@naukri.com>"
+        jobs, recruiter, reason = mailalerts.read_message({
+            "from": sender, "subject": "x", "html": "<p>Recruiter from Acme Robotics sees you as a great fit</p>"})
+        self.assertEqual((jobs, recruiter, reason), ([], {"name": "Hiring Desk"}, None))
+
+    def test_a_company_line_saying_posted_by_gives_the_company_name(self):
+        html = ("<p>Posted by Acme Robotics.</p><p>Data Lead</p><p>Pune</p><p>Not disclosed</p><p>5-8 years</p>"
+                "<p><a href='https://www.naukri.com/toptier/inbox/invites/mail?tok=x'>Apply now</a></p>")
+        jobs = mailalerts.parse("Hiring Desk <c3ludGhldGljQG5hdWtyaS5jb20=@naukri.com>", "x", html)
+        self.assertEqual([item["company"] for item in jobs], ["Acme Robotics"])
+
+    def test_a_hiring_for_line_names_no_company(self):
+        html = ("<p>Hiring for a stealth company</p><p>Data Lead</p><p>Pune</p><p>Not disclosed</p><p>5-8 years</p>"
+                "<p><a href='https://www.naukri.com/toptier/inbox/invites/mail?tok=x'>Apply now</a></p>")
+        jobs = mailalerts.parse("Hiring Desk <c3ludGhldGljQG5hdWtyaS5jb20=@naukri.com>", "x", html)
+        self.assertEqual([item["company"] for item in jobs], [""])
+
+    def test_an_email_on_a_job_board_domain_is_not_the_recruiters(self):
+        sender = "Hiring Desk <c3ludGhldGljQG5hdWtyaS5jb20=@naukri.com>"
+        recruiter = mailalerts.recruiter_of(sender, "<p>Questions: compliance@naukri.com</p>")
+        self.assertEqual(recruiter, {"name": "Hiring Desk"})
+
+
+class PacerTests(unittest.TestCase):
+    """The read limiter: at most `per_second` calls start in any one second, across threads (clock injected)."""
+
+    def setUp(self):
+        self.now = 0.0
+        self.starts = []
+        self.pacer = mailalerts.Pacer(4, clock=lambda: self.now, sleep=self.advance)
+
+    def advance(self, seconds):
+        self.now += seconds
+
+    def start_call(self):
+        self.pacer.wait()
+        self.starts.append(self.now)
+
+    def test_calls_start_a_quarter_second_apart(self):
+        for _ in range(8):
+            self.start_call()
+        self.assertEqual(self.starts, [index * 0.25 for index in range(8)])
+
+    def test_no_second_holds_more_than_four_starts(self):
+        for _ in range(12):
+            self.start_call()
+        for begin in self.starts:
+            self.assertLessEqual(sum(1 for start in self.starts if begin <= start < begin + 1), 4)
+
+    def test_a_call_after_a_pause_starts_at_once(self):
+        self.start_call()
+        self.now = 10.0
+        self.start_call()
+        self.assertEqual(self.starts, [0.0, 10.0])
+
+
+class StateTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        (self.home / "profile").mkdir()
+
+    def test_without_a_state_file_nothing_is_cached(self):
+        self.assertEqual(mailalerts.load_state(self.home), {"messages": {}, "last_run": None})
+
+    def test_a_run_keeps_the_first_read_time_and_sets_last_run(self):
+        first = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        entry = {"jobs": [], "recruiter": None, "skipped": None}
+        mailalerts.record_run(self.home, mailalerts.load_state(self.home), {"a": entry}, first)
+        mailalerts.record_run(self.home, mailalerts.load_state(self.home), {"b": entry}, first + timedelta(days=1))
+        state = mailalerts.load_state(self.home)
+        self.assertEqual({key: value["at"] for key, value in state["messages"].items()},
+                         {"a": "2026-12-01T00:00:00Z", "b": "2026-12-02T00:00:00Z"})
+        self.assertEqual(state["last_run"], "2026-12-02T00:00:00Z")
+
+    def test_entries_older_than_400_days_are_pruned(self):
+        now = datetime(2026, 12, 19, tzinfo=timezone.utc)
+        state = {"messages": {"old": {"at": timeutil.iso(now - timedelta(days=401))},
+                              "recent": {"at": timeutil.iso(now - timedelta(days=399))}}, "last_run": None}
+        mailalerts.record_run(self.home, state, {}, now)
+        self.assertEqual(set(mailalerts.load_state(self.home)["messages"]), {"recent"})
+
+    def test_a_state_file_in_the_old_format_starts_an_empty_cache(self):
+        (self.home / "profile" / "alerts.state.json").write_text('{"seen": {"a": "2026-12-01T00:00:00Z"}}')
+        self.assertEqual(mailalerts.load_state(self.home)["messages"], {})
+
+    def test_a_damaged_state_file_is_a_usage_error_not_a_reset(self):
+        (self.home / "profile" / "alerts.state.json").write_text("{not json")
+        with self.assertRaises(UsageError):
+            mailalerts.load_state(self.home)
 
 
 class AlertScanTests(unittest.TestCase):
@@ -357,7 +540,7 @@ class AlertScanTests(unittest.TestCase):
     def test_a_second_scan_stores_nothing_new(self):
         run_jh("scan", "--no-verify", home=self.home, env=self.env)
         again = run_jh("scan", "--no-verify", "--json", home=self.home, env=self.env)
-        self.assertEqual(json.loads(again.stdout)["sources"]["gmail-alerts"]["new"], 0)
+        self.assertEqual(json.loads(again.stdout)["sources"].get("gmail-alerts", {}).get("new", 0), 0)
 
 
 if __name__ == "__main__":

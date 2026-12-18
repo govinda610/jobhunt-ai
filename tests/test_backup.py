@@ -7,6 +7,8 @@ import sys
 import tarfile
 import tempfile
 import unittest
+
+from jh import db
 from contextlib import closing
 from pathlib import Path
 
@@ -45,12 +47,12 @@ class BackupTests(unittest.TestCase):
     def backups(self, pattern):
         return sorted(self.dest.glob(pattern))
 
-    def test_snapshot_opens_with_schema_version_1(self):
+    def test_snapshot_opens_with_the_current_schema_version(self):
         result = run_backup(self.home, self.dest)
         self.assertEqual(result.returncode, 0, result.stderr)
         [snapshot] = self.backups("jh-*.db")
         with closing(sqlite3.connect(snapshot)) as conn:
-            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 1)
+            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], len(db.MIGRATIONS))
 
     def test_archive_has_workspace_files_but_no_db_or_vault(self):
         result = run_backup(self.home, self.dest)

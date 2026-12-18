@@ -266,13 +266,12 @@ class ApplicationTests(WorkspaceTestCase):
         self.assertDaysFromNow(row["next_action_at"], 3)
         self.assertEqual(self.row("SELECT status FROM jobs WHERE id = ?", (job,))["status"], "applied")
 
-    def test_rejected_puts_the_company_in_a_180_day_cooldown(self):
+    def test_rejected_does_not_put_the_company_in_cooldown(self):
         job = self.add_job("https://x.example/3")
         app = self.ok("app", "new", str(job))["id"]
         self.ok("app", "stage", str(app), "rejected")
         company = self.row("SELECT status, cooldown_until FROM companies WHERE name = 'Acme'")
-        self.assertEqual(company["status"], "cooldown")
-        self.assertDaysFromNow(company["cooldown_until"], 180)
+        self.assertEqual(company, {"status": "cold", "cooldown_until": None})
 
     def test_every_stage_change_logs_an_app_stage_event(self):
         job = self.add_job("https://x.example/4")
@@ -328,14 +327,38 @@ class CooldownTests(WorkspaceTestCase):
         app = self.ok("app", "new", str(self.rejected_job))["id"]
         self.ok("app", "stage", str(app), "rejected")
 
-    def test_apply_to_a_job_at_a_company_in_cooldown_is_refused(self):
+    def test_a_past_rejection_does_not_refuse_a_new_application(self):
         self.reject_at_acme()
+        code, data = self.propose("apply", self.other_job)
+        self.assertEqual(code, 0)
+        self.assertEqual([entry["title"] for entry in data["history"]], ["https://acme.example/1"])
+
+    def test_history_covers_the_whole_group_and_is_empty_without_earlier_applications(self):
+        self.ok("company", "add", "Acme Tech")
+        self.ok("company", "link", "Acme Tech", "Acme")
+        sibling = self.add_job("https://acme.example/3", company="Acme Tech")
+        self.assertEqual(self.propose("apply", sibling)[1]["history"], [])
+        self.reject_at_acme()
+        history = self.propose("apply", sibling)[1]["history"]
+        self.assertEqual([entry["company"] for entry in history], ["Acme"])
+
+    def test_explicit_cooldown_refuses_apply_at_that_company(self):
+        self.ok("company", "set", "Acme", "cooldown_until=2999-01-01")
         code, data = self.propose("apply", self.other_job)
         self.assertEqual(code, 2)
         self.assertIn("company Acme is in cooldown until", data["error"])
 
+    def test_explicit_cooldown_on_the_group_root_refuses_apply_at_a_child(self):
+        self.ok("company", "add", "Acme Tech")
+        self.ok("company", "link", "Acme Tech", "Acme")
+        child_job = self.add_job("https://acme.example/3", company="Acme Tech")
+        self.ok("company", "set", "Acme", "cooldown_until=2999-01-01")
+        code, data = self.propose("apply", child_job)
+        self.assertEqual(code, 2)
+        self.assertIn("company Acme is in cooldown until", data["error"])
+
     def test_cooldown_does_not_block_other_kinds(self):
-        self.reject_at_acme()
+        self.ok("company", "set", "Acme", "cooldown_until=2999-01-01")
         code, _ = self.propose("message", self.other_job)
         self.assertEqual(code, 0)
 

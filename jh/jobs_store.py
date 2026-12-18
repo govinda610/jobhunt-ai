@@ -1,6 +1,7 @@
 """Companies, jobs and their de-duplication. The `jh company`, `jh add` and `jh app` commands build on these."""
 
 import hashlib
+import re
 from datetime import datetime, timezone
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -12,6 +13,12 @@ JOB_STATUSES = ("new", "shortlisted", "skipped", "applying", "applied", "archive
 FRESHNESS = ("verified_open", "unverified", "likely_closed", "closed")
 STAGES = ("preparing", "applied", "screening", "assessment", "interview", "offer", "accepted", "rejected",
           "withdrawn", "ghosted")
+
+# Words that name a legal form, not a company: dropped from name keys wherever they appear.
+LEGAL_WORDS = {"pvt", "private", "ltd", "limited", "inc", "incorporated", "llc", "llp", "plc", "corp",
+               "corporation", "co", "company", "gmbh", "ag", "sa", "bv", "nv", "pte", "pty"}
+COUNTRY_WORDS = ("india", "in")  # dropped when they end a name
+MAX_GROUP_STEPS = 5
 
 TRACKING_PARAMS = {"ref", "refid", "trk", "trackingid", "gh_src", "source", "src", "lipi", "ebp"}
 # Columns the code manages itself; a caller of upsert_job may not set them.
@@ -35,6 +42,15 @@ def content_hash(title, company, location):
     """Same job from two sources: same title, company and location, ignoring case and spacing."""
     parts = [" ".join((text or "").split()).lower() for text in (title, company, location)]
     return hashlib.sha256("|".join(parts).encode()).hexdigest()
+
+
+def name_key(name):
+    """Comparison key for a company name: lowercase, legal words and a trailing country dropped, punctuation gone."""
+    text = name.lower().replace("&", " and ")
+    words = [word for word in re.sub(r"[^\w\s]", " ", text).split() if word not in LEGAL_WORDS]
+    if words and words[-1] in COUNTRY_WORDS:
+        words.pop()
+    return " ".join(words) or " ".join(name.lower().split())  # all legal or country words: the name itself
 
 
 def parse_stamp(text):
@@ -69,8 +85,11 @@ def get_row(conn, table, row_id, what):
     return row
 
 def find_company(conn, name):
-    """Companies are matched by name, case-insensitively (the column collation does that)."""
-    return conn.execute("SELECT * FROM companies WHERE name = ?", (name.strip(),)).fetchone()
+    """The company with this exact name (case-insensitive), else the one with the same name key."""
+    exact = conn.execute("SELECT * FROM companies WHERE name = ?", (name.strip(),)).fetchone()
+    if exact is not None:
+        return exact
+    return conn.execute("SELECT * FROM companies WHERE name_key = ? ORDER BY id", (name_key(name),)).fetchone()
 
 
 def get_company(conn, name):
@@ -80,13 +99,82 @@ def get_company(conn, name):
     return company
 
 
+def root_of(parents, company_id):
+    """Follow parent links up to MAX_GROUP_STEPS; stop early at a company without a parent or on a cycle."""
+    current = company_id
+    seen = {current}
+    for _ in range(MAX_GROUP_STEPS):
+        parent = parents.get(current)
+        if parent is None or parent in seen:
+            break
+        seen.add(parent)
+        current = parent
+    return current
+
+
+def group_of(conn, company_id):
+    """(root row, member rows) of the group that holds this company."""
+    rows = conn.execute("SELECT id, name, parent_id FROM companies ORDER BY name").fetchall()
+    parents = {row["id"]: row["parent_id"] for row in rows}
+    root_id = root_of(parents, company_id)
+    members = [row for row in rows if root_of(parents, row["id"]) == root_id]
+    return get_row(conn, "companies", root_id, "company"), members
+
+
+def makes_cycle(conn, child_id, parent_id):
+    """True when the child already sits above the parent, so linking them would loop."""
+    parents = {row["id"]: row["parent_id"] for row in conn.execute("SELECT id, parent_id FROM companies")}
+    current, seen = parent_id, set()
+    while current is not None and current not in seen:
+        if current == child_id:
+            return True
+        seen.add(current)
+        current = parents.get(current)
+    return False
+
+
+def suggested_groups(conn):
+    """(child, parent) name pairs. A company with no parent whose name key starts with another company's key
+    and a space gets the longest such key as its parent. Suggestions only: the agent decides and links."""
+    rows = conn.execute("SELECT id, name, name_key, parent_id FROM companies ORDER BY name").fetchall()
+    pairs = []
+    for child in rows:
+        if child["parent_id"] is not None:
+            continue
+        prefixes = [row for row in rows if row["id"] != child["id"] and row["name_key"]
+                    and child["name_key"].startswith(row["name_key"] + " ")]
+        if prefixes:
+            parent = max(prefixes, key=lambda row: len(row["name_key"]))
+            pairs.append({"child": child["name"], "parent": parent["name"]})
+    return pairs
+
+
+def application_history(conn, job_id):
+    """Applications at any company in the job's group, other than this job's own, newest first."""
+    job = conn.execute("SELECT company_id FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    if job is None or job["company_id"] is None:
+        return []
+    _, members = group_of(conn, job["company_id"])
+    marks = ", ".join("?" for _ in members)
+    rows = conn.execute(
+        f"""SELECT a.id AS application_id, j.title, co.name AS company, a.stage, a.updated_at
+            FROM applications a
+            JOIN jobs j ON j.id = a.job_id
+            JOIN companies co ON co.id = j.company_id
+            WHERE j.company_id IN ({marks}) AND j.id != ?
+            ORDER BY a.updated_at DESC, a.id DESC""",
+        (*[row["id"] for row in members], job_id),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
 def upsert_company(conn, name):
     company = find_company(conn, name)
     if company is not None:
         return company["id"]
     now = iso(utc_now())
-    cursor = conn.execute("INSERT INTO companies (name, created_at, updated_at) VALUES (?, ?, ?)",
-                          (name.strip(), now, now))
+    cursor = conn.execute("INSERT INTO companies (name, name_key, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                          (name.strip(), name_key(name), now, now))
     return cursor.lastrowid
 
 

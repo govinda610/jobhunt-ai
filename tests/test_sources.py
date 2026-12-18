@@ -9,9 +9,10 @@ import tempfile
 import tomllib
 import unittest
 from contextlib import closing
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from jh import sources
+from jh import cmd_source, sources
 from jh.shared import UsageError
 
 REPO = Path(__file__).resolve().parent.parent
@@ -166,10 +167,10 @@ class SourceCommandTests(SourceCLITestCase):
         self.add("good", "ws", "--args", 'jobs "ml"')
         self.add("bad", "ws", "--args", 'jobs "FAIL"')
         self.ok("source", "retire", "bad")
-        code, data = self.call("source", "health")
+        code, data = self.call("source", "health", "--run")
         self.assertEqual(code, 0)
         self.assertEqual(data["failing"], [])
-        self.assertEqual(data["ok"], 1)
+        self.assertEqual(data["healthy"], 1)
 
     def test_retire_unknown_source_is_a_usage_error(self):
         self.assertEqual(self.call("source", "retire", "nope")[0], 1)
@@ -177,10 +178,10 @@ class SourceCommandTests(SourceCLITestCase):
     def test_health_exits_2_and_names_each_failing_source(self):
         self.add("good", "ws", "--args", 'jobs "ml"')
         self.add("bad", "ws", "--args", 'jobs "FAIL"')
-        code, data = self.call("source", "health")
+        code, data = self.call("source", "health", "--run")
         self.assertEqual(code, 2)
         self.assertEqual([failure["name"] for failure in data["failing"]], ["bad"])
-        self.assertEqual(data["ok"], 1)
+        self.assertEqual(data["healthy"], 1)
         state = json.loads((self.home / sources.STATE_FILE).read_text())
         self.assertIsNotNone(state["bad"]["last_error"])
         self.assertIsNone(state["good"]["last_error"])
@@ -188,23 +189,97 @@ class SourceCommandTests(SourceCLITestCase):
     def test_health_fails_a_source_that_returns_nothing_after_a_good_run(self):
         (self.home / sources.STATE_FILE).write_text(json.dumps({"ghost": {"last_ok": None, "last_error": None, "runs": 1, "found": 5, "kept": 0}}))
         self.add("ghost", "ws", "--args", 'jobs "EMPTY"')
-        code, data = self.call("source", "health")
+        code, data = self.call("source", "health", "--run")
         self.assertEqual(code, 2)
         self.assertIn("returned no jobs", data["failing"][0]["error"])
 
     def test_health_fails_a_source_that_times_out(self):
         self.env = {**self.env, "JH_TIMEOUT": "1"}
         self.add("slow", "script", "--command", "sleep 5")
-        code, data = self.call("source", "health")
+        code, data = self.call("source", "health", "--run")
         self.assertEqual(code, 2)
         self.assertIn("timed out", data["failing"][0]["error"])
 
     def test_health_fails_a_source_whose_program_is_missing(self):
         self.env = {"JH_WS": "/nonexistent/ws-for-this-test"}
         self.add("gone", "ws", "--args", 'jobs "ml"')
-        code, data = self.call("source", "health")
+        code, data = self.call("source", "health", "--run")
         self.assertEqual(code, 2)
         self.assertIn("command not found", data["failing"][0]["error"])
+
+
+class StateFailureTests(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime.now(timezone.utc)
+
+    def stamp(self, age):
+        return (self.now - age).strftime(FORMAT)
+
+    def test_recorded_error_is_the_reason(self):
+        entry = {"last_ok": self.stamp(timedelta(hours=1)), "last_error": "exit 1: boom"}
+        self.assertEqual(cmd_source.state_failure(entry, self.now), "exit 1: boom")
+
+    def test_success_within_two_days_passes(self):
+        entry = {"last_ok": self.stamp(timedelta(days=1)), "last_error": None}
+        self.assertIsNone(cmd_source.state_failure(entry, self.now))
+
+    def test_success_older_than_two_days_fails(self):
+        entry = {"last_ok": self.stamp(timedelta(days=3)), "last_error": None}
+        self.assertIn("no successful run since", cmd_source.state_failure(entry, self.now))
+
+    def test_never_run_fails(self):
+        self.assertEqual(cmd_source.state_failure({}, self.now), "no successful run recorded")
+
+
+class HealthFromStateTests(SourceCLITestCase):
+    """`jh source health` judges the recorded state and runs nothing, unless --run is given."""
+
+    def seed_state(self, state):
+        (self.home / sources.STATE_FILE).write_text(json.dumps(state))
+
+    def recent(self, **fields):
+        stamp = (datetime.now(timezone.utc) - timedelta(hours=1)).strftime(FORMAT)
+        return {"last_ok": stamp, "last_error": None, "runs": 1, "found": 3, "kept": 0, **fields}
+
+    def test_recent_success_passes_without_running_the_source(self):
+        self.add("good", "ws", "--args", 'jobs "FAIL"')
+        self.seed_state({"good": self.recent()})
+        code, data = self.call("source", "health")
+        self.assertEqual((code, data["healthy"], data["failing"]), (0, 1, []))
+
+    def test_recorded_error_fails_with_its_reason(self):
+        self.add("good", "ws", "--args", 'jobs "ml"')
+        self.seed_state({"good": self.recent(last_error="exit 1: boom")})
+        code, data = self.call("source", "health")
+        self.assertEqual(code, 2)
+        self.assertEqual(data["failing"], [{"name": "good", "error": "exit 1: boom"}])
+
+    def test_source_never_run_fails(self):
+        self.add("new-one", "ws", "--args", 'jobs "ml"')
+        code, data = self.call("source", "health")
+        self.assertEqual(code, 2)
+        self.assertEqual(data["failing"][0]["name"], "new-one")
+
+    def test_retired_source_is_not_judged(self):
+        self.add("old", "ws", "--args", 'jobs "ml"')
+        self.ok("source", "retire", "old")
+        code, data = self.call("source", "health")
+        self.assertEqual((code, data["failing"], data["healthy"]), (0, [], 0))
+
+    def test_state_only_health_writes_nothing(self):
+        self.add("good", "ws", "--args", 'jobs "ml"')
+        self.seed_state({"good": self.recent()})
+        before = (self.home / sources.STATE_FILE).read_text()
+        self.call("source", "health")
+        self.assertEqual((self.home / sources.STATE_FILE).read_text(), before)
+
+    def test_run_flag_runs_every_active_source_and_records_it(self):
+        self.add("bad", "ws", "--args", 'jobs "FAIL"')
+        code, data = self.call("source", "health", "--run")
+        self.assertEqual(code, 2)
+        self.assertEqual([failure["name"] for failure in data["failing"]], ["bad"])
+        state = json.loads((self.home / sources.STATE_FILE).read_text())
+        self.assertIsNotNone(state["bad"]["last_error"])
 
 
 if __name__ == "__main__":

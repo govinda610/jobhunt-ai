@@ -20,6 +20,7 @@ proposal = "ask"
 follow_up = "ask"
 profile_edit = "ask"
 negotiate = "ask"
+profile_refresh = "auto"  # re-saving an unchanged profile section daily (Naukri); changes no content
 
 [search]                  # what to look for; the scoring and the morning brief read this
 roles = []                # target role titles
@@ -44,6 +45,7 @@ connect = 15
 email_send = 20
 follow_up = 20
 proposal = 5
+profile_refresh = 2
 """
 
 

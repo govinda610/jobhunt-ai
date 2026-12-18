@@ -18,11 +18,13 @@ child_model=${JH_CHILD_MODEL:-zai/glm-5.3-flash}
 
 # Heartbeat: discover -> verify -> score in one pass; wakes only when something clears the bar.
 r scan --every 4h --run "jh scan --wake-if 1" --timeout 20m
-# Jobs the person already follows: did any close?
-r recheck --cron "0 7 * * *" --run "jh verify --due" --timeout 15m
+# Jobs the person already follows: did any close? Then the jobs still on the list that nobody has checked in 72 hours.
+r recheck --cron "0 7 * * *" --run "jh verify --due && jh verify --stale" --timeout 30m
+# Delete the jobs nobody needs any more (closed, or unseen for 30 days; see jh prune).
+r prune --cron "30 3 * * *" --run "jh prune" --timeout 5m
 # Follow-ups, assessments, offer deadlines.
 r due --cron "30 9 * * *" --run "jh due --wake"
-# A source broke? Exits 2 (and wakes the bot once) when any active source fails.
+# A source broke? Judged from what the scans recorded (no test runs); exits 2 (and wakes the bot once) when any fails.
 r sources --cron "0 6 * * *" --run "jh source health" --timeout 15m
 # Weekly: are the jobs we promote still open, is Google sign-in alive?
 r health --cron "0 9 * * 0" --run "sh $repo/scripts/health.sh" --timeout 15m

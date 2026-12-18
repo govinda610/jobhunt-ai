@@ -1,12 +1,14 @@
 """`jh source`: add, list, test, retire and health-check the job sources in profile/sources.toml."""
 
 import sys
+from datetime import timedelta
 
 from jh import sources
 from jh.shared import UsageError, emit, require_workspace
-from jh.timeutil import utc_now
+from jh.timeutil import parse, utc_now
 
 SAMPLE_SIZE = 3
+STALE_AFTER = timedelta(days=2)
 
 
 def chosen(**fields):
@@ -51,23 +53,40 @@ def source_retire(args):
     return {"name": args.name, "active": False}
 
 
+def state_failure(entry, now):
+    """Why a source counts as failing from its recorded state, or None. `entry` is its state (empty if never run)."""
+    if entry.get("last_error"):
+        return entry["last_error"]
+    if not entry.get("last_ok"):
+        return "no successful run recorded"
+    if parse(entry["last_ok"]) < now - STALE_AFTER:
+        return f"no successful run since {entry['last_ok']}"
+    return None
+
+
+def run_all_and_record(home, state, active, now):
+    for source in active:
+        run = sources.run_source(source, now)
+        error = sources.failure(run, sources.last_found(state, source["name"]))
+        sources.record(state, source["name"], run, error, now)
+    sources.write_state(home, state)
+
+
 def source_health(args):
-    """Run every active source and record the outcome. Exit 2 when any of them fails."""
+    """Judge each active source from the state its scans recorded; runs nothing. With --run, first run every active
+    source and record the outcome. Exit 2 when any of them fails."""
     home = require_workspace(args)
     now = utc_now()
     state = sources.read_state(home)
-    failing, ok = [], 0
-    for source in (entry for entry in sources.read_sources(home) if entry["active"]):
-        name = source["name"]
-        run = sources.run_source(source, now)
-        error = sources.failure(run, sources.last_found(state, name))
-        sources.record(state, name, run, error, now)
-        if error is None:
-            ok += 1
-        else:
-            failing.append({"name": name, "error": error})
-    sources.write_state(home, state)
-    result = {"failing": failing, "ok": ok}
+    active = [entry for entry in sources.read_sources(home) if entry["active"]]
+    if args.run:
+        run_all_and_record(home, state, active, now)
+    failing = []
+    for source in active:
+        reason = state_failure(state.get(source["name"], {}), now)
+        if reason is not None:
+            failing.append({"name": source["name"], "error": reason})
+    result = {"failing": failing, "healthy": len(active) - len(failing)}
     if failing:
         emit(result, as_json=args.json)
         sys.exit(2)
@@ -97,4 +116,6 @@ def register(commands, common):
     retire.add_argument("name")
     retire.set_defaults(handler=source_retire)
 
-    source.add_parser("health", parents=[common], help="test every active source").set_defaults(handler=source_health)
+    health = source.add_parser("health", parents=[common], help="judge every active source from its recorded state")
+    health.add_argument("--run", action="store_true", help="run every active source now and record the outcome first")
+    health.set_defaults(handler=source_health)

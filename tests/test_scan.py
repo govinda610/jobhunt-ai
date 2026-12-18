@@ -225,9 +225,22 @@ class ScoreCommandTests(ScanTestCase):
         job_id = str(data["results"][0]["id"])
         self.assertEqual(self.ok("score", job_id)["scored"], 1)
 
-    def test_score_needs_exactly_one_of_a_job_or_unscored(self):
+    def test_score_all_rescores_after_the_person_adds_a_synonym(self):
+        description = Path(self.tmp.name) / "description.txt"
+        description.write_text("We build AI agents")
+        self.ok("add", "https://acme.example/jobs/2", "--title", "Data Engineer", "--company", "Acme",
+                "--description-file", str(description))
+        self.write_preferences('skills = ["agentic ai"]\n')
+        self.assertEqual(self.ok("score", "--all")["scored"], 1)
+        self.assertIn("skills 0/25", self.row("SELECT reasons FROM jobs")["reasons"])
+        (self.home / "profile" / "synonyms.toml").write_text('groups = [["agentic ai", "ai agents"]]\n')
+        self.ok("score", "--all")
+        self.assertIn("skills 25/25", self.row("SELECT reasons FROM jobs")["reasons"])
+
+    def test_score_needs_exactly_one_of_a_job_unscored_or_all(self):
         self.assertEqual(self.call("score")[0], 1)
         self.assertEqual(self.call("score", "1", "--unscored")[0], 1)
+        self.assertEqual(self.call("score", "--all", "--unscored")[0], 1)
 
     def test_score_of_an_unknown_job_is_a_usage_error(self):
         self.assertEqual(self.call("score", "999")[0], 1)
