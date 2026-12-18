@@ -65,6 +65,11 @@ class FixtureTests(unittest.TestCase):
 
 
 class LineTests(unittest.TestCase):
+    def test_an_absolute_posting_date_is_the_posted_time(self):
+        job = parse_one(job_line("ML Engineer", "Acme", "Bengaluru, Karnataka, India", "2026-12-08"))
+        self.assertEqual(job["posted_at"], "2026-12-08T00:00:00Z")
+        self.assertEqual(job["location"], "Bengaluru, Karnataka, India")
+
     def test_login_line_becomes_a_warning(self):
         result = wsparse.parse_ws_output("== naukri ==\nLOGIN NEEDED: sign in to naukri\n", now=NOW)
         self.assertEqual(result, {"jobs": [], "warnings": ["LOGIN NEEDED: sign in to naukri"]})

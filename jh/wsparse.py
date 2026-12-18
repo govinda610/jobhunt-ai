@@ -15,6 +15,7 @@ EXPERIENCE = re.compile(r"\d+(?:\.\d+)?\+?(?:\s*-\s*\d+(?:\.\d+)?)?\s*(?:yrs?|ye
 PAY_HINT = re.compile(r"₹|\$|\bLPA\b|\blakhs?\b|\bcrores?\b|\d\s*k\b", re.IGNORECASE)
 RELATIVE_DATE = re.compile(r"(?:posted\s+)?(\d+)\s+(minute|hour|day|week|month|year)s?\s+ago", re.IGNORECASE)
 FEW_HOURS = re.compile(r"few\s+hours\s+ago", re.IGNORECASE)
+ABSOLUTE_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")  # linkedin_guest and freehire print the posting date itself
 NOW_DATE = re.compile(r"just\s+now|just\s+posted|(?:posted\s+)?today", re.IGNORECASE)
 UNIT_DELTA = {
     "minute": timedelta(minutes=1),
@@ -113,8 +114,10 @@ def classify_detail(detail, now):
 
 
 def parse_posted(text, now):
-    """An ISO UTC time for relative text like `2 days ago` or `Just Now`; None when the text is not a date."""
+    """An ISO UTC time for `2026-12-08`, or relative text like `2 days ago` or `Just Now`; None when it is not a date."""
     stripped = text.strip()
+    if ABSOLUTE_DATE.fullmatch(stripped):
+        return stripped + "T00:00:00Z"
     if FEW_HOURS.fullmatch(stripped):
         return iso(now - FEW_HOURS_DELTA)
     if NOW_DATE.fullmatch(stripped):
