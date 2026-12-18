@@ -8,6 +8,7 @@
 #   3. marks the workspace folder trusted in pi's trust file, so the bot loads its project skills
 #   4. installs the operating instructions (bot/AGENTS.career.md) into the bot's AGENTS.md between markers
 #   5. copies the per-bot MCP config (bot/mcp.json) to <workspace>/.pi/mcp.json
+#   6. sets click_log in preferences.toml, so an approval needs a real Telegram button press
 set -eu
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -52,5 +53,18 @@ EOF
 # 5. per-bot MCP config
 mkdir -p "$workspace/.pi"
 cp "$repo/bot/mcp.json" "$workspace/.pi/mcp.json"
+
+# 6. approvals need a real button press: point jh at Pots' message log (bot.sqlite, next to the workspace)
+python3 - "$workspace/profile/preferences.toml" <<'EOF'
+import re, sys
+path = sys.argv[1]
+text = open(path).read()
+line = 'click_log = "../bot.sqlite"'
+if re.search(r"^click_log\s*=", text, re.M):
+    text = re.sub(r"^click_log\s*=.*$", line, text, count=1, flags=re.M)
+else:  # a top-level key must come before the first [table]
+    text = re.sub(r"^\[", line + "\n\n[", text, count=1, flags=re.M)
+open(path, "w").write(text)
+EOF
 
 echo "installed: skills=$(ls "$workspace/.pi/skills" | wc -l | tr -d ' ') workspace=$workspace"

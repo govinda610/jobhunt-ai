@@ -194,5 +194,63 @@ class ActTests(unittest.TestCase):
             if path.exists():
                 self.assertEqual(path.stat().st_mode & 0o077, 0, name)
 
+class ClickCheckTests(unittest.TestCase):
+    """With `click_log` set, an approval needs a real button press from that approver in the bot's message log, so
+    the bot cannot approve its own proposal by running `jh act approve` itself."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(self.tmp.name) / "workspace"
+        self.assertEqual(run_jh("init", home=self.home).returncode, 0)
+        self.log = Path(self.tmp.name) / "bot.sqlite"
+        with closing(sqlite3.connect(self.log)) as conn:
+            conn.execute("CREATE TABLE gw_events (id INTEGER PRIMARY KEY, channel TEXT, kind TEXT, at INTEGER, "
+                         "person TEXT, from_me INTEGER, text TEXT, raw TEXT)")
+            conn.commit()
+        prefs = self.home / PREFERENCES
+        text = prefs.read_text().replace("approvers = []", f'approvers = ["{APPROVER}"]')
+        prefs.write_text(text.replace('click_log = ""', 'click_log = "../bot.sqlite"'))
+        code, data = run_json(self.home, "act", "propose", "--kind", "message", "--target", "contact:1")
+        self.assertEqual(code, 0, data)
+        self.event_id = data["id"]
+
+    def press(self, person, data, from_me=0, at_ms=None):
+        at_ms = at_ms if at_ms is not None else 99999999999999
+        with closing(sqlite3.connect(self.log)) as conn:
+            conn.execute("INSERT INTO gw_events (channel, kind, at, person, from_me, text, raw) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                         ("telegram", "interaction", at_ms, person, from_me, "clicked", json.dumps({"data": data})))
+            conn.commit()
+
+    def approve(self):
+        return run_json(self.home, "act", "approve", str(self.event_id), "--by", APPROVER)
+
+    def test_approval_without_a_press_is_refused(self):
+        code, data = self.approve()
+        self.assertEqual(code, 2, data)
+        self.assertIn("no Approve press", data["error"])
+
+    def test_approval_after_the_approvers_press_succeeds(self):
+        self.press(APPROVER, f"jh:{self.event_id}:a")
+        code, data = self.approve()
+        self.assertEqual((code, data["state"]), (0, "approved"))
+
+    def test_a_press_by_someone_else_or_on_another_button_does_not_count(self):
+        self.press(OUTSIDER, f"jh:{self.event_id}:a")
+        self.press(APPROVER, f"jh:{self.event_id}:r")
+        self.press(APPROVER, f"jh:{self.event_id + 1}:a")
+        self.press(APPROVER, f"jh:{self.event_id}:a", from_me=1)
+        self.assertEqual(self.approve()[0], 2)
+
+    def test_a_press_from_before_the_proposal_does_not_count(self):
+        self.press(APPROVER, f"jh:{self.event_id}:a", at_ms=1000)
+        self.assertEqual(self.approve()[0], 2)
+
+    def test_a_missing_message_log_refuses(self):
+        self.log.unlink()
+        code, data = self.approve()
+        self.assertEqual(code, 2, data)
+
+
 if __name__ == "__main__":
     unittest.main()

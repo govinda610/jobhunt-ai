@@ -1,7 +1,9 @@
 """The approvals ledger (PLAN §8): outbound actions are proposed, then approved, refused, or done."""
 
 import sqlite3
+from contextlib import closing
 from datetime import timedelta
+from pathlib import Path
 
 from jh import jobs_store as store
 from jh.timeutil import iso, parse, utc_now
@@ -28,6 +30,26 @@ def require_state(row, allowed_state):
 def require_approver(prefs, by):
     if by not in prefs["approvers"]:
         raise Refused(f"{by} is not an approver")
+
+
+def require_press(prefs, row, by):
+    """With a click log configured, the approver must have pressed this proposal's Approve button (callback data
+    jh:<id>:a) after it was made. The bot can run `jh act approve` itself; it cannot add a press to the chat app's log.
+    A missing log refuses: without it nothing proves the press."""
+    if not prefs["click_log"]:
+        return
+    log = Path(prefs["click_log"])
+    if not log.exists():
+        raise Refused(f"cannot check the button press: no message log at {log}")
+    since_ms = int(parse(row["created_at"]).timestamp() * 1000)
+    with closing(sqlite3.connect(f"file:{log}?mode=ro", uri=True)) as chat:
+        pressed = chat.execute(
+            """SELECT 1 FROM gw_events WHERE kind = 'interaction' AND from_me = 0 AND person = ? AND at >= ?
+               AND json_extract(raw, '$.data') = ? LIMIT 1""",
+            (by, since_ms, f"jh:{row['id']}:a"),
+        ).fetchone()
+    if pressed is None:
+        raise Refused(f"no Approve press from {by} for event {row['id']} in the message log")
 
 
 def insert_event(conn, fields):
@@ -142,6 +164,7 @@ def approve(conn, prefs, event_id, by):
     require_approver(prefs, by)
     row = get_event(conn, event_id)
     require_state(row, "proposed")
+    require_press(prefs, row, by)
     now = utc_now()
     if now > parse(row["expires_at"]):
         conn.execute("UPDATE events SET state = 'expired' WHERE id = ?", (event_id,))

@@ -10,6 +10,7 @@ timezone = "Asia/Kolkata"
 approvers = []            # e.g. ["telegram:123456789"]; only these may approve
 never_auto = ["referral_ask", "first_message_known", "public_post", "offer_decision", "negotiate", "paid_action"]
 approval_ttl_hours = 48
+click_log = ""            # the bot's message log (Pots: "../bot.sqlite"); when set, approving needs a real button press there
 
 [modes]                   # "ask" (default) or "auto"
 apply = "ask"
@@ -60,4 +61,6 @@ def load(home):
     merged = {**DEFAULTS, **user}
     for table in ("modes", "caps", "search"):
         merged[table] = {**DEFAULTS[table], **user.get(table, {})}
+    if merged["click_log"]:
+        merged["click_log"] = str(home / merged["click_log"])  # relative to the workspace; an absolute path stays
     return merged
