@@ -4,11 +4,6 @@
       "url": "https://contra.com/mcp",
       "description": "Contra freelance marketplace (0% commission): search gigs, draft proposals, invoices, messages. Every write is prepare-and-confirm: the agent drafts, a 15-minute draft waits for the human to confirm. Sign in once via OAuth on first use; tokens refresh after that.",
       "exposure": "codemode"
-    },
-    "web-search": {
-      "url": "http://127.0.0.1:8765/mcp",
-      "description": "The machine's ONE web-search-mcp instance, shared by the user and all career bots (same browser, same cookie jar, no duplicate containers). On a product/server install it runs with WS_PROFILE=career; on a personal Mac it runs full and the bot simply uses the career verbs via the `ws` CLI (MCP_URL=http://127.0.0.1:8765/mcp).",
-      "exposure": "codemode"
     }
   }
 }
