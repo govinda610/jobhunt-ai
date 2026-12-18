@@ -14,7 +14,8 @@ description: "Career interview and profile setup for one person, in small thread
    `jh init --json`. Before overwriting any file, read it.
 2. **LinkedIn deadline (20 Dec 2026).** Tell the person first: request a full LinkedIn data export now, Connections
    included (Settings > Data privacy > Get a copy of your data; check the current menu path). After 20 Dec the
-   Connections export loses company, title and email. The zip goes to `people/linkedin-export/`.
+   Connections export loses company, title and email. The zip arrives as a Telegram attachment (there is no Downloads
+   folder on the server): unzip it into `people/linkedin-export/`.
 3. **Minimal version (about 10 minutes).** One question at a time, saving after each answer: target roles, places,
    time zone, comp floor, dealbreakers. Write them to `profile/preferences.toml` (step 6). Confirm in one line.
 4. **Resumes.** Collect every CV into `profile/sources/` (`mkdir -p profile/sources`). Search Drive:
@@ -45,19 +46,25 @@ description: "Career interview and profile setup for one person, in small thread
    from `templates/voice.md`: patterns only (sentence length, openers, words used and never used, formality by
    audience). Never copy a private message into the file. Show the person three sentences written in the draft
    voice and ask whether they sound like them.
-10. **Standing answers.** Write `profile/answers.toml` from `templates/answers.toml`: work authorisation, relocation,
+10. **Standing answers.** Write `profile/answers.toml` from `templates/answers.toml`: work authorisation, sponsorship (a separate question), relocation,
     the current-pay script, self-identification. A question not in this file is asked, never guessed.
-11. **People.** `jh contact import-linkedin people/linkedin-export/Connections.csv --json --as-of YYYY-MM-DD`
-    (the date of the export). Then hand the warm map to the people skill.
+11. **LinkedIn archive.** `jh import linkedin-archive people/linkedin-export --json` imports Connections, messages,
+    applications, saved jobs, follows and saved answers; a repeat run adds nothing new. Its `suggestions` (roles, locations,
+    keywords) are proposals: put the ones the person accepts into `[search]`. Merge `profile/answers.linkedin.toml` into
+    `answers.toml`, showing the differences first and asking before any overwrite. Then `jh company suggest-groups --json`
+    and link the obvious pairs (`jh company link CHILD PARENT`). If the import is not available, `jh contact
+    import-linkedin people/linkedin-export/Connections.csv --json --as-of YYYY-MM-DD` covers Connections only. Then hand
+    the warm map to the people skill.
 12. **Alerts and sources.** Check the person's Gmail for job-alert mail already arriving (`jh alerts --days 30 --json`:
     it lists boards found and senders skipped) and register it as a source (sources skill, step 2e). Propose
     subscriptions for boards that send nothing yet (LinkedIn job alerts by email, Naukri, Hirist, Indeed, foundit; see
-    Approvals). Then load the `sources` skill to set up the rest of the source registry.
+    Approvals). Then load the `sources` skill to set up the rest of the source registry. If the person has a Naukri profile and says
+    yes, add the daily Naukri refresh (presence skill, step 9).
 13. **Calibrate.** After the first scan, ask the person to label 15-20 jobs (`jh label ID +1|-1|0`) and tell them
     what the labels changed.
 
 ## Approvals
-- Local work (files, `jh company add`, `jh contact import-linkedin`, `jh label`) needs no approval.
+- Local work (files, `jh company add`, `jh company link`, `jh import linkedin-archive`, `jh label`) needs no approval.
 - Job-alert subscriptions and any site account setting: `jh act propose --kind profile_edit --target "alert:SITE"
   --summary "Job alerts on SITE for ROLE" --json`, then follow the approval flow in AGENTS.md. (No account-settings
   kind exists yet; see the report.)

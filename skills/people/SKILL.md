@@ -19,7 +19,8 @@ description: "Build and use the person's network for a job search: find the best
 ## Steps
 1. **Best path for a job.** `jh contact path JOB_ID --json`. Returns people ranked by tier and reason. Use the top
    ones; the order is ex-colleague, alumni, first-degree, second-degree, recruiter-inhouse, hiring-manager, leader,
-   recruiter-agency, stranger. Skip anyone with `do_not_contact` set.
+   recruiter-agency, stranger. Skip anyone with `do_not_contact` set. Each entry has `company` and `same_company`; within
+   a company group (discover skill), same-company people come first.
 2. **Everyone we know at a company.** `jh contact list --company "NAME" --json`.
 3. **Live search when the DB is thin.** Open LinkedIn people search in the logged-in browser at human pace:
    `ws browse open "https://www.linkedin.com/search/results/people/?keywords=ROLE%20COMPANY"`, then
@@ -30,7 +31,9 @@ description: "Build and use the person's network for a job search: find the best
    `jh contact add "Full Name" --company "NAME" --title "Title" --kind hiring-manager --strength 3 --profile-url URL --notes-path people/<slug>.md --json`.
    `--kind` must be one of the nine kinds in step 1; `--strength` is 0-10. Record company and title every time
    (see Pitfalls).
-5. **Recruiter history from Gmail (read only).** Search, then read the senders:
+5. **Recruiter history.** First the known ones: `jh contact list --kind recruiter-agency --json` and `--kind
+   recruiter-inhouse` (from the LinkedIn archive import and alert mail; `jh alerts --json` lists `recruiters`). Then Gmail,
+   read only. Search, then read the senders:
    `gws gmail users messages list --params '{"userId":"me","q":"from:(recruit OR talent OR hiring) newer_than:3y","maxResults":100}'`
    then `gws gmail +read --id MESSAGE_ID --headers` for each. Add one contact per agency or in-house recruiter with
    `--kind recruiter-agency` or `recruiter-inhouse`. Log each reach-out: `jh act log --kind recruiter_reachout --target contact:ID --summary "..."`.
@@ -47,7 +50,7 @@ description: "Build and use the person's network for a job search: find the best
 9. **Propose.** Write the exact text to a payload file, then
    `jh act propose --kind KIND --target contact:ID --summary "One line: who, what, why" --payload PATH --json`.
    Follow the approval flow in AGENTS.md. The Telegram message shows the exact text.
-10. **After approval.** Send (LinkedIn message, or a Gmail draft sent by `gws gmail users drafts send`; check its
+10. **After approval, send it yourself** (AGENTS rule 2): a LinkedIn message, or a Gmail draft sent by `gws gmail users drafts send`; check its
     `--help` for the body shape). Then `jh act done ID`, then `jh contact touch CONTACT_ID`, then tell the person.
 11. **Day-3 follow-up.** `jh due --json` lists it. Propose kind `follow_up` as a reply in the same thread, one line,
     then stop.
@@ -58,14 +61,15 @@ description: "Build and use the person's network for a job search: find the best
 | Referral ask to anyone | `referral_ask` | never auto |
 | First message to someone the person knows | `first_message_known` | never auto |
 | Hiring-manager note, or any other message to a stranger | `message` | ask (default) |
-| Connection request (the person presses Send; never click Send yourself) | `connect` | ask |
+| Connection request (the bot presses Send after approval) | `connect` | ask |
 | Day-3 or other follow-up in an existing thread | `follow_up` | ask |
 
 Target convention: `contact:<id>` for people, `job:<id>` for jobs. Caps per day are in `preferences.toml`
 (`[caps]`): connect 15, message 15, follow_up 20.
 
-For a connection request, after approval open the profile, fill the note with `ws browse`, then hand off to the
-person: `ws browse handoff "Press Send on the connection note for NAME"`. Do not click Send.
+For a connection request, after approval open the profile, type the note with `ws browse type REF "TEXT"`, press
+Connect or Send with `ws browse click REF`, then read the page to confirm it went out. A checkpoint or "unusual activity"
+page: hand off to the phone (AGENTS rule 8).
 
 ## Output
 Lead with the decision, then the one proof point, then the draft:
@@ -78,6 +82,6 @@ Keep it under 6 lines. Show at most three people per message. Never report "sent
 - LinkedIn's connections export drops company, title and email from 20 Dec 2026. Record company and title on every
   interaction, so the warm map survives.
 - Browser pace: a few seconds between actions, one search per company per day. A checkpoint or "unusual activity"
-  notice stops all LinkedIn automation until the person re-enables it.
+  notice: hand off to the phone and stop LinkedIn for the day (AGENTS rule 8).
 - Do not message a person twice in one thread without a reply. A second touch is a new decision for the person.
 - A referral is not an application. Still apply through the portal (the `apply` skill) and use the requisition id.

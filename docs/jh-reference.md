@@ -1,13 +1,13 @@
-# jh command reference (generated from --help; wave 2 adds scan, verify, score, source: see docs/P2-jh-spec.md)
+# jh command reference (generated from --help)
 
 ## jh 
 usage: jh [-h]
-          {init,status,act,company,add,list,show,mark,label,app,contact,gig,due,comp,claims,pdfcheck} ...
+          {init,status,act,company,add,list,show,mark,label,app,contact,gig,due,comp,claims,pdfcheck,scan,verify,prune,score,source,alerts,import} ...
 
 JobHunt AI workspace CLI.
 
 positional arguments:
-  {init,status,act,company,add,list,show,mark,label,app,contact,gig,due,comp,claims,pdfcheck}
+  {init,status,act,company,add,list,show,mark,label,app,contact,gig,due,comp,claims,pdfcheck,scan,verify,prune,score,source,alerts,import}
     act                 approvals ledger
     company             companies
     add                 add a job by URL
@@ -22,9 +22,15 @@ positional arguments:
     comp                India CTC to in-hand pay
     claims              check a draft's figures against the master CV
     pdfcheck            check a rendered PDF resume
+    scan                fetch the active sources; store and score new jobs
+    verify              check that jobs are still open
+    prune               delete jobs nobody needs
+    score               score one job, or all unscored jobs
+    source              job sources
+    alerts              new job-alert emails from Gmail, as ws-format job text
+    import              bring an export into the workspace
 
 options:
-  -h, --help            show this help message and exit
 
 ## jh act
 usage: jh act [-h] {propose,approve,reject,done,check,list,log} ...
@@ -35,14 +41,65 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
 
-## jh company
-usage: jh company [-h] {add,list,show,set} ...
-
-positional arguments:
-  {add,list,show,set}
+## jh act propose
+usage: jh act propose [-h] [--json] [--home PATH] --kind KIND --target TARGET
+                      [--summary SUMMARY] [--payload PATH]
 
 options:
-  -h, --help           show this help message and exit
+  -h, --help         show this help message and exit
+  --json             print exactly one JSON object
+  --home PATH        workspace directory (default: $JH_HOME)
+  --kind KIND
+  --target TARGET
+  --summary SUMMARY
+  --payload PATH
+
+## jh act approve
+usage: jh act approve [-h] [--json] [--home PATH] --by WHO id
+
+positional arguments:
+  id
+
+options:
+  -h, --help   show this help message and exit
+  --json       print exactly one JSON object
+  --home PATH  workspace directory (default: $JH_HOME)
+  --by WHO
+
+## jh company
+usage: jh company [-h]
+                  {add,list,show,set,link,unlink,group,suggest-groups} ...
+
+positional arguments:
+  {add,list,show,set,link,unlink,group,suggest-groups}
+    link                make CHILD part of PARENT's group
+    unlink              remove CHILD's parent
+    group               the group root and every company in it
+    suggest-groups      likely parent links; changes nothing
+
+options:
+  -h, --help            show this help message and exit
+
+## jh company link
+usage: jh company link [-h] [--json] [--home PATH] child parent
+
+positional arguments:
+  child
+  parent
+
+options:
+  -h, --help   show this help message and exit
+  --json       print exactly one JSON object
+  --home PATH  workspace directory (default: $JH_HOME)
+
+## jh company suggest-groups
+usage: jh company suggest-groups [-h] [--json] [--home PATH] [--limit LIMIT]
+
+options:
+  -h, --help     show this help message and exit
+  --json         print exactly one JSON object
+  --home PATH    workspace directory (default: $JH_HOME)
+  --limit LIMIT
 
 ## jh app
 usage: jh app [-h] {new,stage,list,set} ...
@@ -66,6 +123,17 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
+
+## jh contact path
+usage: jh contact path [-h] [--json] [--home PATH] job_id
+
+positional arguments:
+  job_id
+
+options:
+  -h, --help   show this help message and exit
+  --json       print exactly one JSON object
+  --home PATH  workspace directory (default: $JH_HOME)
 
 ## jh gig
 usage: jh gig [-h] {add,list,set,invoice,paid} ...
@@ -220,92 +288,130 @@ options:
   -h, --help   show this help message and exit
   --json       print exactly one JSON object
   --home PATH  workspace directory (default: $JH_HOME)
-## jh contact add
-usage: jh contact add [-h] [--json] [--home PATH] [--company COMPANY]
-                      [--title TITLE] [--kind KIND] [--strength STRENGTH]
-                      [--profile-url PROFILE_URL] [--email EMAIL]
-                      [--can-refer CAN_REFER] [--notes-path NOTES_PATH]
-                      name
-positional arguments:
-  name
+
+## jh scan
+usage: jh scan [-h] [--json] [--home PATH] [--source NAME] [--wake-if N]
+               [--no-verify] [--dry-run]
+
 options:
-  -h, --help            show this help message and exit
-  --json                print exactly one JSON object
-  --home PATH           workspace directory (default: $JH_HOME)
-  --company COMPANY
-  --title TITLE
-  --kind KIND
-## jh contact path
-usage: jh contact path [-h] [--json] [--home PATH] job_id
+  -h, --help     show this help message and exit
+  --json         print exactly one JSON object
+  --home PATH    workspace directory (default: $JH_HOME)
+  --source NAME  only this source
+  --wake-if N    wake the bot once if N or more new jobs clear the bar
+  --no-verify    do not check new jobs are still open
+  --dry-run      count what would be found; write nothing
+
+## jh verify
+usage: jh verify [-h] [--json] [--home PATH] [--due] [--sample N] [--stale]
+                 [--limit N]
+                 [job_id]
+
 positional arguments:
   job_id
+
 options:
   -h, --help   show this help message and exit
   --json       print exactly one JSON object
   --home PATH  workspace directory (default: $JH_HOME)
-## jh contact import-linkedin
-usage: jh contact import-linkedin [-h] [--json] [--home PATH] [--as-of DATE]
-                                  CSV
+  --due        jobs being acted on and not checked in a day
+  --sample N   re-check N jobs marked open; exit 2 below a 0.9 open rate
+  --stale      jobs still on the person's list, not checked in 72 hours
+  --limit N    with --stale: at most N jobs (default 40)
+
+## jh score
+usage: jh score [-h] [--json] [--home PATH] [--unscored] [--all] [job_id]
+
 positional arguments:
-  CSV
+  job_id
+
 options:
-  -h, --help    show this help message and exit
-  --json        print exactly one JSON object
-  --home PATH   workspace directory (default: $JH_HOME)
-  --as-of DATE  YYYY-MM-DD; default: the file's modification date
-## jh company set
-usage: jh company set [-h] [--json] [--home PATH]
-                      name KEY=VALUE [KEY=VALUE ...]
+  -h, --help   show this help message and exit
+  --json       print exactly one JSON object
+  --home PATH  workspace directory (default: $JH_HOME)
+  --unscored
+  --all        rescore every job (after the preferences or synonyms change)
+
+## jh prune
+usage: jh prune [-h] [--json] [--home PATH] [--days DAYS] [--dry-run]
+
+options:
+  -h, --help   show this help message and exit
+  --json       print exactly one JSON object
+  --home PATH  workspace directory (default: $JH_HOME)
+  --days DAYS  also delete jobs unseen for this many days (default 30)
+  --dry-run    count what would be deleted; delete nothing
+
+## jh source
+usage: jh source [-h] {add,list,test,retire,health} ...
+
+positional arguments:
+  {add,list,test,retire,health}
+    add                 add a source
+    test                run one source; writes nothing
+    retire              stop using a source
+    health              judge every active source from its recorded state
+
+options:
+  -h, --help            show this help message and exit
+
+## jh source add
+usage: jh source add [-h] [--json] [--home PATH] --kind {ws,company,script}
+                     [--args ARGS] [--company COMPANY] [--query QUERY]
+                     [--command COMMAND] [--serves X [X ...]]
+                     name
+
 positional arguments:
   name
-  KEY=VALUE
-options:
-  -h, --help   show this help message and exit
-  --json       print exactly one JSON object
-  --home PATH  workspace directory (default: $JH_HOME)
-## jh app stage
-usage: jh app stage [-h] [--json] [--home PATH] [--note NOTE]
-                    id
-                    {preparing,applied,screening,assessment,interview,offer,accepted,rejected,withdrawn,ghosted}
-positional arguments:
-  id
-  {preparing,applied,screening,assessment,interview,offer,accepted,rejected,withdrawn,ghosted}
+
 options:
   -h, --help            show this help message and exit
   --json                print exactly one JSON object
   --home PATH           workspace directory (default: $JH_HOME)
-  --note NOTE
-## jh app set
-usage: jh app set [-h] [--json] [--home PATH] id KEY=VALUE [KEY=VALUE ...]
-positional arguments:
-  id
-  KEY=VALUE
+  --kind {ws,company,script}
+  --args ARGS           ws kind: the arguments given to ws, e.g. 'jobs "ml
+                        engineer" --days 3'
+  --company COMPANY     company kind: the company name
+  --query QUERY         company kind: the search inside that company
+  --command COMMAND     script kind: a program that prints ws-format text
+  --serves X [X ...]    what the source is for, e.g. India 'ML roles'
+
+## jh source health
+usage: jh source health [-h] [--json] [--home PATH] [--run]
+
 options:
   -h, --help   show this help message and exit
   --json       print exactly one JSON object
   --home PATH  workspace directory (default: $JH_HOME)
-## jh gig invoice
-usage: jh gig invoice [-h] [--json] [--home PATH] --no NO --amount AMOUNT
-                      --currency CURRENCY --due DATE
-                      id
+  --run        run every active source now and record the outcome first
+
+## jh alerts
+usage: jh alerts [-h] [--json] [--home PATH] [--days DAYS] [--again]
+
+options:
+  -h, --help   show this help message and exit
+  --json       print exactly one JSON object
+  --home PATH  workspace directory (default: $JH_HOME)
+  --days DAYS  mail from the last N days (default 3)
+  --again      read every alert mail again; leaves the state alone
+
+## jh import
+usage: jh import [-h] {linkedin-archive} ...
+
 positional arguments:
-  id
+  {linkedin-archive}
+    linkedin-archive  a LinkedIn data export folder
+
 options:
-  -h, --help           show this help message and exit
-  --json               print exactly one JSON object
-  --home PATH          workspace directory (default: $JH_HOME)
-  --no NO
-  --amount AMOUNT
-  --currency CURRENCY
-  --due DATE
-## jh act propose
-usage: jh act propose [-h] [--json] [--home PATH] --kind KIND --target TARGET
-                      [--summary SUMMARY] [--payload PATH]
+  -h, --help          show this help message and exit
+
+## jh import linkedin-archive
+usage: jh import linkedin-archive [-h] [--json] [--home PATH] DIR
+
+positional arguments:
+  DIR
+
 options:
-  -h, --help         show this help message and exit
-  --json             print exactly one JSON object
-  --home PATH        workspace directory (default: $JH_HOME)
-  --kind KIND
-  --target TARGET
-  --summary SUMMARY
-  --payload PATH
+  -h, --help   show this help message and exit
+  --json       print exactly one JSON object
+  --home PATH  workspace directory (default: $JH_HOME)

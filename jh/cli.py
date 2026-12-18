@@ -20,7 +20,7 @@ TABLES = ["companies", "jobs", "applications", "contacts", "gigs", "events"]
 
 # Each module defines register(commands, common) and adds its own subcommands (see jh/shared.py).
 COMMAND_MODULES = ("cmd_jobs", "cmd_people", "cmd_gigs", "cmd_due", "cmd_tools", "cmd_scan", "cmd_source",
-                   "cmd_alerts")
+                   "cmd_alerts", "cmd_import")
 
 
 def cmd_init(args):

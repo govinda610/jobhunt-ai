@@ -177,3 +177,19 @@ SELECT id, client, invoice_no, amount, currency, due
 FROM gigs
 WHERE status = 'invoiced' AND due < date('now')
 ORDER BY due;
+
+.print '== 12. Labels: the person +1 / -1 labels by employer type and first source (all time; 0 = cleared, not counted)'
+SELECT j.label, COALESCE(co.employer_type, '(none)') AS employer_type, COUNT(*) AS jobs, ROUND(AVG(j.fit), 0) AS avg_fit
+FROM jobs j
+LEFT JOIN companies co ON co.id = j.company_id
+WHERE j.label IN (1, -1)
+GROUP BY j.label, employer_type
+ORDER BY j.label, jobs DESC;
+
+SELECT j.label,
+       CASE WHEN instr(j.sources, ',') > 0 THEN substr(j.sources, 1, instr(j.sources, ',') - 1) ELSE j.sources END AS first_source,
+       COUNT(*) AS jobs
+FROM jobs j
+WHERE j.label IN (1, -1)
+GROUP BY j.label, first_source
+ORDER BY j.label, jobs DESC;

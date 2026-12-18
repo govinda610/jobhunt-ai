@@ -14,7 +14,7 @@ Before you draft, write down the target roles (from `[search].roles`) and the on
 - [ ] Key skills in target order (role-relevant first).
 - [ ] Headline matches LinkedIn's.
 - [ ] Expected pay: the person's approved script only; never a figure the person hasn't approved.
-- [ ] Refresh once a week at human pace: a few edits, then stop.
+- [ ] Daily refresh with unchanged text (presence step 9). Content edits: a few fields at a time, then stop.
 
 ## Talent pools (Instahyre, Wellfound, levels.fyi)
 - [ ] Same headline and skills, adjusted to each form's fields.

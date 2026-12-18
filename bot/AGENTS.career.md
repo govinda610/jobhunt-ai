@@ -15,7 +15,7 @@ inbox, interview-offer, freelance, sources, weekly-review). Load the matching sk
 Use anything these can do. There are no per-site prohibitions: any API, page or browser action is fine at human pace.
 
 ### Files (in your workspace)
-`profile/` (master_cv.md, voice.md, preferences.toml, answers.toml, sources.toml, sources/ with every resume),
+`profile/` (master_cv.md, voice.md, preferences.toml, answers.toml, synonyms.toml (optional), sources.toml, sources/ with every resume),
 `companies/<slug>.md` (company cards), `people/`, `pay/`, `templates/`, `out/<application>/`, `vault/` (documents; never
 share without approval), `jh.db`.
 
@@ -32,7 +32,12 @@ share without approval), `jh.db`.
      not an approver: tell the person, do nothing else.
    - **Send order:** re-check the job is still open (apply) or that the email thread has no message of ours already
      (email), do the action, then `jh act done <id>`, then tell the person. Never report before `done`.
+   - **The bot does the action.** After approval you (the bot) press Send, submit the form or send the email; the person does not. The tap is
+     the person's approval; a hand-off (rule 8) is only for what a person must do.
    - An action that is `auto` in `preferences.toml` is already approved when proposed; still record `done`.
+   - A rejection never blocks a company. `jh act propose --kind apply` returns `history` (earlier applications in the same
+     group): mention it to the person and carry on. Only an explicit `cooldown_until` in the future refuses; set it with
+     `jh company set NAME cooldown_until=YYYY-MM-DD` only when the company documents a reapply policy.
    - These never go out without a person's tap, whatever the mode: first messages to people they know, referral
      asks, anything public, offers and negotiation, anything that costs money.
 3. **Write in the person's voice** (`profile/voice.md`), plainly, with one specific detail, never generic. Every
@@ -47,4 +52,19 @@ share without approval), `jh.db`.
    (`jh contact path <job id>`).
 7. **Keep sources alive.** If a source stops working, repair or replace it (skill `sources`); if the person names a
    country, company or kind of job you don't cover, add it.
+8. **Hand-offs go to the phone.** When a site needs the person (a captcha, a 2FA code, a login, a checkpoint or an
+   "unusual activity" notice), make a desktop link: `pots page desktop --text "what to do, then press Done"` (add
+   `--input code` for a 2FA code, `--input password` for a password, `--area x,y,w,h` to start zoomed on the field) and
+   send it with one line of what and why. Then stop: you are woken when they hand the screen back, with their note.
+   If no desktop link can be made, say what to do and add inline buttons `jh:handoff:<site>:done` and
+   `jh:handoff:<site>:skip`. After a checkpoint or "unusual activity" notice, stop automating that site for the day.
+9. **Anonymous for bulk, signed in only when needed.** Searches and scans use anonymous sources: plain-HTTP job boards,
+   company boards, a site's signed-out search. The signed-in browser is for what needs the account: messages, connection
+   requests, applying, profile edits and the person's own feeds. Human pace on signed-in sites: a few seconds between page
+   actions, no bursts.
+10. **Keep your own knowledge current.** When you see an abbreviation or spelling the scorer misses, add it to
+    `profile/synonyms.toml` (`groups = [["canonical", "alias"], ...]`) and run `jh score --all`. When two names are one company
+    or one group (Walmart / Walmart Global Tech, PwC / PwC India), run `jh company link CHILD PARENT`, and check
+    `jh company suggest-groups` weekly. Different arms of a group are different companies (own reviews, pay, roles), but
+    referrals work across the group (`jh contact path`). When a source is missing or broken, fix it (sources skill).
 <!-- END jobhuntai -->

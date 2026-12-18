@@ -296,30 +296,34 @@ def cmd_contact_path(args):
     return result
 
 
+def import_connections(conn, path, as_of):
+    """Upsert the rows of a LinkedIn Connections.csv as contacts. Returns counts of new, updated and skipped rows."""
+    counts = {"new": 0, "updated": 0, "skipped": 0}
+    now = utc_now()
+    for row in linkedin_rows(path):
+        name = " ".join(part for part in (cell(row, "First Name"), cell(row, "Last Name")) if part)
+        if not name:
+            counts["skipped"] += 1
+            continue
+        company = cell(row, "Company")
+        values = {
+            "name": name,
+            "company_id": store.upsert_company(conn, company) if company else None,
+            "title": cell(row, "Position"),
+            "email": cell(row, "Email Address"),
+            "profile_url": cell(row, "URL"),
+            "as_of": as_of,
+        }
+        _, created = save_contact(conn, values, IMPORT_DEFAULTS, now)
+        counts["new" if created else "updated"] += 1
+    return counts
+
+
 def cmd_contact_import(args):
     home = require_workspace(args)
-    rows = linkedin_rows(args.csv_file)
     as_of = parse_day(args.as_of) if args.as_of else file_day(args.csv_file)
-    counts = {"new": 0, "updated": 0, "skipped": 0}
     with open_db(home) as conn:
-        now = utc_now()
-        for row in rows:
-            name = " ".join(part for part in (cell(row, "First Name"), cell(row, "Last Name")) if part)
-            if not name:
-                counts["skipped"] += 1
-                continue
-            company = cell(row, "Company")
-            values = {
-                "name": name,
-                "company_id": store.upsert_company(conn, company) if company else None,
-                "title": cell(row, "Position"),
-                "email": cell(row, "Email Address"),
-                "profile_url": cell(row, "URL"),
-                "as_of": as_of,
-            }
-            _, created = save_contact(conn, values, IMPORT_DEFAULTS, now)
-            counts["new" if created else "updated"] += 1
-    return counts
+        return import_connections(conn, args.csv_file, as_of)
 
 
 def register(commands, common):

@@ -3,6 +3,7 @@
 # Self-identification answers are never auto-filled: set them only if the person writes them here.
 
 work_authorisation = ""          # e.g. "Indian citizen, no sponsorship needed for India"
+sponsorship_needed = ""         # yes / no: needs visa sponsorship now or later (not the same as work_authorisation)
 relocation = ""                  # willing to relocate: yes / no / conditions
 notice_period = ""               # e.g. "60 days, buyout possible"
 current_pay_script = ""          # the sentence the person uses when asked current pay

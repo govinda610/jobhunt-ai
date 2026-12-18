@@ -1,0 +1,8 @@
+CONVERSATION ID,CONVERSATION TITLE,FROM,SENDER PROFILE URL,TO,RECIPIENT PROFILE URLS,DATE,SUBJECT,CONTENT,FOLDER,ATTACHMENTS
+c1,Invented chat,Tomas Invented,https://fixture-social.test/in/tomas-invented/,Avery Owner,https://www.fixture-social.test/in/avery-owner,2026-12-15 11:43:55 UTC,,Invented message text one,INBOX,
+c1,Invented chat,Avery Owner,https://www.fixture-social.test/in/avery-owner,Tomas Invented,https://www.fixture-social.test/in/tomas-invented?trk=fixture,2026-12-16 09:00:00 UTC,,Invented reply text two,SENT,
+c2,Invented note,Ravi Fixture,https://www.fixture-social.test/in/ravi-fixture,Avery Owner,https://www.fixture-social.test/in/avery-owner,2026-11-02 08:15:00 UTC,,Invented note text three,INBOX,
+c3,Invented note,Nia Placeholder,https://www.fixture-social.test/in/nia-placeholder,Avery Owner,https://www.fixture-social.test/in/avery-owner,2026-10-01 10:00:00 UTC,,Invented note text four,INBOX,
+c3,Invented note,Nia Placeholder,https://www.fixture-social.test/in/nia-placeholder,Avery Owner,https://www.fixture-social.test/in/avery-owner,2026-10-02 10:00:00 UTC,,Invented note text five,INBOX,
+c3,Invented note,Nia Placeholder,https://www.fixture-social.test/in/nia-placeholder,Avery Owner,https://www.fixture-social.test/in/avery-owner,2026-10-03 10:00:00 UTC,,Invented note text six,INBOX,
+c4,Invented chat,Lena Hiringstub,https://www.fixture-social.test/in/lena-hiringstub,Avery Owner,https://www.fixture-social.test/in/avery-owner,2026-12-01 12:00:00 UTC,,Invented note text seven,INBOX,

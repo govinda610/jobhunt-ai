@@ -33,7 +33,8 @@ to start"), and tell the person.
    - assessment: `jh app stage APP_ID assessment --note "LINK"` and `jh app set APP_ID assessment_due=YYYY-MM-DD`
    - offer: `jh app stage APP_ID offer --note "fixed X, variable Y"` and `jh app set APP_ID offer_expires=YYYY-MM-DD`.
      If the email gives no expiry, leave it empty and ask the person.
-   - rejection: `jh app stage APP_ID rejected --note "..."`. The command sets the company cooldown itself.
+   - rejection: `jh app stage APP_ID rejected --note "..."`. It sets no cooldown: the company stays open, and the next
+     apply shows this rejection in its `history`.
    - interest or screen booked: `jh app stage APP_ID screening`.
    - scam: `jh mark JOB_ID archived`, then `jh act log --kind scam_flag --target job:JOB_ID --summary "..."`.
    - a reply is owed: `jh app set APP_ID next_action_at=YYYY-MM-DD`.
@@ -62,10 +63,11 @@ to start"), and tell the person.
 - Kind `follow_up`: one nudge per application.
 - Never auto: first messages to people the person knows, offers (any decision), negotiation (interview-offer skill).
 - No approval needed for pipeline records (`jh app`, `jh mark`, `jh act log`) or for drafting.
+- After approval the bot sends the email itself (AGENTS rule 2).
 
 ## Output
 Decision first, one line per item:
-`3 job mails. ACME invites you to round 2, Tue 22 Dec 15:00 IST: reply with two slots is ready, approve? GLOBEX rejected you (cooldown to June). "Data Hub" asked for a fee: flagged, archived.`
+`3 job mails. ACME invites you to round 2, Tue 22 Dec 15:00 IST: reply with two slots is ready, approve? GLOBEX rejected you. "Data Hub" asked for a fee: flagged, archived.`
 After a send: `Sent to ACME recruiter (thread updated). Pipeline: interview, round 2.`
 Never say "sent" before `jh act done` has succeeded.
 

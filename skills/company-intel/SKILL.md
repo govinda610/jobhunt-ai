@@ -16,7 +16,8 @@ Do not record the names of reviewers or interviewers. Record themes and counts.
 ## Steps
 1. **Find or create the card.** `jh company show "NAME" --json`. If the company is new:
    `jh company add "NAME" --tier discovered --type EMPLOYER_TYPE --careers-url URL`.
-   Start the file from `templates/company-card.md`, saved as `companies/<slug>.md`.
+   Start the file from `templates/company-card.md`, saved as `companies/<slug>.md`. If the company is in a group
+   (`jh company group "NAME"`), this card is for this arm only; a sibling's card is context, not evidence.
 2. **Ratings and excerpts.** `ws reviews employer "NAME"`. Note the rating, the review count and the window.
    A 4.5 on 12 reviews is weak evidence; say so on the card.
 3. **Recent, role-filtered reviews.** The reviews tool has no role filter, so search and then read only the role:
@@ -29,7 +30,9 @@ Do not record the names of reviewers or interviewers. Record themes and counts.
    and the questions reported, with how many sources said so. A question reported once is one data point.
 6. **Pay.** `ws jobs "ROLE" --company "NAME" --salary`. Put the range on the card, then append each figure to
    `pay/observations.jsonl`, one JSON object per line:
-   `{"date":"YYYY-MM-DD","company":"NAME","role":"ROLE","low":0,"high":0,"currency":"INR","source":"levels.fyi","url":"URL"}`.
+   `{"date":"YYYY-MM-DD","role_family":"FAMILY","company":"NAME","city":"CITY","figure":0,"currency":"INR","basis":"ctc","source":"levels.fyi","url":"URL"}`,
+   one line for the low end and one for the high end (the same schema as interview-offer). `basis` is `ctc`, `in_hand` or
+   `net`, as the source states it.
    Keep the source's own currency and unit; convert nothing here.
 7. **News and layoffs.** `ws news "NAME layoffs OR hiring freeze" --days month` and
    `ws news "NAME funding" --days year`. Keep dated items only, with the outlet name.

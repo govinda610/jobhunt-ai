@@ -15,17 +15,17 @@ include `linkedin_guest` instead of `linkedin` in any group meant for unattended
 ## W2. One ws per person on one server (deployment only)
 ws already reads `MCP_PORT`, `WEB_MCP_STATE_DIR`, `CHROME_CDP_URL`, `CHROME_PROFILE_DIR`, `DISPLAY`, and the `ws` CLI
 reads `MCP_URL`. Add systemd template units `web-search-mcp@.service`, `wsm-chrome@.service`, `wsm-xvfb@.service`,
-`wsm-novnc@.service` reading `/etc/web-search-mcp/%i.env`, so `systemctl enable --now web-search-mcp@<person>` gives a
+`wsm-vnc@.service` (x11vnc on that display, for the Pots desktop page) reading `/etc/web-search-mcp/%i.env`, so `systemctl enable --now web-search-mcp@<person>` gives a
 person their own server port, state, Chrome profile, CDP port and display, from the same checkout (one code version,
 one update timer). Each person's bot sets `MCP_URL` to their instance. Files: `deploy/linux/*`, `deploy/linux/README.md`.
 
-## W3. Seeing and handing over the browser from a phone
-- `wsm-novnc@.service`: noVNC (websockify) for that person's display, listening only on the server's Tailscale address
-  (env `VIEW_BIND`, e.g. `100.x.y.z:6080`), VNC password per person. Never on a public interface.
-- Handoff from a phone: with `HANDOFF_MODE=return`, `browser(action="handoff")` does not wait on the local approval page;
-  it returns at once with the message and `HANDOFF_VIEW_URL` (the noVNC link) so the calling agent asks its person on
-  its own chat (Telegram) and continues after their reply. Default behaviour unchanged. Files: `browser_actions.py`,
-  `hostenv.py` (only what this needs).
+## W3. Handing the browser to a person on a phone
+Pots already gives each bot a **desktop page**: a one-time link that shows the bot's screen (noVNC, touch-friendly) on
+the person's phone, through a Cloudflare tunnel or Tailscale. So no viewer of our own: each person's ws Chrome runs on
+the display their bot's `screen` uses (x11vnc on that display). What ws needs: with `HANDOFF_MODE=return`,
+`browser(action="handoff")` does not wait on the local approval page; it returns at once with the message, so the
+calling agent sends its person the desktop page link on their chat and continues after they press Done. Default
+behaviour unchanged. Files: `browser_actions.py`, `hostenv.py` (only what this needs).
 
 ## W4. Instahyre and Cutshort search
 Both are gaps (only listed as aggregators in `jobs_company.py`). Use the same pattern as Naukri in
