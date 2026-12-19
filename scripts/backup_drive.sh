@@ -48,13 +48,14 @@ fi
 
 python3 - "$folder_name" "$upload_path" "$upload_name" "$mime" "$keep" <<'EOF'
 import json
+import os
 import subprocess
 import sys
 
 folder_name, upload_path, upload_name, mime, keep = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5])
 
-def gws(*args):
-    proc = subprocess.run(["gws", *args], capture_output=True, text=True)
+def gws(*args, cwd=None):
+    proc = subprocess.run(["gws", *args], capture_output=True, text=True, cwd=cwd)
     if proc.returncode != 0:
         raise RuntimeError(f"gws {' '.join(args[:3])} failed: {(proc.stderr or proc.stdout).strip()[:400]}")
     out = proc.stdout
@@ -76,7 +77,8 @@ else:
 
 meta = {"name": upload_name, "parents": [folder_id]}
 uploaded = gws("drive", "files", "create", "--json", json.dumps(meta),
-               "--upload", upload_path, "--upload-content-type", mime)
+               "--upload", os.path.basename(upload_path), "--upload-content-type", mime,
+               cwd=os.path.dirname(upload_path))
 print(f"uploaded: {upload_name} (id={uploaded.get('id')}, folder={folder_name})")
 
 # Prune older backups in this folder, keeping the newest `keep`.
