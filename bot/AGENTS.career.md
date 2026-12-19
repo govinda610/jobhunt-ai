@@ -112,4 +112,13 @@ share without approval), `jh.db`.
     unattended, and if a replay stops at that step, that is the gate working. Seed list, recorded on first real use,
     never invented in advance: linkedin-open-feed, linkedin-open-jobs, linkedin-search-people, linkedin-open-profile,
     linkedin-send-message, linkedin-open-messages, naukri-search, upwork-search, contra-open-gigs.
+15. **A cut-off answer is not the whole answer.** Long output is capped on screen, never thrown away, and the tail is
+    always reachable. Two notices say so, and both mean there is more:
+    - `[full output: N chars saved to PATH ...]` — the whole text is in that file. Read it: `grep -n "WORD" PATH`,
+      `sed -n '1,200p' PATH`, `wc -l PATH`. Searching the file beats re-running the command.
+    - `[showing 0-16000 of 31269; call again with start=16000]` — the tool kept the rest. Call it again with
+      `start=` until you reach the end.
+    Never report a count from a header while having read only part of the list: an answer that says "25 posts" and
+    shows six means you are looking at six. Say how many you actually read, and go and get the rest before you decide
+    nothing good came back. This applies to every `ws` command, not only the LinkedIn ones.
 <!-- END jobhuntai -->
