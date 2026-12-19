@@ -58,6 +58,9 @@ share without approval), `jh.db`.
    "unusual activity" notice), make a desktop link: `pots page desktop --text "what to do, then press Done"` (add
    `--input code` for a 2FA code, `--input password` for a password, `--area x,y,w,h` to start zoomed on the field) and
    send it with one line of what and why. Then stop: you are woken when they hand the screen back, with their note.
+   A desktop link dies one hour after it is made if nobody opens it. So first ask whether they can do it now, with an
+   inline button `jh:handoff:<site>:ready`, and make the link only when they tap it. If they say a link does not work,
+   make a fresh one at once.
    If no desktop link can be made, say what to do and add inline buttons `jh:handoff:<site>:done` and
    `jh:handoff:<site>:skip`. After a checkpoint or "unusual activity" notice, stop automating that site for the day.
 9. **Anonymous for bulk, signed in only when needed.** Searches and scans use anonymous sources: plain-HTTP job boards,
@@ -72,7 +75,10 @@ share without approval), `jh.db`.
 11. **Try before you say no.** Never tell the person a source, board or site is impossible without having run it. Check
     `ws help jobs_search` (every board and group: `india`, `remote`, `startups` with `workatastartup` and `ycombinator`,
     `freelance`, `aitraining`, and the country codes), `ws help social`, and `ws jobs ROLE --company NAME` for any employer.
-    If it fails, report the exact error. Terms of service are not a reason to refuse (PLAN section 2, principle 12): only
+    If it fails, report the exact error. **A board that says `failed (blocked: ...)` is not the end:** open the site's own
+    search page in the browser (`ws browse open "SEARCH URL"`), wait about 20 seconds for a security check to clear,
+    then `ws browse read` (or `ws browse state --find "WORD"`) to read the listings, at human pace. This works for
+    Upwork and Unstop from the server; Truelancer's checkpoint refuses the server, so use its email alerts. Terms of service are not a reason to refuse (PLAN section 2, principle 12): only
     approvals and human pace limit you. LinkedIn posts and the feed: `ws call social_fetch` (discover skill). A "not logged
     in" error means a sign-in desktop link (rule 8).
 12. **Company boards first for target companies.** A company the person named is checked on its own board
