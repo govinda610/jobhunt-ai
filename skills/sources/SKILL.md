@@ -47,6 +47,25 @@ description: "Manages the job-source registry (profile/sources.toml). Adds sourc
 6. **Upstream.** A source that every user would want (a whole country's board) goes into a note for the operator
    to add to ws. Don't edit ws from here.
 
+## Coverage for this person
+Onboarding (items 5 and 7) and the strategy skill name the markets and companies. Cover them in this order, then test each one
+with `jh source test NAME --json`. The names below are what `ws help jobs_search` lists.
+1. **Boards for the person's country and roles.** One source each, named for its board or group:
+   - `india` group without the signed-in boards: `--sources instahyre,foundit,shine,hirist,iimjobs,apna,timesjobs,unstop,internshala`.
+     The `india` group itself also holds linkedin, naukri, indeed and glassdoor, which use the signed-in browser: add them
+     only after onboarding item 2 shows them signed in.
+   - `linkedin_guest` (signed out, for scheduled scans), `freehire` (company career boards), `wellfound`, `hn` (HN "Who is hiring").
+   - Startups: `workatastartup` and `ycombinator`.
+   - `remote` group: weworkremotely, workingnomads, jobicy, remotive, himalayas, remoteok, hn.
+   Example: `jh source add india-boards --kind ws --args 'jobs "ROLE" --in "CITY" --sources instahyre,foundit,shine,hirist --days 3' --serves "India" "ROLE"`.
+2. **Each country they named.** Use the country's group (`uk`, `us`, `ae`, `sg`, `ch`, `au`, `fr`) or its boards from `ws help jobs_search`.
+3. **A company source for each target company** (`jh company list --tier target --json`):
+   `jh source add NAME --kind company --company "COMPANY" --query "ROLE"`.
+4. **Frontier labs and big-tech employers that hire for their roles:** the same company source, for each one they name or
+   the strategy session chose.
+Keep a source only when its test returns at least one job with a real URL. A source that returns none, or fails, goes into
+the report to the person with the error text from `jh source test`, not dropped silently.
+
 ## Registry entry
 Each source is one `[[source]]` table in `profile/sources.toml`, written by `jh source add`. Read it, don't hand-edit it:
 ```toml

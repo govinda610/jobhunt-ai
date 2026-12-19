@@ -93,3 +93,35 @@ hand back to the agent at the first step that no longer matches.
   is kept with the value `{{password}}`; replay uses the saved login, as `login` does).
 - Tests with a local HTML page (served from a temp dir) covering: save with a param, replay with a new value, a missing
   element stops with the rest returned, a password is not stored.
+
+## Findings from a full sweep run on the Oracle server (2026-12-19)
+Of 56 job sources, most work from the server. Broken or blocked:
+- Blocked by the server's datacenter IP: indeed (Cloudflare bot check), unstop (403), upwork (403), truelancer (429),
+  and **silently** remoterocketship, seek, jobstreet (they return 0 jobs from the server, 5 from the Mac, no error).
+- Broken everywhere (0 jobs on the Mac too for "machine learning engineer"): remoteok, remotive, jobicy.
+- Company boards: Anthropic, OpenAI, Nvidia, Databricks, Scale AI, Cohere, Glean work. Not readable: Google (and
+  DeepMind), Microsoft, Amazon, Meta, Apple, Uber, Atlassian (own careers sites); "Sarvam" does not match the
+  "Sarvam AI" board (company names must match loosely: case, punctuation, "AI", "Inc", "Labs", "Technologies").
+
+## W9. Make every board work from a datacenter server, and never fail silently
+1. A source that meets a bot check, a 403/429, or an empty page where the Mac gets results must say so in its result
+   line (`sources: seek: failed (blocked: bot check)`), never a bare 0. Detect the usual walls (Cloudflare "Just a
+   moment", "Attention Required", PerimeterX, Akamai, captcha pages, HTTP 403/429).
+2. Indeed: read it in a way that does not depend on the server's IP. JobSpy (github.com/speedyapply/JobSpy, MIT; read
+   its `jobspy/indeed` code with ws fetch, do not install) reads Indeed through Indeed's own mobile GraphQL API and
+   reports it works without proxies. Port that approach (no new dependency) as the first Indeed reader; keep the
+   current ones as fallbacks.
+3. remoteok, remotive, jobicy: find why they return nothing (endpoint change, filter bug) and fix them. Live-test with
+   "machine learning engineer" and with "data".
+4. remoterocketship, seek, jobstreet, unstop, upwork, truelancer: look for a reader that does not hit the wall (a public
+   JSON/RSS/sitemap endpoint the site's own pages call, as done for Naukri and Instahyre). Where none exists, the
+   egress route (EGRESS_PROXY) is the answer: say so in the report.
+Files: the jobs_*.py modules involved, jobs.py only for wiring. Live tests from this Mac; I re-run them on the server.
+
+## W10. Big employers' own careers sites, and loose company names
+Add readers for the public search APIs of: Google careers (covers DeepMind roles listed there), Microsoft careers,
+Amazon jobs (amazon.jobs search JSON), Apple jobs, Meta careers, Uber, Atlassian, and any of these Indian employers
+whose board ws can't read yet: Flipkart, PhonePe, Swiggy, Zomato (Eternal), Razorpay, CRED, Meesho, Zepto, Ola
+(Krutrim), Sarvam AI. Each must answer `ws jobs ROLE --company NAME [--in PLACE]` with that company's postings
+(title, location, posted date when available, the posting URL). Company names match loosely (W9 list). Files: a new
+`jobs_bigtech.py` and the company lookup in `jobs_company.py`; wiring in `jobs.py`.

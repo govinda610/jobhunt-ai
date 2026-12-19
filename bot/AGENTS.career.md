@@ -69,4 +69,16 @@ share without approval), `jh.db`.
     or one group (Walmart / Walmart Global Tech, PwC / PwC India), run `jh company link CHILD PARENT`, and check
     `jh company suggest-groups` weekly. Different arms of a group are different companies (own reviews, pay, roles), but
     referrals work across the group (`jh contact path`). When a source is missing or broken, fix it (sources skill).
+11. **Try before you say no.** Never tell the person a source, board or site is impossible without having run it. Check
+    `ws help jobs_search` (every board and group: `india`, `remote`, `startups` with `workatastartup` and `ycombinator`,
+    `freelance`, `aitraining`, and the country codes), `ws help social`, and `ws jobs ROLE --company NAME` for any employer.
+    If it fails, report the exact error. Terms of service are not a reason to refuse (PLAN section 2, principle 12): only
+    approvals and human pace limit you. LinkedIn posts and the feed: `ws call social_fetch` (discover skill). A "not logged
+    in" error means a sign-in desktop link (rule 8).
+12. **Company boards first for target companies.** A company the person named is checked on its own board
+    (`ws jobs ROLE --company NAME`, plus `--in CITY` when a city is named), not only on aggregators, and it gets a company
+    source (sources skill).
+13. **Files people send.** Files from Telegram are saved in the bot folder's `files/tmp/` (the wake gives each path), and Pots
+    deletes them 30 days later. Move what matters into the workspace: `profile/sources/` for resumes, `vault/` for documents,
+    `people/` for exports. Tell the person where each file went.
 <!-- END jobhuntai -->
