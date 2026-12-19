@@ -4,7 +4,7 @@ import re
 from datetime import timedelta
 from urllib.parse import urlsplit
 
-from jh.jobs_store import same_company
+from jh.jobs_store import name_key, same_company
 from jh.timeutil import iso, utc_now
 
 SUMMARY_PREFIX = "sources:"
@@ -253,12 +253,17 @@ def read_own(text, found_via, now):
 
 
 def parse_reviews(output, company):
-    """The employer's rating from `ws reviews employer NAME`: the first source whose result is this company (a review
-    site's nearest match can be another firm). None when no source has it."""
+    """The employer's rating from `ws reviews employer NAME`. A review site's nearest match can be another firm or an
+    arm elsewhere ("Optum Global Solutions Colombia"): a result under exactly this name wins, then the one with the
+    most reviews. None when no source has the company."""
+    found = []
     for source, block in REVIEW_SOURCE.findall(output):
         lines = [line.strip() for line in block.splitlines() if line.strip()]
         match = REVIEW_LINE.search(block)
         if lines and match and same_company(lines[0], company):
             count = int(match.group(2).replace(",", "")) * (1000 if match.group(3) else 1)
-            return {"rating": float(match.group(1)), "rating_reviews": count, "rating_source": source}
-    return None
+            exact = name_key(lines[0]) == name_key(company)
+            found.append((exact, count, {"rating": float(match.group(1)), "rating_reviews": count, "rating_source": source}))
+    if not found:
+        return None
+    return max(found, key=lambda item: item[:2])[2]

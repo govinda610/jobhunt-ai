@@ -20,7 +20,8 @@ child_model=${JH_CHILD_MODEL:-zai/glm-5.3-flash}
 r scan --every 4h --run "jh scan" --timeout 20m
 # Vetting: read whole postings, check them open (at the employer when possible), rate companies; wakes the bot to
 # judge once 3 jobs wait for it (discover skill, step 2). Only judged jobs reach the person (jh list --ready).
-r vet --every 2h --run "jh vet --due 15 --wake-if 3" --timeout 30m
+# About 2.5 min a job when the company is new (the own-posting search ~2 min, reviews ~40 s; ratings cache 90 days).
+r vet --every 2h --run "jh vet --due 10 --wake-if 3" --timeout 40m
 # Jobs the person already follows: did any close? Then the jobs still on the list that nobody has checked in 72 hours.
 r recheck --cron "0 7 * * *" --run "jh verify --due && jh verify --stale" --timeout 30m
 # Delete the jobs nobody needs any more (closed, or unseen for 30 days; see jh prune).

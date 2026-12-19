@@ -132,6 +132,26 @@ Travash Software Solutions
     def test_no_result(self):
         self.assertIsNone(wsparse.parse_reviews("sources: ambitionbox: ok (0)\n", "Acme"))
 
+    OPTUM = """sources: glassdoor: ok (1), ambitionbox: ok (1)
+
+== glassdoor ==
+Optum Global Solutions Colombia
+  3.8/5 | 14 ratings | via agent Chrome
+  - positive (4/5): Good salary and flexibility
+
+== ambitionbox ==
+Optum Global Solutions
+  3.9/5 | 2,000+ employee reviews | Optum Global Solutions is rated 3.9/5.
+"""
+
+    def test_the_exact_name_beats_an_arm_elsewhere(self):
+        rating = wsparse.parse_reviews(self.OPTUM, "Optum Global Solutions")
+        self.assertEqual(rating, {"rating": 3.9, "rating_reviews": 2000, "rating_source": "ambitionbox"})
+
+    def test_among_close_names_the_most_reviewed_wins(self):
+        text = self.OPTUM.replace("ambitionbox ==\nOptum Global Solutions", "ambitionbox ==\nOptum Global Solutions India")
+        self.assertEqual(wsparse.parse_reviews(text, "Optum Global Solutions")["rating_reviews"], 2000)
+
 
 if __name__ == "__main__":
     unittest.main()
