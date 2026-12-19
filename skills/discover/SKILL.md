@@ -47,7 +47,9 @@ description: "Finds and ranks jobs for the person's target roles and companies. 
     up the right contacts before a posting exists.
 12. **LinkedIn hiring posts** (twice a day, and on request). Many jobs appear first as posts. For each target role
     (and city), read recent posts in the signed-in browser, read-only:
-    `ws call social_fetch '{"target":"https://www.linkedin.com/search/results/content/?keywords=hiring%20ROLE%20CITY&sortBy=%22date_posted%22&datePosted=%22past-24h%22","num_results":25}'`,
+    `ws call social_fetch '{"target":"https://www.linkedin.com/search/results/content/?keywords=hiring%20ROLE%20CITY%20NOT%20intern%20NOT%20fresher&sortBy=%22date_posted%22&datePosted=%22past-24h%22","num_results":25}'`
+    (drop the two NOTs only if `[search] min_years` is 2 or less; measured Dec 2026: NOT removes only junior posts,
+    quotes and AND are barely enforced, and stacking several quoted titles can return nothing),
     and the person's own feed: `ws call social_fetch '{"target":"https://www.linkedin.com/feed/","num_results":30}'`.
     Each answer opens with one line per post, tagged from the post's own wording: `[hiring]`/`[seeking]`/`[unclear]`;
     `[direct]` = the employer's own voice ("we're hiring", "join my team"): handle these first, the poster is worth
