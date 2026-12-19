@@ -47,11 +47,13 @@ description: "Finds and ranks jobs for the person's target roles and companies. 
     up the right contacts before a posting exists.
 12. **LinkedIn hiring posts** (twice a day, and on request). Many jobs appear first as posts. For each target role
     (and city), read recent posts in the signed-in browser, read-only:
-    `ws call social_fetch '{"target":"https://www.linkedin.com/search/results/content/?keywords=hiring%20ROLE%20CITY&sortBy=%22date_posted%22","window":"day","num_results":25}'`,
+    `ws call social_fetch '{"target":"https://www.linkedin.com/search/results/content/?keywords=hiring%20ROLE%20CITY&sortBy=%22date_posted%22&datePosted=%22past-24h%22","num_results":25}'`,
     and the person's own feed: `ws call social_fetch '{"target":"https://www.linkedin.com/feed/","num_results":30}'`.
-    For each post that is a real, fresh opening that fits (skip "open to work" posts, courses, reposted old roles):
+    For each post that is a real, fresh opening that fits (skip "open to work" posts and old reposts; a poster selling a course may still share a real job link: keep the link, ignore the course):
     - the job: `jh add URL --title "ROLE" --company "COMPANY" --source linkedin-post --description-file FILE` where URL
-      is the post's apply link if it has one, else the post URL; FILE holds the post text, the poster and any email.
+      is the post's apply link if it has one (resolve `lnkd.in` links with `ws fetch` first), else the post's permalink
+      if shown, else the poster's profile URL with `?post=` and the post's first five words joined by `-` (so a
+      re-read of the same post lands on the same job); FILE holds the post text, the poster and any email.
       `jh score ID`. Duplicate posts land on the same job.
     - the poster: `jh contact add "NAME" --company "COMPANY" --title "HEADLINE" --kind hiring-manager|recruiter-inhouse
       |recruiter-agency --profile-url URL --json` (people who post openings hire again: they are worth knowing).
