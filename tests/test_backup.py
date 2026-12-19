@@ -85,6 +85,28 @@ class BackupTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((empty_home / "jh.db").exists())
 
+    def test_with_a_bot_folder_the_conversation_database_and_memory_are_kept(self):
+        bot = Path(self.tmp.name) / "bot"
+        (bot / "memory").mkdir(parents=True)
+        (bot / "memory" / "MEMORY.md").write_text("what the person told the bot")
+        (bot / "AGENTS.md").write_text("rules")
+        with closing(sqlite3.connect(bot / "bot.sqlite")) as conn:
+            conn.execute("CREATE TABLE pi_entries (id INTEGER PRIMARY KEY, record TEXT)")
+            conn.execute("INSERT INTO pi_entries (record) VALUES ('a conversation')")
+            conn.commit()
+        result = subprocess.run(["sh", str(BACKUP_SCRIPT), str(self.home), str(self.dest), str(bot)],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [snapshot] = self.backups("bot-*.sqlite")
+        with closing(sqlite3.connect(snapshot)) as conn:
+            self.assertEqual(conn.execute("SELECT record FROM pi_entries").fetchone()[0], "a conversation")
+        [archive] = self.backups("bot-*.tar.gz")
+        with tarfile.open(archive) as tar:
+            names = tar.getnames()
+        self.assertIn("./memory/MEMORY.md", names)
+        self.assertIn("./AGENTS.md", names)
+        self.assertFalse(any("bot.sqlite" in name or "workspace" in name for name in names))
+
     def test_backups_are_private(self):
         self.assertEqual(run_backup(self.home, self.dest).returncode, 0)
         for path in self.dest.iterdir():
