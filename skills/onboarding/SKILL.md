@@ -12,10 +12,11 @@ description: "Career interview and profile setup for one person, in small thread
 ## Steps
 1. **Check the state.** `ls -R profile people companies pay templates` and `jh status --json`. No database yet:
    `jh init --json`. Before overwriting any file, read it.
-2. **LinkedIn deadline (20 Dec 2026).** Tell the person first: request a full LinkedIn data export now, Connections
-   included (Settings > Data privacy > Get a copy of your data; check the current menu path). After 20 Dec the
-   Connections export loses company, title and email. The zip arrives as a Telegram attachment (there is no Downloads
-   folder on the server): unzip it into `people/linkedin-export/`.
+2. **LinkedIn data: check before asking.** If `people/linkedin-export/Connections.csv` exists or `jh status --json` shows
+   contacts, the export is already in: say so in one line if it comes up, and never ask for it again. Only when neither
+   exists: ask for a full LinkedIn data export (Settings > Data privacy > Get a copy of your data). Since 20 Dec 2026
+   the Connections export lacks company, title and email, so messages, applications and saved jobs matter more. The
+   zip arrives as a Telegram attachment: unzip it into `people/linkedin-export/`, then step 11.
 3. **Minimal version (about 10 minutes).** One question at a time, saving after each answer: target roles, places,
    time zone, comp floor, dealbreakers. Write them to `profile/preferences.toml` (step 6). Confirm in one line.
 4. **Resumes.** Collect every CV into `profile/sources/` (`mkdir -p profile/sources`). Search Drive:
