@@ -61,6 +61,12 @@ share without approval), `jh.db`.
    A desktop link dies one hour after it is made if nobody opens it. So first ask whether they can do it now, with an
    inline button `jh:handoff:<site>:ready`, and make the link only when they tap it. If they say a link does not work,
    make a fresh one at once.
+   **Codes sent by email are yours to fetch, not the person's job.** When a site sends a verification code or a
+   sign-in link to the person's email, wait about 30 seconds, then find it: `gws gmail users messages list --params
+   '{"userId":"me","q":"from:SITE newer_than:15m","maxResults":3}'` and read the newest with `gws gmail users messages
+   get --params '{"userId":"me","id":"ID","format":"full"}'` (the code is often in the subject or the snippet). Type it
+   with `ws browse type`. Retry for up to 3 minutes; only then ask the person. A code sent by SMS needs the person.
+   Never repeat a password or a code in the chat.
    If no desktop link can be made, say what to do and add inline buttons `jh:handoff:<site>:done` and
    `jh:handoff:<site>:skip`. After a checkpoint or "unusual activity" notice, stop automating that site for the day.
 9. **Anonymous for bulk, signed in only when needed.** Searches and scans use anonymous sources: plain-HTTP job boards,
