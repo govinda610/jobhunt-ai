@@ -67,6 +67,7 @@ description: "Career interview and profile setup for one person, in small thread
     the daily Naukri refresh).
 14. **Calibrate.** After the first scan, ask the person to label 15-20 jobs (`jh label ID +1|-1|0`) and tell them
     what the labels changed.
+15. **Strategy.** When the basics are in, offer a strategy session (strategy skill): what to aim for, with evidence.
 
 ## Approvals
 - Local work (files, `jh company add`, `jh company link`, `jh import linkedin-archive`, `jh label`) needs no approval.

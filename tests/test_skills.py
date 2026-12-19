@@ -12,7 +12,7 @@ SKILLS = Path(__file__).resolve().parent.parent / "skills"
 class SkillFrontmatterTests(unittest.TestCase):
     def test_each_skill_has_a_name_and_a_quoted_description(self):
         skill_files = sorted(SKILLS.glob("*/SKILL.md"))
-        self.assertEqual(len(skill_files), 12)
+        self.assertEqual(len(skill_files), 13)
         for path in skill_files:
             with self.subTest(skill=path.parent.name):
                 header = re.match(r"---\n(.*?)\n---\n", path.read_text(), re.S)

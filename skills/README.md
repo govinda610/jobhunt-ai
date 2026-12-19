@@ -14,3 +14,4 @@ One line per skill. Each is `skills/<name>/SKILL.md`; the bot loads them from it
 - `interview-offer`: Prep brief per round, debrief from voice notes, offer comparison with `jh comp`, negotiation, offer pacing, exits and the document vault.
 - `freelance`: Gigs end to end: discovery, client scoring, approved proposals, contracts with advances, GST invoices, payment chasing.
 - `weekly-review`: Read-only SQL review of funnel, replies, pay drift and sources, then proposals for any change; never changes searches or weights itself; proposes changes from labels.
+- `strategy`: Brainstorm what to aim for (roles, pay, life, company types, paths) with market evidence, then turn the chosen targets into searches.
