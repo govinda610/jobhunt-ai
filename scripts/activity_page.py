@@ -18,8 +18,8 @@ RESULT_CHARS = 1200
 TEXT_CHARS = 3000
 IST = timezone(timedelta(hours=5, minutes=30))
 STYLE = """body{font:14px/1.45 -apple-system,system-ui,sans-serif;margin:0 auto;max-width:900px;padding:12px;
-background:#fafafa;color:#222}h1{font-size:18px}.e{background:#fff;border:1px solid #e3e3e3;border-radius:8px;
-padding:8px 10px;margin:8px 0}.m{color:#777;font-size:12px}pre{white-space:pre-wrap;word-break:break-word;
+background:#fafafa;color:#222}h1{font-size:18px}.e{overflow:hidden;background:#fff;border:1px solid #e3e3e3;border-radius:8px;
+padding:8px 10px;margin:8px 0}.m{color:#777;font-size:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;max-width:100%;box-sizing:border-box;
 background:#f3f3f3;padding:6px;border-radius:6px;margin:4px 0;font-size:12px}.err{border-color:#e99}
 .wake{border-left:4px solid #4a8}.child{border-left:4px solid #a7c}summary{cursor:pointer;color:#555}"""
 
