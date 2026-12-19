@@ -27,12 +27,14 @@ Onboarding asks the questions; this section is what it sets up.
 4. **Gig sources.** Register one source for the freelance groups and test it:
    `jh source add freelance-gigs --kind ws --args 'jobs "ROLE" --sources freelance,aitraining,experts,bounties --days 3' --serves "Freelance" "ROLE"`,
    then `jh source test freelance-gigs`. Replace ROLE with the skill they sell.
-5. **Which boards the server can read.** Checked from the server on 2026-12-19: `ws jobs ... --sources freelance` reads
-   Freelancer directly; Upwork, Unstop and Truelancer report `failed (blocked: ...)`. Upwork and Unstop work in the
-   browser: `ws browse open "https://www.upwork.com/nx/search/jobs/?q=SKILL&sort=recency"`, wait about 20 seconds for
-   the security check to clear, then `ws browse read` (each listing shows its title, budget, hourly or fixed, and how long
-   ago it was posted). Truelancer refuses the server: use its email alerts. Save a working search as a replayable
-   procedure (`ws call browser '{"action":"procedure","value":"save upwork-search"}'`) once it has run cleanly.
+5. **Which boards the server can read.** Checked from the server on 2026-12-19, which routes through a Cloudflare WARP
+   proxy: `ws jobs ... --sources freelance` reads Upwork, Unstop and Freelancer directly, and Truelancer's security
+   checkpoint passes too. One caveat: Truelancer's public search URL ignores the search term and returns the newest
+   projects across all categories, so use its email alerts for a filtered feed. If a board still reports
+   `failed (blocked: ...)`, fall back to the browser: `ws browse open "https://www.upwork.com/nx/search/jobs/?q=SKILL&sort=recency"`,
+   wait about 20 seconds for the security check to clear, then `ws browse read` (each listing shows its title, budget,
+   hourly or fixed, and how long ago it was posted).
+   Save a working search as a replayable procedure, `upwork-search` (AGENTS rule 14), once it has run cleanly.
 6. **Gigs routine.** `bot/routines.sh` runs `gigs` twice a day. It does nothing while the appetite is none.
 
 ## Steps
@@ -58,7 +60,9 @@ Onboarding asks the questions; this section is what it sets up.
    Follow the approval flow in AGENTS.md.
 7. **Submit on approve.** `jh act approve EVENT_ID --by WHO`. Re-check the posting is still open (`ws jobs --url "URL"`).
    `ws browse open "URL"`, `ws browse state`, fill the proposal fields with `ws browse type REF "TEXT"`, `ws browse shot` the form,
-   then `ws browse click REF` on submit. The browser gate passes because the approval is recorded. Then
+   then `ws browse click REF` on submit. The browser gate passes because the approval is recorded. After a clean submit
+   on a platform, save the open-and-fill steps as a procedure (AGENTS rule 14) and replay them next time; keep the
+   submit click out of it. Then
    `jh act done EVENT_ID` and `jh gig set ID status=proposed`.
 8. **Client replies** arrive by email (inbox skill) or on the platform (`ws browse read`). Draft the reply in voice and propose it
    as kind `message` (platform) or `email_send` (email).

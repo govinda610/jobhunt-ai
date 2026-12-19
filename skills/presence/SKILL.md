@@ -38,7 +38,9 @@ description: "Makes the person findable and attractive to recruiters and clients
 7. **Apply after approval.** `jh act check ID --json` must show the proposal as approved. Then `ws browse open URL`,
    `ws browse state --find WORD` for the field's [number], `ws browse type REF "TEXT"`, then the Save control's
    [number] with `ws browse click REF`. If the browser refuses a click, stop and tell the person; never use `--force`.
-   Re-read the page to confirm the new text is live, then `jh act done ID`. Report only after `done`.
+   Re-read the page to confirm the new text is live, then `jh act done ID`. Report only after `done`. The same edit
+   flow on the same surface is worth a recorded procedure (AGENTS rule 14): replay the approach next time, and save
+   again whenever a replay stops partway.
 8. **Portfolio.** If none exists, build a one-page site from `templates/portfolio/index.html`, filled only from
    `master_cv.md`, saved to `portfolio/` in the workspace. Walk the person through GitHub Pages in plain steps:
    create a repository named `<username>.github.io`, add the files, then turn on Pages from the main branch in the
@@ -49,7 +51,8 @@ description: "Makes the person findable and attractive to recruiters and clients
    "profile:naukri:refresh" --summary "Naukri daily refresh, no content change" --json`. The mode is auto by default, so it
    is approved when proposed; still record `jh act done ID`. Add the routine once, if `pots routine list` does not show it:
    `pots routine add naukri-refresh --cron "15 9 * * *" --note "Naukri daily refresh (presence skill)."`. A refresh never
-   changes the text.
+   changes the text. The steps are the same every day: record them once as a procedure, `naukri-refresh` (AGENTS rule
+   14), and replay each day; when a replay stops partway, finish by hand and save again under the same name.
 
 ## Approvals
 - Every profile edit, including the GitHub README, a featured item and the portfolio publish, is

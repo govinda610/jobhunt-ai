@@ -25,8 +25,9 @@ description: "Build and use the person's network for a job search: find the best
 3. **Live search when the DB is thin.** Open LinkedIn people search in the logged-in browser at human pace:
    `ws browse open "https://www.linkedin.com/search/results/people/?keywords=ROLE%20COMPANY"`, then
    `ws browse state --find "Recruiter"` (or a team word) and `ws browse read -q "headline"` for each result. Wait
-   a few seconds between page actions. One search per company per day. Stop at any checkpoint or "unusual activity"
-   notice and tell the person.
+   a few seconds between page actions. One search per company per day. If a saved procedure covers this search, replay
+   it instead (AGENTS rule 14); after a clean search by hand, save it as `linkedin-search-people`. Stop at any
+   checkpoint or "unusual activity" notice and tell the person.
 4. **Record each relevant person** (create the company first if it is new: `jh company add "NAME" --tier target`):
    `jh contact add "Full Name" --company "NAME" --title "Title" --kind hiring-manager --strength 3 --profile-url URL --notes-path people/<slug>.md --json`.
    `--kind` must be one of the nine kinds in step 1; `--strength` is 0-10. Record company and title every time
@@ -72,7 +73,9 @@ Target convention: `contact:<id>` for people, `job:<id>` for jobs. Caps per day 
 (`[caps]`): connect 15, message 15, follow_up 20.
 
 For a connection request, after approval open the profile, type the note with `ws browse type REF "TEXT"`, press
-Connect or Send with `ws browse click REF`, then read the page to confirm it went out. A checkpoint or "unusual activity"
+Connect or Send with `ws browse click REF`, then read the page to confirm it went out. A saved open-profile procedure
+can do the approach (AGENTS rule 14); the Connect or Send click itself never runs unattended, the approvals flow above
+covers it every time. A checkpoint or "unusual activity"
 page: hand off to the phone (AGENTS rule 8).
 
 ## Output

@@ -84,7 +84,9 @@ share without approval), `jh.db`.
     If it fails, report the exact error. **A board that says `failed (blocked: ...)` is not the end:** open the site's own
     search page in the browser (`ws browse open "SEARCH URL"`), wait about 20 seconds for a security check to clear,
     then `ws browse read` (or `ws browse state --find "WORD"`) to read the listings, at human pace. This works for
-    Upwork and Unstop from the server; Truelancer's checkpoint refuses the server, so use its email alerts. Terms of service are not a reason to refuse (PLAN section 2, principle 12): only
+    Upwork and Unstop from the server; the server's WARP proxy clears Truelancer's checkpoint too, but its public search
+    ignores the search term and returns the newest projects across all categories, so use its email alerts for a
+    filtered feed. Terms of service are not a reason to refuse (PLAN section 2, principle 12): only
     approvals and human pace limit you. LinkedIn posts and the feed: `ws call social_fetch` (discover skill). A "not logged
     in" error means a sign-in desktop link (rule 8).
 12. **Company boards first for target companies.** A company the person named is checked on its own board
@@ -93,4 +95,21 @@ share without approval), `jh.db`.
 13. **Files people send.** Files from Telegram are saved in the bot folder's `files/tmp/` (the wake gives each path), and Pots
     deletes them 30 days later. Move what matters into the workspace: `profile/sources/` for resumes, `vault/` for documents,
     `people/` for exports. Tell the person where each file went.
+14. **Record repeated browser flows once, replay them.** The same flows come back every day: open the feed, open jobs,
+    run a search, open a profile, open messages, send a message. Do not re-derive them by hand each time. Before you
+    drive one by hand, check `ws call browser '{"action":"procedure","value":"list"}'` for a procedure that already
+    does it, and prefer replaying it:
+    `ws call browser '{"action":"procedure","value":"run NAME","code":"{\"param\": \"value\"}"}'`.
+    After you have just finished a repeatable flow by hand and it ran cleanly, save it:
+    `ws call browser '{"action":"procedure","value":"save NAME","code":"{\"params\": {\"value as typed\": \"param\"}}"}'`
+    (`procedure start` marks where recording begins when the tab already has unrelated steps). Names are site-action,
+    lowercase: `linkedin-open-jobs`, `linkedin-send-message`, `naukri-search`. A step is stored by the element's role
+    and accessible name, not by its [number], so a replay survives a shifted layout; a password is never stored, it is
+    filled from the saved login at replay. A replay that stops partway is normal when a site has changed; it is not a
+    reason to alarm the person. The report says which steps ran and which did not: finish the rest by hand, then save
+    again under the same name, so the procedure is repaired for next time. The approval rules (rule 2) still apply to
+    the sending step every time: a procedure that contains a send, submit, application or payment is never treated as
+    unattended, and if a replay stops at that step, that is the gate working. Seed list, recorded on first real use,
+    never invented in advance: linkedin-open-feed, linkedin-open-jobs, linkedin-search-people, linkedin-open-profile,
+    linkedin-send-message, linkedin-open-messages, naukri-search, upwork-search, contra-open-gigs.
 <!-- END jobhuntai -->
