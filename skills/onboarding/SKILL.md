@@ -60,7 +60,12 @@ description: "Career interview and profile setup for one person, in small thread
     subscriptions for boards that send nothing yet (LinkedIn job alerts by email, Naukri, Hirist, Indeed, foundit; see
     Approvals). Then load the `sources` skill to set up the rest of the source registry. If the person has a Naukri profile and says
     yes, add the daily Naukri refresh (presence skill, step 9).
-13. **Calibrate.** After the first scan, ask the person to label 15-20 jobs (`jh label ID +1|-1|0`) and tell them
+13. **Sign-ins on the server.** For each site the person uses (LinkedIn, Naukri, Indeed, Instahyre, Wellfound,
+    Hirist), open it with `ws browse open URL` and check it shows them signed in. If not, sign in with the hand-off in
+    AGENTS rule 8 (`pots page desktop --text "Sign in to SITE, then press Done" --input password`; a second link with
+    `--input code` for an OTP). Then the presence skill can keep those profiles current (projects, portfolio, GitHub,
+    the daily Naukri refresh).
+14. **Calibrate.** After the first scan, ask the person to label 15-20 jobs (`jh label ID +1|-1|0`) and tell them
     what the labels changed.
 
 ## Approvals

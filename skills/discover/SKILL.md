@@ -45,7 +45,22 @@ description: "Finds and ranks jobs for the person's target roles and companies. 
 11. **Hiring-intent.** `jh company show "NAME" --json` (hiring-signal counts come from scans); `ws news "NAME hiring
     OR funding" --days 30`. A rise in the person's function, or a new leader there, goes to the people skill to warm
     up the right contacts before a posting exists.
-12. **Saved searches.** `ws call watch '{"action":"list"}'` first. Propose a new saved search in chat
+12. **LinkedIn hiring posts** (twice a day, and on request). Many jobs appear first as posts. For each target role
+    (and city), read recent posts in the signed-in browser, read-only:
+    `ws call social_fetch '{"target":"https://www.linkedin.com/search/results/content/?keywords=hiring%20ROLE%20CITY&sortBy=%22date_posted%22","window":"day","num_results":25}'`,
+    and the person's own feed: `ws call social_fetch '{"target":"https://www.linkedin.com/feed/","num_results":30}'`.
+    For each post that is a real, fresh opening that fits (skip "open to work" posts, courses, reposted old roles):
+    - the job: `jh add URL --title "ROLE" --company "COMPANY" --source linkedin-post --description-file FILE` where URL
+      is the post's apply link if it has one, else the post URL; FILE holds the post text, the poster and any email.
+      `jh score ID`. Duplicate posts land on the same job.
+    - the poster: `jh contact add "NAME" --company "COMPANY" --title "HEADLINE" --kind hiring-manager|recruiter-inhouse
+      |recruiter-agency --profile-url URL --json` (people who post openings hire again: they are worth knowing).
+    - the route the post asks for: an apply link goes to the apply skill; "send your CV to EMAIL" is an email with the
+      tailored resume (tailor skill, then kind `email_send`); "DM me" or "comment" is a LinkedIn message to the poster
+      with the one-line fit and the resume (people skill, kind `message`). Also propose a connection request with a
+      note that names the post (kind `connect`). All of these go through the approvals flow.
+    Stop at a checkpoint or "unusual activity" notice (AGENTS rule 8).
+13. **Saved searches.** `ws call watch '{"action":"list"}'` first. Propose a new saved search in chat
     (`kind` `ats_jobs` or `jobs`, the query, the interval); add it only after a yes:
     `ws call watch '{"action":"add","kind":"ats_jobs","query":"..."}'`.
 

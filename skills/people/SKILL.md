@@ -52,7 +52,11 @@ description: "Build and use the person's network for a job search: find the best
    Follow the approval flow in AGENTS.md. The Telegram message shows the exact text.
 10. **After approval, send it yourself** (AGENTS rule 2): a LinkedIn message, or a Gmail draft sent by `gws gmail users drafts send`; check its
     `--help` for the body shape). Then `jh act done ID`, then `jh contact touch CONTACT_ID`, then tell the person.
-11. **Day-3 follow-up.** `jh due --json` lists it. Propose kind `follow_up` as a reply in the same thread, one line,
+11. **People who post openings** (from the discover skill's LinkedIn posts step) hire again. Connect with a note
+    that names their post, thank them after any reply, and keep them in the keep-in-touch list (`jh contact touch ID`
+    after each exchange). Message them directly with the resume when the post says "DM me" or the role fits well;
+    InMail to people outside the network needs LinkedIn Premium: if the person often needs it, say so once.
+12. **Day-3 follow-up.** `jh due --json` lists it. Propose kind `follow_up` as a reply in the same thread, one line,
     then stop.
 
 ## Approvals
