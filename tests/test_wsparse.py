@@ -153,6 +153,11 @@ class FreshnessTests(unittest.TestCase):
             (self.LONG, 0, self.PLAIN, "unverified"),
             (self.LONG, 0, "https://notlever.co/acme/1", "unverified"),
             (self.LONG, 0, "https://lever.co.evil.example/1", "unverified"),
+            ("x" * 600, 0, "https://www.naukri.com/job-listings-1", "verified_open"),
+            ("x" * 600, 0, "https://www.linkedin.com/jobs/view/1/", "verified_open"),
+            ("x" * 599, 0, "https://www.naukri.com/job-listings-1", "unverified"),
+            ("x" * 600, 0, "https://naukri.com.evil.example/1", "unverified"),
+            ("x" * 600 + " LOGIN NEEDED: sign in", 0, "https://www.naukri.com/job-listings-1", "unverified"),
         ]
         for output, code, url, expected in cases:
             with self.subTest(output[:30], url=url):

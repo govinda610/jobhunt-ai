@@ -18,6 +18,7 @@ FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 FAKE_WS = """#!/bin/sh
 name=$(basename "$3")
+echo "$*" >> "$FAKE_WS_DIR/calls"
 if [ -f "$FAKE_WS_DIR/follow-$name.code" ]; then exit "$(cat "$FAKE_WS_DIR/follow-$name.code")"; fi
 cat "$FAKE_WS_DIR/follow-$name"
 """
@@ -128,6 +129,22 @@ class SingleJobTests(VerifyTestCase):
         job = self.add("x-1", host="https://acme.wd1.myworkdayjobs.com/careers/job/")
         self.follow("x-1", "x" * 400)
         self.assertEqual(self.ok("verify", str(job))["freshness"], "verified_open")
+
+    def test_a_board_page_with_its_description_is_open_after_one_quick_read(self):
+        job = self.add("job-listings-12345", host="https://www.naukri.com/")
+        self.follow("job-listings-12345", "Senior ML Engineer. " + "Build models. " * 60)
+        self.assertEqual(self.ok("verify", str(job))["freshness"], "verified_open")
+        calls = (self.fake_dir / "calls").read_text().splitlines()
+        self.assertEqual(len(calls), 1)
+        self.assertNotIn("--follow", calls[0])
+
+    def test_an_unclear_page_gets_the_slower_follow_check(self):
+        job = self.add("vague-2")
+        self.follow("vague-2", "hello")
+        self.ok("verify", str(job))
+        calls = (self.fake_dir / "calls").read_text().splitlines()
+        self.assertEqual(len(calls), 2)
+        self.assertIn("--follow", calls[1])
 
     def test_unknown_job_is_a_usage_error(self):
         self.assertEqual(self.call("verify", "999")[0], 1)

@@ -194,11 +194,15 @@ def verify_job_id(home, job_id, now):
 
 
 def verify_job(conn, job, now):
-    """Ask ws whether a job page is still open and store the answer. A failed check stores nothing.
+    """Ask ws whether a job page is still open and store the answer: the posting first, and only when that is unclear
+    the slower check that also finds the company's own posting. A failed check stores nothing.
     The ws call comes before any write, so it does not hold the database write lock."""
     url = job["canonical_url"]
-    code, output, _ = sources.run_command(sources.ws_command("jobs", "--url", url, "--follow"))
+    code, output, _ = sources.run_command(sources.ws_command("jobs", "--url", url))  # the posting itself: quick
     freshness, reason = wsparse.judge_freshness(output, code, url)
+    if freshness == "unverified":  # unclear: also look for the company's own posting, which takes longer
+        code, output, _ = sources.run_command(sources.ws_command("jobs", "--url", url, "--follow"))
+        freshness, reason = wsparse.judge_freshness(output, code, url)
     if code == 0:
         store.update_row(conn, "jobs", job["id"], {"freshness": freshness, "verified_at": iso(now)})
         if freshness == "closed" and job["freshness"] != "closed":

@@ -39,6 +39,11 @@ ATS_HOSTS = (
     "recruitee.com", "oraclecloud.com",
 )
 ATS_MIN_CHARS = 300
+# Job boards mark a closed posting on its own page ("no longer accepting applications", "expired"), so a board page
+# that still shows its full description is an open posting.
+BOARD_HOSTS = ("naukri.com", "linkedin.com", "indeed.com", "foundit.in", "instahyre.com", "hirist.tech", "hirist.com",
+               "iimjobs.com", "glassdoor.co.in", "glassdoor.com")
+BOARD_MIN_CHARS = 600
 
 
 def parse_ws_output(text, now=None):
@@ -161,9 +166,15 @@ def judge_freshness(output, exit_code, url):
         return "verified_open", "the company's own posting is shown"
     if on_ats_host(url) and len(output) >= ATS_MIN_CHARS:
         return "verified_open", "an applicant tracking page with content"
+    if on_host(url, BOARD_HOSTS) and len(output) >= BOARD_MIN_CHARS and "login needed" not in text:
+        return "verified_open", "the job board's posting page shows its description"
     return "unverified", "no clear open or closed signal"
 
 
 def on_ats_host(url):
+    return on_host(url, ATS_HOSTS)
+
+
+def on_host(url, hosts):
     host = urlsplit(url).hostname or ""
-    return any(host == ats or host.endswith("." + ats) for ats in ATS_HOSTS)
+    return any(host == known or host.endswith("." + known) for known in hosts)
