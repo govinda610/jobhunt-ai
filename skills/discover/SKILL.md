@@ -49,6 +49,13 @@ description: "Finds and ranks jobs for the person's target roles and companies. 
     (and city), read recent posts in the signed-in browser, read-only:
     `ws call social_fetch '{"target":"https://www.linkedin.com/search/results/content/?keywords=hiring%20ROLE%20CITY&sortBy=%22date_posted%22&datePosted=%22past-24h%22","num_results":25}'`,
     and the person's own feed: `ws call social_fetch '{"target":"https://www.linkedin.com/feed/","num_results":30}'`.
+    Each answer opens with one line per post, tagged from the post's own wording: `[hiring]`/`[seeking]`/`[unclear]`;
+    `[direct]` = the employer's own voice ("we're hiring", "join my team"): handle these first, the poster is worth
+    knowing; `[board]` = a page reposting other companies' openings: take the apply link, skip the poster;
+    `[entry-level]` = interns, freshers, 0-2 years: skip unless `[search] min_years` in preferences.toml is 2 or less.
+    Tags are phrase evidence, not verdicts: read the post when one looks wrong. End every run with one funnel line per
+    query, e.g. `hiring ML engineer Bengaluru: read 25 -> hiring 18 (6 direct, 7 board) -> not entry-level 11 -> fit 3
+    -> recorded 3`, so a thin run shows where the posts went.
     For each post that is a real, fresh opening that fits (skip "open to work" posts and old reposts; a poster selling a course may still share a real job link: keep the link, ignore the course):
     - the job: `jh add URL --title "ROLE" --company "COMPANY" --source linkedin-post --description-file FILE` where URL
       is the post's apply link if it has one (resolve `lnkd.in` links with `ws fetch` first), else the post's permalink
