@@ -28,6 +28,12 @@ description: "Career interview and profile setup for one person, in small thread
    one canonical version of each role, project and metric; the source file for each fact; a status per project
    (shipped, in progress or planned; never "claimed"); and an **Open questions** list. Audit every date, title,
    employer, degree and number that conflicts between files, and ask about each one, one at a time.
+5a. **Documents.** `vault/employment/<employer>/` holds offers, payslips, relieving and experience letters and Form 16s.
+   Read them (`pdftotext FILE -`) to write `pay/history.md`: per employer the title, joining and leaving dates, CTC
+   split (fixed, variable, bonus, stock, benefits) and the latest monthly in-hand. Check titles and dates against
+   `profile/master_cv.md` and ask about each conflict. This is the evidence for comp questions and negotiation. The
+   vault never leaves the server without the person's approval (kind `share_document`); ask for anything missing
+   (for example a relieving letter) only when an application or a background check needs it.
 6. **Preferences.** Edit `profile/preferences.toml` (the `jh init` template):
    - `timezone`; `approvers = ["telegram:<id>"]`. Ask for the id; never guess it.
    - `[search]`: `roles` (dream roles included), `companies`, `skills`, `locations`, `countries`, `remote_ok`,
