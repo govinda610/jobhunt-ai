@@ -321,7 +321,8 @@ class CooldownTests(WorkspaceTestCase):
         self.other_job = self.add_job("https://acme.example/2")
 
     def propose(self, kind, job):
-        return self.call("act", "propose", "--kind", kind, "--target", f"job:{job}")
+        # These jobs are never vetted: --force skips the readiness gate (tests/test_vet.py) so the cooldown rules show.
+        return self.call("act", "propose", "--kind", kind, "--target", f"job:{job}", "--force", "cooldown test")
 
     def reject_at_acme(self):
         app = self.ok("app", "new", str(self.rejected_job))["id"]

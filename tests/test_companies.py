@@ -90,7 +90,7 @@ class MigrationTwoTests(unittest.TestCase):
         self.assertEqual(self.value("SELECT notes FROM companies WHERE id = ?", (kept,)), "slow hiring")
         self.assertEqual(self.value("SELECT company_id FROM jobs WHERE id = ?", (job,)), kept)
         self.assertEqual(self.value("SELECT company_id FROM contacts WHERE id = ?", (contact,)), kept)
-        self.assertEqual(self.value("PRAGMA user_version"), 2)
+        self.assertEqual(self.value("PRAGMA user_version"), len(db.MIGRATIONS))
 
 
 class WorkspaceTestCase(unittest.TestCase):

@@ -158,6 +158,25 @@ CREATE TABLE events (
 );
 """,
     add_company_keys_and_groups,
+    """
+ALTER TABLE jobs ADD COLUMN employer_url TEXT;     -- the company's own posting, when one was found
+ALTER TABLE jobs ADD COLUMN verified_where TEXT;   -- employer | board: where the last open check saw the posting
+ALTER TABLE jobs ADD COLUMN remote_scope TEXT;     -- where a remote job can be done from: a country code or anywhere
+ALTER TABLE jobs ADD COLUMN vetted_at TEXT;        -- the last full read of the posting (description, place, pay)
+ALTER TABLE jobs ADD COLUMN work_fit INTEGER;      -- 0-5, the agent's judgment: the work against what the person wants
+ALTER TABLE jobs ADD COLUMN goal_fit INTEGER;      -- 0-5, the agent's judgment: how far it moves the person to their goals
+ALTER TABLE jobs ADD COLUMN judge_note TEXT;
+ALTER TABLE jobs ADD COLUMN judged_at TEXT;
+ALTER TABLE companies ADD COLUMN rating REAL;          -- employee rating out of 5
+ALTER TABLE companies ADD COLUMN rating_reviews INTEGER;
+ALTER TABLE companies ADD COLUMN rating_source TEXT;
+ALTER TABLE companies ADD COLUMN rated_at TEXT;        -- set when looked up, also when no site had the company
+ALTER TABLE companies ADD COLUMN culture INTEGER;      -- 0-5, the agent's judgment from reviews, Reddit, news
+ALTER TABLE companies ADD COLUMN outlook INTEGER;      -- 0-5, the agent's judgment: stability, growth, layoffs, funding
+ALTER TABLE companies ADD COLUMN intel_note TEXT;
+ALTER TABLE companies ADD COLUMN intel_at TEXT;
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+""",
 ]
 
 

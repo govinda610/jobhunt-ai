@@ -235,3 +235,10 @@ def insert_job(conn, canonical, title, company, source, digest, fields, now):
     placeholders = ", ".join("?" for _ in row)
     cursor = conn.execute(f"INSERT INTO jobs ({columns}) VALUES ({placeholders})", tuple(row.values()))
     return cursor.lastrowid
+
+
+def same_company(first, second):
+    """Whether two names are one company: equal name keys, or one key is the other plus more words
+    ("NoBroker" and "NoBroker.com", "Travash" and "Travash Software Solutions")."""
+    a, b = sorted((name_key(first), name_key(second)), key=len)
+    return a == b or b.startswith(a + " ")

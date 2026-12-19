@@ -4,6 +4,7 @@ import re
 from datetime import timedelta
 from urllib.parse import urlsplit
 
+from jh.jobs_store import same_company
 from jh.timeutil import iso, utc_now
 
 SUMMARY_PREFIX = "sources:"
@@ -12,7 +13,8 @@ SOURCE_HEADER = re.compile(r"==\s*(.+?)\s*==")
 JOB_TYPES = ("full time", "part time", "contract", "internship")
 NOT_DISCLOSED = "not disclosed"
 EXPERIENCE = re.compile(r"\d+(?:\.\d+)?\+?(?:\s*-\s*\d+(?:\.\d+)?)?\s*(?:yrs?|years?)", re.IGNORECASE)
-PAY_HINT = re.compile(r"₹|\$|\bLPA\b|\blakhs?\b|\bcrores?\b|\d\s*k\b", re.IGNORECASE)
+PAY_HINT = re.compile(r"₹|\$|\bLPA\b|\blakhs?\b|\blacs?\b|\bcrores?\b|\d\s*k\b", re.IGNORECASE)
+LAKH = re.compile(r"LPA|lakh|\blacs?\b", re.IGNORECASE)
 RELATIVE_DATE = re.compile(r"(?:posted\s+)?(\d+)\s+(minute|hour|day|week|month|year)s?\s+ago", re.IGNORECASE)
 FEW_HOURS = re.compile(r"few\s+hours\s+ago", re.IGNORECASE)
 ABSOLUTE_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")  # linkedin_guest and freehire print the posting date itself
@@ -139,13 +141,13 @@ def parse_pay(text):
     numbers = [float(number) for number in re.findall(r"\d+(?:\.\d+)?", text)]
     if not numbers:
         return {}
-    if re.search(r"LPA|lakh", text, re.IGNORECASE):
+    if LAKH.search(text):
         scale = LAKH_SCALE
     elif re.search(r"\d\s*k\b", text, re.IGNORECASE):
         scale = THOUSAND_SCALE
     else:
         scale = 1
-    if re.search(r"₹|LPA|lakh", text, re.IGNORECASE):
+    if "₹" in text or LAKH.search(text):
         currency = "INR"
     elif "$" in text:
         currency = "USD"
@@ -156,19 +158,33 @@ def parse_pay(text):
 
 def judge_freshness(output, exit_code, url):
     """Whether a job page still looks open. Pure: returns (freshness, reason)."""
+    judged = judge_posting(output, exit_code, url)
+    return judged["freshness"], judged["reason"]
+
+
+def judge_posting(output, exit_code, url):
+    """Whether a posting is open, and where that was seen: `employer` (its own page or applicant system) or `board`
+    (only a job board: the company has no posting we could find). Pure: returns freshness, reason and where."""
     if exit_code != 0:
-        return "unverified", f"ws exited {exit_code}"
+        return verdict("unverified", f"ws exited {exit_code}")
     text = output.lower()
     for phrase in CLOSED_PHRASES:
-        if phrase in text:
-            return "closed", f'page says "{phrase}"'
-    if OWN_POSTING in text and "not found" not in text:
-        return "verified_open", "the company's own posting is shown"
+        if re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", text):
+            return verdict("closed", f'page says "{phrase}"')
+    own = parse_detail(output)["own"]
+    if own and own["status"] == "found" and len(own["description"]) >= ATS_MIN_CHARS:
+        return verdict("verified_open", f"the company's own posting is shown: {own['url']}", "employer")
     if on_ats_host(url) and len(output) >= ATS_MIN_CHARS:
-        return "verified_open", "an applicant tracking page with content"
+        return verdict("verified_open", "an applicant tracking page with content", "employer")
+    if own and own["status"] in ("unread", "error"):
+        return verdict("unverified", f"the company's own posting is at {own['url']} but was not read", "employer")
     if on_host(url, BOARD_HOSTS) and len(output) >= BOARD_MIN_CHARS and "login needed" not in text:
-        return "verified_open", "the job board's posting page shows its description"
-    return "unverified", "no clear open or closed signal"
+        return verdict("verified_open", "the job board's posting page shows its description", "board")
+    return verdict("unverified", "no clear open or closed signal")
+
+
+def verdict(freshness, reason, where=None):
+    return {"freshness": freshness, "reason": reason, "where": where}
 
 
 def on_ats_host(url):
@@ -178,3 +194,71 @@ def on_ats_host(url):
 def on_host(url, hosts):
     host = urlsplit(url).hostname or ""
     return any(host == known or host.endswith("." + known) for known in hosts)
+
+
+OWN_HEADER = re.compile(r"^== company's own posting(?: \(found via (.+?)\))? ==$", re.MULTILINE)
+FACT_LABEL = re.compile(r"^(?:posted|published|experience|salary|pay)\s*:?\s+", re.IGNORECASE)
+REVIEW_SOURCE = re.compile(r"^== (\w+) ==\n(.*?)(?=^== |\Z)", re.MULTILINE | re.DOTALL)
+REVIEW_LINE = re.compile(r"^\s*(\d(?:\.\d+)?)/5 \| ([\d,]+)(k?)\+? employee reviews", re.MULTILINE | re.IGNORECASE)
+
+
+def parse_detail(text, now=None):
+    """One posting from `ws jobs --url URL [--follow]`: title, company, location, facts (experience, pay, posted,
+    remote), description, and `own`: the company's own posting when --follow looked for it (None when it did not)."""
+    now = now or utc_now()
+    header = OWN_HEADER.search(text)
+    detail = read_posting(text[:header.start()] if header else text, now)
+    detail["own"] = read_own(text[header.end():], header.group(1), now) if header else None
+    return detail
+
+
+def read_posting(text, now):
+    """`title · company · location`, fact lines, `skills:`, `url:`, `apply:`, a blank line, then the description."""
+    head, _, body = text.strip().partition("\n\n")
+    lines = head.splitlines() or [""]
+    title, company, location = (lines[0].split(" · ") + ["", "", ""])[:3]
+    detail = {"title": title.strip(), "company": company.strip(), "location": location.strip(), "url": None,
+              "apply_url": None, "skills": [], "remote": "remote" in location.lower(), "description": body.strip()}
+    facts = []
+    for line in lines[1:]:
+        if line.startswith("url: "):
+            detail["url"] = line.removeprefix("url: ").strip()
+        elif line.startswith("apply: "):
+            detail["apply_url"] = line.removeprefix("apply: ").strip()
+        elif line.lower().startswith("skills:"):
+            detail["skills"] = [skill.strip() for skill in line[len("skills:"):].split(",") if skill.strip()]
+        else:
+            facts += [part.strip() for part in line.split(" · ") if part.strip()]
+    for fact in facts:
+        kind, value = classify_detail(FACT_LABEL.sub("", fact), now)
+        if kind in ("exp_text", "posted_at", "comp_text"):
+            detail.setdefault(kind, value)
+        if "remote" in fact.lower():
+            detail["remote"] = True
+    detail.update(parse_pay(detail.get("comp_text")))
+    return detail
+
+
+def read_own(text, found_via, now):
+    """The company's own posting section: read (`found`), found but not read (`unread`), the read failed (`error`), or
+    `not_found`."""
+    text = text.strip()
+    if found_via is not None:
+        return {**read_posting(text, now), "status": "found"}
+    first = text.splitlines()[0] if text else ""
+    if first.startswith("not found") or not first:
+        return {"status": "not_found", "url": None, "reason": first}
+    status = "unread" if "Not a system with an open API" in first else "error"
+    return {"status": status, "url": first.split(" ", 1)[0], "reason": first}
+
+
+def parse_reviews(output, company):
+    """The employer's rating from `ws reviews employer NAME`: the first source whose result is this company (a review
+    site's nearest match can be another firm). None when no source has it."""
+    for source, block in REVIEW_SOURCE.findall(output):
+        lines = [line.strip() for line in block.splitlines() if line.strip()]
+        match = REVIEW_LINE.search(block)
+        if lines and match and same_company(lines[0], company):
+            count = int(match.group(2).replace(",", "")) * (1000 if match.group(3) else 1)
+            return {"rating": float(match.group(1)), "rating_reviews": count, "rating_source": source}
+    return None

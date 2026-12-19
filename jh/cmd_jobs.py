@@ -3,13 +3,15 @@
 from datetime import timedelta
 from pathlib import Path
 
-from jh import act, jobs_store as store
+from jh import act, jobs_store as store, prefs as preferences, vetting
 from jh.shared import UsageError, open_db, require_workspace
 from jh.timeutil import iso, utc_now
 
 COMPANY_FLAGS = ("tier", "ats", "slug", "careers_url", "employer_type", "notes")
 COMPANY_SETTABLE = ("tier", "ats", "slug", "careers_url", "employer_type", "status", "cooldown_until", "card_path",
-                    "notes")
+                    "notes", "rating", "rating_reviews", "rating_source", "culture", "outlook", "intel_note")
+JUDGED_0_TO_5 = ("culture", "outlook")
+INTEL_FIELDS = ("culture", "outlook", "intel_note")
 JOB_FIELDS = ("location", "country", "remote", "comp_text", "exp_text", "posted_at")
 APPLICATION_SETTABLE = ("channel", "resume_variant", "archive_path", "assessment_due", "offer_expires",
                         "next_action_at")
@@ -90,10 +92,40 @@ def company_set(args):
     if "tier" in changes and changes["tier"] not in store.TIERS:
         raise UsageError(f"tier must be one of {', '.join(store.TIERS)}")
     parse_dates(changes, ("cooldown_until",))
-    with open_db(require_workspace(args)) as conn:
+    now = utc_now()
+    stamps = {"updated_at": iso(now)}
+    stamps.update(check_judgments(changes, now))
+    home = require_workspace(args)
+    search, groups = vetting.scoring_inputs(home)
+    with open_db(home) as conn:
         company = store.get_company(conn, args.name)
-        store.update_row(conn, "companies", company["id"], {**changes, "updated_at": iso(utc_now())})
+        store.update_row(conn, "companies", company["id"], {**changes, **stamps})
+        for row in conn.execute("SELECT id FROM jobs WHERE company_id = ?", (company["id"],)).fetchall():
+            vetting.score_job(conn, row["id"], search, now, groups)  # a company's facts are part of its jobs' scores
     return {"id": company["id"], "updated": sorted(changes)}
+
+
+def check_judgments(changes, now):
+    """Type-check the rating and the agent's 0-5 judgments; return the time stamps they set."""
+    stamps = {}
+    for key in JUDGED_0_TO_5:
+        if changes.get(key) is not None:
+            if changes[key] not in tuple("012345"):
+                raise UsageError(f"{key} is a whole number from 0 to 5, got {changes[key]!r}")
+            changes[key] = int(changes[key])
+    if any(key in changes for key in INTEL_FIELDS):
+        stamps["intel_at"] = iso(now)
+    if changes.get("rating") is not None:
+        try:
+            changes["rating"] = float(changes["rating"])
+        except ValueError as error:
+            raise UsageError(f"rating must be a number out of 5, got {changes['rating']!r}") from error
+        stamps["rated_at"] = iso(now)
+    if changes.get("rating_reviews") is not None:
+        if not changes["rating_reviews"].isdigit():
+            raise UsageError(f"rating_reviews must be a whole number, got {changes['rating_reviews']!r}")
+        changes["rating_reviews"] = int(changes["rating_reviews"])
+    return stamps
 
 
 def company_link(args):
@@ -138,6 +170,8 @@ def job_add(args):
 
 
 def job_list(args):
+    if args.ready or args.todo:
+        return vetted_list(args)
     where, params = store.where_clause({
         "j.status = ?": args.status,
         "j.fit >= ?": args.min_fit,
@@ -157,8 +191,29 @@ def job_list(args):
     return {"jobs": [dict(row) for row in rows]}
 
 
+def vetted_list(args):
+    """--ready: jobs with nothing missing, best fit first: the only jobs to suggest. --todo: vetted jobs that wait only
+    for the agent's judgment, at the fit bar (or --min-fit) or above."""
+    home = require_workspace(args)
+    now = utc_now()
+    vetting.rescore_if_changed(home, now)
+    jobs = vetting.jobs_with_gaps(home, now)
+    if args.ready:
+        chosen = [job for job in jobs if not job["missing"]]
+        floor = args.min_fit if args.min_fit is not None else 0
+    else:
+        chosen = [job for job in jobs if vetting.only_judgment_missing(job)]
+        floor = args.min_fit if args.min_fit is not None else preferences.load(home)["search"]["fit_bar"]
+    chosen = sorted((job for job in chosen if job["fit"] >= floor), key=lambda job: (-job["fit"], job["id"]))
+    return {"jobs": [vetting.summary(job) for job in chosen[:args.limit]]}
+
+
 def job_show(args):
-    with open_db(require_workspace(args)) as conn:
+    home = require_workspace(args)
+    now = utc_now()
+    vetting.rescore_if_changed(home, now)
+    gaps = vetting.jobs_with_gaps(home, now, job_id=args.id)
+    with open_db(home) as conn:
         job = store.get_row(conn, "jobs", args.id, "job")
         company = conn.execute("SELECT name FROM companies WHERE id = ?", (job["company_id"],)).fetchone()
         application = conn.execute("SELECT * FROM applications WHERE job_id = ?", (job["id"],)).fetchone()
@@ -166,6 +221,8 @@ def job_show(args):
         **dict(job),
         "company": None if company is None else company["name"],
         "application": None if application is None else dict(application),
+        "missing": gaps[0]["missing"],
+        "ready": not gaps[0]["missing"],
     }
 
 
@@ -300,6 +357,9 @@ def register(commands, common):
     listing_jobs.add_argument("--company")
     listing_jobs.add_argument("--freshness", choices=store.FRESHNESS)
     listing_jobs.add_argument("--limit", type=int, default=20)
+    vetted = listing_jobs.add_mutually_exclusive_group()
+    vetted.add_argument("--ready", action="store_true", help="only jobs with nothing missing: the ones to suggest")
+    vetted.add_argument("--todo", action="store_true", help="vetted jobs waiting only for the agent's judgment")
     listing_jobs.set_defaults(handler=job_list)
 
     show_job = commands.add_parser("show", parents=[common], help="one job, with its company and application")

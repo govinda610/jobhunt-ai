@@ -27,7 +27,9 @@ profile_refresh = "auto"  # re-saving an unchanged profile section daily (Naukri
 roles = []                # target role titles
 companies = []            # target companies
 skills = []               # core skills
+work = []                 # the kinds of work you want to do; matched in the posting until the agent judges the job
 locations = []            # preferred cities
+home_country = "IN"       # remote work open to this country counts as fully local
 countries = ["India"]
 remote_ok = true
 min_years = 0
@@ -35,9 +37,30 @@ max_years = 99
 comp_floor = 0            # per year, in comp_currency (INR: 100000 per LPA)
 comp_currency = "INR"
 dealbreakers = []         # words that exclude a job when they appear in its title or description
+min_rating = 3.0          # an employee rating under this, on min_reviews or more, excludes the job
+min_reviews = 10          # fewer reviews than this: the company counts as unrated (scored neutral)
 brief_jobs = 5            # jobs in the morning brief
 fit_bar = 60              # minimum fit to count as worth acting on
 ghost_ceiling = 70        # above this the job is flagged as probably not real
+
+[weights]                 # points per part of the fit; any total (the fit is scaled to 100)
+role = 15                 # the title matches a target role
+skills = 10               # your skills appear in the posting
+work = 10                 # the work is what you want to do (the agent's judgment)
+goals = 10                # it moves you toward your goals (the agent's judgment)
+company = 15              # employee rating, culture, outlook; agencies count less
+target = 5                # one of your target companies
+location = 15             # see [places]
+pay = 10
+experience = 5
+recency = 5
+
+[places]                  # how good a job in each country is, 0-1 (ISO codes). Your [search] locations and remote work
+                          # open to your home country count 1; a remote job limited to one country counts as that country.
+IN = 0.8
+other = 0.3               # any country not listed
+
+[fx]                      # comp_currency per unit of another currency, to compare pay stated in it (INR per USD...)
 
 [caps]                    # max approved-or-done per kind per UTC day
 apply = 5
@@ -59,8 +82,13 @@ def load(home):
     with (home / PREFERENCES_RELATIVE_PATH).open("rb") as file:
         user = tomllib.load(file)
     merged = {**DEFAULTS, **user}
-    for table in ("modes", "caps", "search"):
+    for table in ("modes", "caps", "search", "weights", "places", "fx"):
         merged[table] = {**DEFAULTS[table], **user.get(table, {})}
     if merged["click_log"]:
         merged["click_log"] = str(home / merged["click_log"])  # relative to the workspace; an absolute path stays
     return merged
+
+
+def scoring(prefs):
+    """What the scorer reads: the [search] table with [weights], [places] and [fx] attached."""
+    return {**prefs["search"], "weights": prefs["weights"], "places": prefs["places"], "fx": prefs["fx"]}

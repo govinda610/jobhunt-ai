@@ -14,6 +14,9 @@ from pathlib import Path
 import sqlite3
 
 REPO = Path(__file__).resolve().parent.parent
+OPEN_PAGE = ("Role\nurl: https://example.com/1\n\nAbout the role\n\n"
+             "== company's own posting (found via the page's apply link) ==\n"
+             "Role \u00b7 Acme\nurl: https://boards.greenhouse.io/acme/jobs/1\n\n" + "We build things. " * 30)
 FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 FAKE_WS = """#!/bin/sh
@@ -93,7 +96,7 @@ class VerifyTestCase(unittest.TestCase):
 class SingleJobTests(VerifyTestCase):
     def test_company_own_posting_is_verified_open(self):
         job = self.add("open-1")
-        self.follow("open-1", "Company's own posting for Role open-1")
+        self.follow("open-1", OPEN_PAGE)
         data = self.ok("verify", str(job))
         self.assertEqual(data["freshness"], "verified_open")
         row = self.row("SELECT freshness, verified_at FROM jobs WHERE id = ?", (job,))
@@ -113,7 +116,7 @@ class SingleJobTests(VerifyTestCase):
 
     def test_failed_check_stores_nothing(self):
         job = self.add("broken")
-        self.follow("broken", "Company's own posting", code=1)
+        self.follow("broken", OPEN_PAGE, code=1)
         data = self.ok("verify", str(job))
         self.assertEqual(data["freshness"], "unverified")
         row = self.row("SELECT freshness, verified_at FROM jobs WHERE id = ?", (job,))
@@ -186,7 +189,7 @@ class DueTests(VerifyTestCase):
         self.seed("UPDATE jobs SET verified_at = ? WHERE id = ?", ((now - timedelta(days=2)).strftime(FORMAT), due_stale))
         self.seed("UPDATE jobs SET verified_at = ? WHERE id = ?", (now.strftime(FORMAT), recent))
         for name in ("due-new", "due-stale", "due-recent", "due-idle"):
-            self.follow(name, "Company's own posting")
+            self.follow(name, OPEN_PAGE)
         data = self.ok("verify", "--due")
         self.assertEqual(data["checked"], 2)
         self.assertEqual({result["id"] for result in data["results"]}, {due_new, due_stale})
@@ -200,7 +203,7 @@ class SampleTests(VerifyTestCase):
             name = f"sample-{index}"
             job = self.add(name)
             self.seed("UPDATE jobs SET freshness = 'verified_open' WHERE id = ?", (job,))
-            self.follow(name, "This job is closed." if name in closed_names else "Company's own posting")
+            self.follow(name, "This job is closed." if name in closed_names else OPEN_PAGE)
             ids.append(job)
         return ids
 
@@ -233,7 +236,7 @@ class StaleTests(VerifyTestCase):
         verified = None if verified_hours_ago is None else self.stamp(verified_hours_ago)
         self.seed("UPDATE jobs SET fit = ?, status = ?, freshness = ?, verified_at = ? WHERE id = ?",
                   (fit, status, freshness, verified, job))
-        self.follow(name, "Company's own posting")
+        self.follow(name, OPEN_PAGE)
         return job
 
     def test_checks_only_jobs_a_person_may_still_see_best_fit_first(self):

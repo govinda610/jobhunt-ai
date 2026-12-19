@@ -11,7 +11,8 @@ import sys
 import importlib
 from contextlib import closing
 
-from jh import act, db, prefs
+from jh import act, db, prefs, vetting
+from jh.timeutil import utc_now
 from jh.shared import JhArgumentParser, UsageError, emit, fail, home_from, open_db, require_workspace
 
 LAYOUT_DIRS = ["profile", "people", "companies", "pay", "templates", "out", "vault"]
@@ -20,7 +21,7 @@ TABLES = ["companies", "jobs", "applications", "contacts", "gigs", "events"]
 
 # Each module defines register(commands, common) and adds its own subcommands (see jh/shared.py).
 COMMAND_MODULES = ("cmd_jobs", "cmd_people", "cmd_gigs", "cmd_due", "cmd_tools", "cmd_scan", "cmd_source",
-                   "cmd_alerts", "cmd_import")
+                   "cmd_alerts", "cmd_import", "cmd_vet")
 
 
 def cmd_init(args):
@@ -61,8 +62,24 @@ def cmd_status(args):
 
 def cmd_act_propose(args):
     home = require_workspace(args)
+    summary = args.summary
+    job_id = act.apply_job_id(args.kind, args.target)
+    if job_id is not None and args.force is None:
+        require_ready(home, job_id)
+    elif job_id is not None:
+        summary = f"{summary or ''} [not ready, forced: {args.force}]".strip()
     with open_db(home) as conn:
-        return act.propose(conn, prefs.load(home), args.kind, args.target, args.summary, args.payload)
+        return act.propose(conn, prefs.load(home), args.kind, args.target, summary, args.payload)
+
+
+def require_ready(home, job_id):
+    """Only a fully vetted job may be applied to (jh list --ready). A job id jh does not know is not checked here."""
+    vetting.rescore_if_changed(home, utc_now())
+    found = vetting.jobs_with_gaps(home, utc_now(), job_id=job_id)
+    if found and found[0]["missing"]:
+        gaps = "; ".join(found[0]["missing"])
+        raise act.Refused(f"job {job_id} is not ready to apply: {gaps}. Vet and judge it first, or pass --force "
+                          f"REASON when the person asked for it anyway")
 
 
 def cmd_act_approve(args):
@@ -117,6 +134,7 @@ def build_parser():
     propose.add_argument("--target", required=True)
     propose.add_argument("--summary")
     propose.add_argument("--payload", metavar="PATH")
+    propose.add_argument("--force", metavar="REASON", help="apply: propose a job that is not ready (the person asked)")
     propose.set_defaults(handler=cmd_act_propose)
 
     for verb, handler in [("approve", cmd_act_approve), ("reject", cmd_act_reject)]:

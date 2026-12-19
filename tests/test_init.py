@@ -62,10 +62,9 @@ class InitTests(unittest.TestCase):
 
     def test_any_command_upgrades_a_workspace_made_by_an_older_jh(self):
         run_jh("init", home=self.home)
-        with closing(sqlite3.connect(self.home / "jh.db")) as conn:  # back to version 1, as an old jh left it
-            conn.execute("DROP INDEX companies_name_key")
-            conn.execute("ALTER TABLE companies DROP COLUMN parent_id")
-            conn.execute("ALTER TABLE companies DROP COLUMN name_key")
+        (self.home / "jh.db").unlink()
+        with closing(sqlite3.connect(self.home / "jh.db")) as conn:  # a database as the first jh left it: version 1
+            conn.executescript(db.MIGRATIONS[0])
             conn.execute("PRAGMA user_version = 1")
         result = run_jh("company", "add", "Acme India Pvt Ltd", home=self.home)
         self.assertEqual(result.returncode, 0, result.stderr)

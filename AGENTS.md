@@ -23,6 +23,9 @@ A durable career agent per person, hosted on Pots (pi-durable-bot). This repo ho
 - **This repo is public.** Personal data (profiles, CVs, comp, contacts, research about real people) goes only in
   `private/` (git-ignored) or the bot's workspace, never in tracked files. Check before every commit.
 - Stage explicit paths when committing; never `git add -A`.
+- The bot edits and commits in its own clone (`/home/govind/jobhuntai`, no push rights; bot rule 18). Before
+  deploying, run `git log origin/main..` there: review its commits (tests pass, no personal data), bring the good ones
+  here and push, then `git pull --rebase` on the server.
 - Keep this file and PLAN.md accurate when decisions change.
 
 ## Commands (once built)

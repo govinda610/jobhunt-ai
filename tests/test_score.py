@@ -4,7 +4,7 @@ import re
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from jh import score
+from jh import prefs, score
 
 NOW = datetime(2026, 12, 17, 12, 0, tzinfo=timezone.utc)
 LONG = "x" * 250
@@ -15,13 +15,8 @@ def stamp(moment):
 
 
 def search(**changes):
-    """A [search] table as prefs.load returns it: the template's defaults with changes applied."""
-    defaults = {
-        "roles": [], "companies": [], "skills": [], "locations": [], "countries": ["India"], "remote_ok": True,
-        "min_years": 0, "max_years": 99, "comp_floor": 0, "comp_currency": "INR", "dealbreakers": [],
-        "brief_jobs": 5, "fit_bar": 60, "ghost_ceiling": 70,
-    }
-    return {**defaults, **changes}
+    """What the scorer reads (prefs.scoring): the template's defaults with changes applied."""
+    return {**prefs.scoring(prefs.DEFAULTS), **changes}
 
 
 def job(**changes):
@@ -56,7 +51,11 @@ class ExclusionTests(unittest.TestCase):
         ("country outside the list, remote ok", job(country="USA"), search(remote_ok=True), False),
         ("country outside the list, but the job is remote", job(country="USA", remote=True), search(remote_ok=False), False),
         ("pay below floor in the same currency", job(comp_max=1200000, comp_currency="INR"), search(comp_floor=1500000), True),
-        ("pay below floor in another currency is not compared", job(comp_max=50000, comp_currency="USD"), search(comp_floor=1500000), False),
+        ("pay in another currency with no rate is not compared", job(comp_max=50000, comp_currency="USD"), search(comp_floor=1500000), False),
+        ("pay in another currency, converted, below the floor", job(comp_max=10000, comp_currency="USD"), search(comp_floor=1500000, fx={"USD": 85}), True),
+        ("rated under the floor on enough reviews", job(company_rating=2.7, company_reviews=10), search(), True),
+        ("rated under the floor on too few reviews", job(company_rating=2.7, company_reviews=4), search(), False),
+        ("rated at the floor", job(company_rating=3.0, company_reviews=500), search(), False),
         ("pay not stated", job(), search(comp_floor=1500000), False),
         ("minimum experience above the max", job(exp_text="8-12 Yrs"), search(max_years=5), True),
         ("minimum experience equal to the max", job(exp_text="5-10 Yrs"), search(max_years=5), False),
@@ -81,55 +80,84 @@ class PartTests(unittest.TestCase):
 
     def test_role(self):
         self.assert_points([
-            ("full match", job(title="Machine Learning Engineer II"), search(roles=["machine learning engineer"]), 30),
-            ("two of three words", job(title="Machine Learning Lead"), search(roles=["machine learning engineer"]), 20),
+            ("full match", job(title="Machine Learning Engineer II"), search(roles=["machine learning engineer"]), 15),
+            ("two of three words", job(title="Machine Learning Lead"), search(roles=["machine learning engineer"]), 10),
             ("no words", job(title="Data Analyst"), search(roles=["machine learning engineer"]), 0),
-            ("best of several roles", job(title="ML Engineer"), search(roles=["data scientist", "ml engineer"]), 30),
-            ("no roles set is neutral", job(title="Data Analyst"), search(), 15),
+            ("best of several roles", job(title="ML Engineer"), search(roles=["data scientist", "ml engineer"]), 15),
+            ("no roles set is neutral", job(title="Data Analyst"), search(), 8),
         ], "role")
 
     def test_role_reason_names_the_role(self):
         _, reasons = score.fit(job(title="Machine Learning Engineer"), search(roles=["machine learning engineer"]), NOW)
-        self.assertIn('role 30/30: matches "machine learning engineer"', reasons)
+        self.assertIn('role 15/15: matches "machine learning engineer"', reasons)
 
     def test_skills(self):
         self.assert_points([
-            ("two of four", job(description="Python and TensorFlow daily"), search(skills=["python", "tensorflow", "kafka", "spark"]), 13),
-            ("symbols match whole phrases", job(description="Strong C++ skills"), search(skills=["c++"]), 25),
+            ("two of four", job(description="Python and TensorFlow daily"), search(skills=["python", "tensorflow", "kafka", "spark"]), 5),
+            ("symbols match whole phrases", job(description="Strong C++ skills"), search(skills=["c++"]), 10),
             ("no partial words", job(description="xml parser"), search(skills=["ml"]), 0),
-            ("no skills set is neutral", job(), search(), 13),
+            ("no skills set is neutral", job(), search(), 5),
         ], "skills")
 
     def test_experience(self):
         self.assert_points([
-            ("overlaps", job(exp_text="5-10 Yrs"), search(min_years=3, max_years=8), 10),
-            ("within two years", job(exp_text="3-5 Years"), search(min_years=6, max_years=8), 5),
+            ("overlaps", job(exp_text="5-10 Yrs"), search(min_years=3, max_years=8), 5),
+            ("within two years", job(exp_text="3-5 Years"), search(min_years=6, max_years=8), 3),
             ("far below the range", job(exp_text="1-2 Yrs"), search(min_years=6, max_years=8), 0),
-            ("unknown is neutral", job(), search(min_years=3, max_years=8), 5),
+            ("unknown is neutral", job(), search(min_years=3, max_years=8), 3),
         ], "experience")
 
     def test_location(self):
+        abroad = search(locations=["Bengaluru"], places={"IN": 0.8, "NL": 0.5, "US": 0.2, "other": 0.1})
         self.assert_points([
-            ("preferred city", job(location="Bengaluru, India"), search(locations=["Bengaluru"]), 10),
-            ("other place", job(location="Pune"), search(locations=["Bengaluru"]), 2),
-            ("remote and remote is ok", job(location="Pune", remote=True), search(locations=["Bengaluru"]), 10),
-            ("remote but remote is not ok", job(location="Pune", remote=True), search(locations=["Bengaluru"], remote_ok=False), 2),
-            ("location unknown is neutral", job(), search(locations=["Bengaluru"]), 5),
+            ("preferred city", job(location="Bengaluru, India"), search(locations=["Bengaluru"]), 15),
+            ("another city at home", job(location="Pune"), search(locations=["Bengaluru"]), 12),
+            ("remote open to home", job(location="Pune", remote=True), search(locations=["Bengaluru"]), 15),
+            ("remote but remote is not ok", job(location="Pune", remote=True), search(locations=["Bengaluru"], remote_ok=False), 12),
+            ("location unknown is neutral", job(), search(locations=["Bengaluru"]), 8),
+            ("an EU country", job(location="Amsterdam, Netherlands"), abroad, 8),
+            ("the US is lower than the EU", job(location="Mountain View"), abroad, 3),
+            ("remote, but only from the US", job(location="Mountain View", remote=True), abroad, 3),
+            ("remote from anywhere", job(location="Remote, worldwide", remote=True), abroad, 15),
+            ("remote, where from not stated", job(location="Remote", remote=True), abroad, 12),
+            ("the agent set the scope", job(location="Mountain View", remote=True, remote_scope="IN"), abroad, 15),
+            ("a country not listed", job(location="Sydney"), abroad, 2),
+            ("the agent set the country", job(location="Somewhere odd", country="NL"), abroad, 8),
         ], "location")
 
     def test_pay(self):
         self.assert_points([
             ("stated and above the floor", job(comp_max=3000000, comp_currency="INR"), search(comp_floor=1500000), 10),
             ("not stated", job(), search(comp_floor=1500000), 5),
-            ("stated in another currency is unknown", job(comp_max=3000, comp_currency="USD"), search(comp_floor=1500000), 5),
+            ("another currency with no rate is unknown", job(comp_max=3000, comp_currency="USD"), search(comp_floor=1500000), 5),
+            ("another currency converted", job(comp_max=200000, comp_currency="USD"), search(comp_floor=1500000, fx={"USD": 85}), 10),
         ], "pay")
 
     def test_company(self):
+        known = {"company_rating": 4.3, "company_reviews": 500, "company_culture": 5, "company_outlook": 5}
         self.assert_points([
-            ("listed company, any case", job(company="acme"), search(companies=["Acme"]), 10),
-            ("target tier", job(company_tier="target"), search(), 10),
-            ("other company", job(), search(companies=["Globex"]), 5),
+            ("nothing known is neutral", job(), search(), 8),
+            ("well rated, good culture and outlook", job(**known), search(), 15),
+            ("just over the rating floor", job(**{**known, "company_rating": 3.0}), search(), 10),
+            ("few reviews count as unrated", job(company_rating=4.3, company_reviews=3), search(), 8),
+            ("an agency counts less", job(employer_type="staffing"), search(), 5),
         ], "company")
+
+    def test_target(self):
+        self.assert_points([
+            ("listed company, any case", job(company="acme"), search(companies=["Acme"]), 5),
+            ("target tier", job(company_tier="target"), search(), 5),
+            ("other company", job(), search(companies=["Globex"]), 0),
+        ], "target")
+
+    def test_work_and_goals(self):
+        wanted = search(work=["fine-tuning", "reinforcement learning", "agents"])
+        self.assert_points([
+            ("judged", job(work_fit=4), wanted, 8),
+            ("not judged: wanted work in the posting", job(description="Fine-tuning and reinforcement learning"), wanted, 7),
+            ("not judged, nothing set", job(), search(), 5),
+        ], "work")
+        self.assert_points([("judged", job(goal_fit=5), search(), 10), ("not judged", job(), search(), 5)], "goals")
 
     def test_recency(self):
         self.assert_points([
@@ -145,7 +173,8 @@ class FitTests(unittest.TestCase):
     def test_a_strong_match_scores_100(self):
         candidate = job(title="Machine Learning Engineer", company_tier="target", description="Python, TensorFlow",
                         location="Bengaluru", exp_text="5-7 Yrs", comp_max=3000000, comp_currency="INR",
-                        posted_at=stamp(NOW - timedelta(days=1)))
+                        posted_at=stamp(NOW - timedelta(days=1)), work_fit=5, goal_fit=5, company_rating=4.5,
+                        company_reviews=100, company_culture=5, company_outlook=5)
         prefs = search(roles=["machine learning engineer"], skills=["python", "tensorflow"], locations=["Bengaluru"],
                        min_years=3, max_years=8, comp_floor=1500000)
         fit_score, reasons = score.fit(candidate, prefs, NOW)
@@ -153,23 +182,23 @@ class FitTests(unittest.TestCase):
 
     def test_missing_data_is_neutral_and_never_excludes(self):
         fit_score, reasons = score.fit(job(), search(), NOW)
-        self.assertEqual(fit_score, 51)
-        self.assertEqual(len(reasons), 7)
+        self.assertEqual(fit_score, 50)
+        self.assertEqual(len(reasons), 10)
         self.assertFalse(reasons[0].startswith("excluded:"))
 
 
 class SynonymFitTests(unittest.TestCase):
     def test_abbreviated_title_matches_the_full_role(self):
         _, reasons = score.fit(job(title="Sr. ML Engineer"), search(roles=["senior machine learning engineer"]), NOW)
-        self.assertEqual(points(reasons, "role"), 30, reasons)
+        self.assertEqual(points(reasons, "role"), 15, reasons)
 
     def test_abbreviated_skill_in_the_description_matches(self):
         _, reasons = score.fit(job(description="GenAI platform"), search(skills=["generative ai"]), NOW)
-        self.assertEqual(points(reasons, "skills"), 25, reasons)
+        self.assertEqual(points(reasons, "skills"), 10, reasons)
 
     def test_city_spellings_match(self):
         _, reasons = score.fit(job(location="Bangalore"), search(locations=["Bengaluru"]), NOW)
-        self.assertEqual(points(reasons, "location"), 10, reasons)
+        self.assertEqual(points(reasons, "location"), 15, reasons)
 
     def test_dealbreaker_is_matched_on_canonical_text(self):
         fit_score, reasons = score.fit(job(description="Generative AI role"), search(dealbreakers=["Gen-AI"]), NOW)
@@ -182,7 +211,7 @@ class SynonymFitTests(unittest.TestCase):
         _, without = score.fit(candidate, search(skills=["agentic ai"]), NOW)
         _, with_groups = score.fit(candidate, search(skills=["agentic ai"]), NOW, groups=groups)
         self.assertEqual(points(without, "skills"), 0)
-        self.assertEqual(points(with_groups, "skills"), 25)
+        self.assertEqual(points(with_groups, "skills"), 10)
 
 
 class GhostTests(unittest.TestCase):

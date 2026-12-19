@@ -143,9 +143,13 @@ class FreshnessTests(unittest.TestCase):
             ("404 page not found", 0, self.PLAIN, "closed"),
             ("The role is no longer accepting applications", 0, self.PLAIN, "closed"),
             ("This listing has expired", 0, self.PLAIN, "closed"),
-            ("Company's own posting: Data Engineer", 0, self.PLAIN, "verified_open"),
-            ("Company's own posting but the search found not found", 0, self.PLAIN, "unverified"),
-            ("Company's own posting, no longer accepting", 0, self.PLAIN, "closed"),
+            ("Engineer\nurl: x\n\nd\n\n== company's own posting (found via the apply link) ==\nEngineer\nurl: y\n\n"
+             + "d" * 300, 0, self.PLAIN, "verified_open"),
+            ("Engineer\nurl: x\n\nd\n\n== company's own posting ==\nnot found: no matching job", 0, self.PLAIN,
+             "unverified"),
+            ("Engineer\nurl: x\n\nd\n\n== company's own posting ==\nhttps://c.example/9 (found via a search). Not a "
+             "system with an open API: read it", 0, self.PLAIN, "unverified"),
+            ("== company's own posting (found via x) ==\nno longer accepting", 0, self.PLAIN, "closed"),
             (self.LONG, 0, "https://boards.greenhouse.io/acme/jobs/1", "verified_open"),
             (self.LONG, 0, "https://jobs.lever.co/acme/1", "verified_open"),
             ("x" * 299, 0, self.ATS, "unverified"),

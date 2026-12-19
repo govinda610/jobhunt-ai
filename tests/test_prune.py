@@ -77,6 +77,8 @@ class PruneRuleTests(PruneTestCase):
             ("old-archived", dict(status="archived", unseen_days=31)),
             ("old-new", dict(unseen_days=31)),
             ("recent-new", dict(unseen_days=5)),
+            ("old-but-open", dict(freshness="verified_open", unseen_days=60)),
+            ("skipped-but-open", dict(status="skipped", freshness="verified_open", unseen_days=60)),
             ("shortlisted", dict(status="shortlisted", unseen_days=90)),
             ("applying", dict(status="applying", unseen_days=90)),
             ("applied", dict(status="applied", unseen_days=90)),
@@ -88,9 +90,9 @@ class PruneRuleTests(PruneTestCase):
         data = self.ok("prune")
         self.assertEqual(data["deleted"], 5)
         self.assertEqual(data["kept_reasons"], {
-            "recent": 1, "shortlisted": 1, "applying": 1, "applied": 1, "application": 1, "labelled": 2,
+            "recent": 1, "shortlisted": 1, "applying": 1, "applied": 1, "application": 1, "labelled": 2, "open": 2,
         })
-        self.assertEqual(self.count("jobs"), 7)
+        self.assertEqual(self.count("jobs"), 9)
 
     def test_days_moves_the_line(self):
         self.make("older", unseen_days=45)

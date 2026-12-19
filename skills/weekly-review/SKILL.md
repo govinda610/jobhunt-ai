@@ -40,6 +40,9 @@ change only through an approved proposal.
 7. **Labels.** Block 12 counts the person's +1 and -1 labels by employer type and first source. When a pattern is clear
    (about ten labels or more on one side), propose one change: a role or skill for `[search]`, a synonym group, or a weight.
    Put it in a change file as in step 8. Never change a weight silently.
+7b. **Lessons.** Read this week's lines in `profile/lessons.md` (AGENTS rule 17). A lesson that recurs, or one fixed
+   only by hand each time, needs a lasting fix: a rule in preferences.toml, a skill step, or a jh change (AGENTS rule
+   18). Put it in the summary as a proposal.
 8. **Changes are proposals.** For any change to searches, weights, caps or modes, write `out/weekly/change-DATE.md` with the
    current value, the proposed value and the evidence (block and numbers). Then
    `jh act propose --kind profile_edit --target prefs:search --summary "ONE LINE CHANGE" --payload out/weekly/change-DATE.md --json`.

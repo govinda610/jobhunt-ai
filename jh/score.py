@@ -1,27 +1,33 @@
-"""Pure scoring: how well a job fits the user's search (fit), and how likely a posting is a ghost or a scam (ghost).
+"""Pure scoring: how well a job fits the person (fit), how likely a posting is a ghost or a scam (ghost), and what a job
+still lacks before it may be suggested (missing).
 
-Missing data never excludes a job: an unknown value scores a neutral half. Exclusions only on stated contradictions."""
+Missing data never excludes a job: an unknown value scores a neutral half. Exclusions only on stated contradictions.
+The weights, the value of each place and the exchange rates come from preferences.toml ([weights], [places], [fx]);
+the fit is scaled to 100 whatever the weights add up to."""
 
 import re
+from datetime import timedelta
 
-from jh import synonyms
+from jh import places, synonyms
+from jh.prefs import DEFAULTS
 from jh.synonyms import DEFAULT_GROUPS
 from jh.timeutil import parse
 
-ROLE_WEIGHT = 30
-SKILLS_WEIGHT = 25
-EXPERIENCE_WEIGHT = 10
-LOCATION_WEIGHT = 10
-PAY_WEIGHT = 10
-COMPANY_WEIGHT = 10
-RECENCY_WEIGHT = 5
+WEIGHTS = DEFAULTS["weights"]
 NEUTRAL = 0.5
+SKILLS_ENOUGH = 5         # this many of your skills in a posting is a full skills match
+WORK_ENOUGH = 3           # this many of your wanted kinds of work in a posting is a full work match (before judgment)
+RATING_GOOD = 4.3         # an employee rating at or above this earns the rating's full share
+AGENCY_FACTOR = 0.6       # an agency hides the employer: its company part counts this much
+REMOTE_UNSTATED = 0.8     # a remote job that does not say where it can be done from
+READY_DESCRIPTION = 400   # a description shorter than this was not really read
+READY_HOURS = 72          # an open check older than this is stale
 
 CONSULTANCY_TYPES = ("consultancy", "staffing")
 ASKS_FOR_MONEY = ("registration fee", "security deposit", "pay fees", "training fee", "refundable")
 TITLE_SIGNALS = ("walk-in", "urgent hiring", "multiple openings", "work from home", "earn")
 SHORT_DESCRIPTION = 200
-SEARCH_TERM_FIELDS = ("roles", "skills", "locations", "dealbreakers")
+SEARCH_TERM_FIELDS = ("roles", "skills", "work", "locations", "dealbreakers")
 JOB_TEXT_FIELDS = ("title", "description", "location")
 
 
@@ -33,16 +39,39 @@ def fit(job, search, now, groups=DEFAULT_GROUPS):
     excluded = exclusion(job, search)
     if excluded:
         return 0, [f"excluded: {excluded}"]
+    weights = {**WEIGHTS, **search.get("weights", {})}
     parts = [
-        role_part(job, search),
-        skills_part(job, search),
-        experience_part(job, search),
-        location_part(job, search),
-        pay_part(job, search),
-        company_part(job, search),
-        recency_part(job, now),
+        role_part(job, search, weights["role"]),
+        skills_part(job, search, weights["skills"]),
+        work_part(job, search, weights["work"]),
+        goals_part(job, weights["goals"]),
+        company_part(job, search, weights["company"]),
+        target_part(job, search, weights["target"]),
+        location_part(job, search, weights["location"]),
+        pay_part(job, search, weights["pay"]),
+        experience_part(job, search, weights["experience"]),
+        recency_part(job, now, weights["recency"]),
     ]
-    return sum(points for points, _ in parts), [reason for _, reason in parts]
+    total = sum(weights.values()) or 1
+    return int(100 * sum(points for points, _ in parts) / total + 0.5), [reason for _, reason in parts]
+
+
+def missing(job, now):
+    """What a job still lacks before it may be suggested to the person; [] when it is ready. `job` carries its
+    company's rated_at, culture and outlook as company_rated_at, company_culture, company_outlook."""
+    gaps = []
+    if not job.get("vetted_at") or len(job.get("description") or "") < READY_DESCRIPTION:
+        gaps.append("the full posting read (jh vet)")
+    checked = job.get("verified_at")
+    if job.get("freshness") != "verified_open" or not checked or now - parse(checked) > timedelta(hours=READY_HOURS):
+        gaps.append(f"an open check in the last {READY_HOURS} hours (jh vet)")
+    if not job.get("company_rated_at"):
+        gaps.append("the company's rating looked up (jh vet)")
+    if job.get("company_culture") is None or job.get("company_outlook") is None:
+        gaps.append("the company judged: culture and outlook (jh company set)")
+    if job.get("work_fit") is None or job.get("goal_fit") is None:
+        gaps.append("the job judged: work and goals (jh judge)")
+    return gaps
 
 
 def ghost(job, now):
@@ -78,11 +107,15 @@ def exclusion(job, search):
         return "company is on the avoid list"
     if country_outside(job, search):
         return f"{job['country']} is not in your countries and the job is not remote"
-    if pay_stated(job, search) and job["comp_max"] < search["comp_floor"]:
+    pay = pay_in_floor_currency(job, search)
+    if pay is not None and pay < search["comp_floor"]:
         return f"pay maximum is below your floor of {search['comp_floor']}"
     span = exp_span(job.get("exp_text"))
     if span is not None and span[0] > search["max_years"]:
         return f"needs {span[0]:g} years, above your maximum of {search['max_years']}"
+    if rated(job, search) and job["company_rating"] < search["min_rating"]:
+        return (f"employees rate the company {job['company_rating']:g}/5 on {job['company_reviews']} reviews, "
+                f"under your {search['min_rating']:g}")
     return None
 
 
@@ -93,23 +126,34 @@ def country_outside(job, search):
     return not job.get("remote") and not search["remote_ok"]
 
 
-def pay_stated(job, search):
-    """Pay counts only when it is in the currency the user's floor is set in."""
-    return job.get("comp_max") is not None and job.get("comp_currency") == search["comp_currency"]
+def pay_in_floor_currency(job, search):
+    """The stated pay maximum in the floor's currency; None when no pay is stated or its currency has no [fx] rate."""
+    if job.get("comp_max") is None:
+        return None
+    currency = job.get("comp_currency")
+    if currency == search["comp_currency"]:
+        return job["comp_max"]
+    rate = search.get("fx", {}).get(currency or "")
+    return job["comp_max"] * rate if rate else None
 
 
-def role_part(job, search):
+def rated(job, search):
+    """Whether the company has a rating on enough reviews to count; fewer reviews means unrated."""
+    return job.get("company_rating") is not None and (job.get("company_reviews") or 0) >= search["min_reviews"]
+
+
+def role_part(job, search, weight):
     roles = search["roles"]
     if not roles:
-        return scaled(ROLE_WEIGHT, NEUTRAL), f"role {scaled(ROLE_WEIGHT, NEUTRAL)}/{ROLE_WEIGHT}: no target roles set"
+        return scaled(weight, NEUTRAL), f"role {scaled(weight, NEUTRAL)}/{weight}: no target roles set"
     title_words = set(words(job.get("title")))
     best_role, best = max(((role, role_match(role, title_words)) for role in roles), key=lambda pair: pair[1])
-    points = scaled(ROLE_WEIGHT, best)
+    points = scaled(weight, best)
     if best == 1:
-        return points, f'role {points}/{ROLE_WEIGHT}: matches "{best_role}"'
+        return points, f'role {points}/{weight}: matches "{best_role}"'
     if best == 0:
-        return points, f"role 0/{ROLE_WEIGHT}: no target role words in the title"
-    return points, f'role {points}/{ROLE_WEIGHT}: some words of "{best_role}" are in the title'
+        return points, f"role 0/{weight}: no target role words in the title"
+    return points, f'role {points}/{weight}: some words of "{best_role}" are in the title'
 
 
 def role_match(role, title_words):
@@ -119,23 +163,103 @@ def role_match(role, title_words):
     return sum(1 for word in role_words if word in title_words) / len(role_words)
 
 
-def skills_part(job, search):
+def skills_part(job, search, weight):
     skills = search["skills"]
     if not skills:
-        return scaled(SKILLS_WEIGHT, NEUTRAL), f"skills {scaled(SKILLS_WEIGHT, NEUTRAL)}/{SKILLS_WEIGHT}: no skills set"
-    text = f"{job.get('title') or ''} {job.get('description') or ''}"
-    found = sum(1 for skill in skills if mentions(text, skill))
-    points = scaled(SKILLS_WEIGHT, found / len(skills))
-    return points, f"skills {points}/{SKILLS_WEIGHT}: {found} of {len(skills)} of your skills appear"
+        return scaled(weight, NEUTRAL), f"skills {scaled(weight, NEUTRAL)}/{weight}: no skills set"
+    found = terms_found(job, skills)
+    points = scaled(weight, min(1.0, len(found) / min(len(skills), SKILLS_ENOUGH)))
+    return points, f"skills {points}/{weight}: {len(found)} of your skills appear{listed(found)}"
 
 
-def experience_part(job, search):
+def work_part(job, search, weight):
+    """The agent's judgment of the work (0-5) once made; before that, your wanted kinds of work found in the posting."""
+    if job.get("work_fit") is not None:
+        points = scaled(weight, job["work_fit"] / 5)
+        return points, f"work {points}/{weight}: judged {job['work_fit']}/5"
+    if not search["work"]:
+        return scaled(weight, NEUTRAL), f"work {scaled(weight, NEUTRAL)}/{weight}: not judged yet, no kinds of work set"
+    found = terms_found(job, search["work"])
+    points = scaled(weight, min(1.0, len(found) / min(len(search["work"]), WORK_ENOUGH)))
+    return points, f"work {points}/{weight}: not judged yet; {len(found)} of your kinds of work appear{listed(found)}"
+
+
+def goals_part(job, weight):
+    if job.get("goal_fit") is None:
+        return scaled(weight, NEUTRAL), f"goals {scaled(weight, NEUTRAL)}/{weight}: not judged yet"
+    points = scaled(weight, job["goal_fit"] / 5)
+    return points, f"goals {points}/{weight}: judged {job['goal_fit']}/5"
+
+
+def company_part(job, search, weight):
+    """Employee rating, culture and outlook, a third each (unknown ones neutral); an agency counts less."""
+    if rated(job, search):
+        span = RATING_GOOD - search["min_rating"]
+        shares = [clamp((job["company_rating"] - search["min_rating"]) / span if span > 0 else 1.0)]
+        notes = [f"rated {job['company_rating']:g}/5 on {job['company_reviews']} reviews"]
+    else:
+        shares, notes = [NEUTRAL], ["unrated"]
+    for name in ("culture", "outlook"):
+        value = job.get(f"company_{name}")
+        shares.append(NEUTRAL if value is None else value / 5)
+        notes.append(f"{name} not judged" if value is None else f"{name} {value}/5")
+    fraction = sum(shares) / len(shares)
+    if (job.get("employer_type") or "").lower() in CONSULTANCY_TYPES:
+        fraction *= AGENCY_FACTOR
+        notes.append(f"an agency (x{AGENCY_FACTOR:g})")
+    points = scaled(weight, fraction)
+    return points, f"company {points}/{weight}: {', '.join(notes)}"
+
+
+def target_part(job, search, weight):
+    listed_company = (job.get("company") or "").lower() in {name.lower() for name in search["companies"]}
+    if listed_company or job.get("company_tier") == "target":
+        return weight, f"target {weight}/{weight}: a target company"
+    return 0, f"target 0/{weight}: not a target company"
+
+
+def location_part(job, search, weight):
+    """Your cities and remote work open to your home country count 1; elsewhere the country's [places] value."""
+    location = job.get("location") or ""
+    city = next((city for city in search["locations"] if city.lower() in location.lower()), None)
+    if city:
+        return weight, f"location {weight}/{weight}: in {city}"
+    home = search["home_country"]
+    if job.get("remote") and search["remote_ok"]:
+        scope = job.get("remote_scope") or places.remote_scope_of(location)
+        if scope in ("anywhere", home):
+            return weight, f"location {weight}/{weight}: remote, open to {home}"
+        if scope is None:
+            points = scaled(weight, REMOTE_UNSTATED)
+            return points, f"location {points}/{weight}: remote, but where from is not stated"
+        return place_points(scope, search, weight, f"remote only from {scope}")
+    country = job.get("country") or places.country_of(location)
+    if country is None:
+        reason = "not stated" if not location else f"{location}: country unknown"
+        return scaled(weight, NEUTRAL), f"location {scaled(weight, NEUTRAL)}/{weight}: {reason}"
+    return place_points(country, search, weight, f"in {country}" + (f" ({location})" if location else ""))
+
+
+def place_points(country, search, weight, what):
+    known = search["places"]
+    value = known.get(country, known.get("other", NEUTRAL))
+    points = scaled(weight, value)
+    return points, f"location {points}/{weight}: {what}, worth {value:g}"
+
+
+def pay_part(job, search, weight):
+    pay = pay_in_floor_currency(job, search)
+    if pay is not None and pay >= search["comp_floor"]:
+        return weight, f"pay {weight}/{weight}: stated and above your floor"
+    return scaled(weight, NEUTRAL), f"pay {scaled(weight, NEUTRAL)}/{weight}: not stated"
+
+
+def experience_part(job, search, weight):
     span = exp_span(job.get("exp_text"))
     if span is None:
-        return scaled(EXPERIENCE_WEIGHT, NEUTRAL), f"experience {scaled(EXPERIENCE_WEIGHT, NEUTRAL)}/{EXPERIENCE_WEIGHT}: not stated"
-    fraction = experience_fraction(span, search)
-    points = scaled(EXPERIENCE_WEIGHT, fraction)
-    return points, f"experience {points}/{EXPERIENCE_WEIGHT}: asks {span[0]:g}-{span[1]:g} years"
+        return scaled(weight, NEUTRAL), f"experience {scaled(weight, NEUTRAL)}/{weight}: not stated"
+    points = scaled(weight, experience_fraction(span, search))
+    return points, f"experience {points}/{weight}: asks {span[0]:g}-{span[1]:g} years"
 
 
 def experience_fraction(span, search):
@@ -146,38 +270,12 @@ def experience_fraction(span, search):
     return NEUTRAL if gap <= 2 else 0.0
 
 
-def location_part(job, search):
-    location = job.get("location") or ""
-    city = next((city for city in search["locations"] if city.lower() in location.lower()), None)
-    if city:
-        return scaled(LOCATION_WEIGHT, 1), f"location {scaled(LOCATION_WEIGHT, 1)}/{LOCATION_WEIGHT}: in {city}"
-    if job.get("remote") and search["remote_ok"]:
-        return scaled(LOCATION_WEIGHT, 1), f"location {scaled(LOCATION_WEIGHT, 1)}/{LOCATION_WEIGHT}: remote is fine"
-    if not location and not job.get("remote"):
-        return scaled(LOCATION_WEIGHT, NEUTRAL), f"location {scaled(LOCATION_WEIGHT, NEUTRAL)}/{LOCATION_WEIGHT}: not stated"
-    return scaled(LOCATION_WEIGHT, 0.2), f"location {scaled(LOCATION_WEIGHT, 0.2)}/{LOCATION_WEIGHT}: not a preferred place"
-
-
-def pay_part(job, search):
-    if pay_stated(job, search) and job["comp_max"] >= search["comp_floor"]:
-        return PAY_WEIGHT, f"pay {PAY_WEIGHT}/{PAY_WEIGHT}: stated and above your floor"
-    return scaled(PAY_WEIGHT, NEUTRAL), f"pay {scaled(PAY_WEIGHT, NEUTRAL)}/{PAY_WEIGHT}: not stated"
-
-
-def company_part(job, search):
-    listed = (job.get("company") or "").lower() in {name.lower() for name in search["companies"]}
-    if listed or job.get("company_tier") == "target":
-        return COMPANY_WEIGHT, f"company {COMPANY_WEIGHT}/{COMPANY_WEIGHT}: a target company"
-    return scaled(COMPANY_WEIGHT, NEUTRAL), f"company {scaled(COMPANY_WEIGHT, NEUTRAL)}/{COMPANY_WEIGHT}: not on your list"
-
-
-def recency_part(job, now):
+def recency_part(job, now, weight):
     age = age_days(job.get("posted_at"), now)
     if age is None:
-        return scaled(RECENCY_WEIGHT, NEUTRAL), f"recency {scaled(RECENCY_WEIGHT, NEUTRAL)}/{RECENCY_WEIGHT}: posting date unknown"
-    fraction = recency_fraction(age)
-    points = scaled(RECENCY_WEIGHT, fraction)
-    return points, f"recency {points}/{RECENCY_WEIGHT}: posted {age} days ago"
+        return scaled(weight, NEUTRAL), f"recency {scaled(weight, NEUTRAL)}/{weight}: posting date unknown"
+    points = scaled(weight, recency_fraction(age))
+    return points, f"recency {points}/{weight}: posted {age} days ago"
 
 
 def recency_fraction(age):
@@ -188,6 +286,19 @@ def recency_fraction(age):
     if age <= 30:
         return 0.4
     return 0.2
+
+
+def terms_found(job, terms):
+    text = f"{job.get('title') or ''} {job.get('description') or ''}"
+    return [term for term in terms if mentions(text, term)]
+
+
+def listed(found):
+    return f" ({', '.join(found[:6])})" if found else ""
+
+
+def clamp(value):
+    return max(0.0, min(1.0, value))
 
 
 def age_signal(job, now):

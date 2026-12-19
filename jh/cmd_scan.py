@@ -4,14 +4,14 @@ Each `ws` call runs outside any database write transaction: a scan or verify ope
 bot's own `jh` commands are not blocked while a slow page check is running."""
 
 import fcntl
-import json
 import os
 import shlex
 import sys
 from collections import Counter
 from datetime import timedelta
 
-from jh import act, jobs_store as store, prefs as preferences, score, sources, synonyms, wsparse
+from jh import act, jobs_store as store, prefs as preferences, sources, wsparse
+from jh.vetting import rescore_if_changed, score_job, scoring_inputs
 from jh.shared import UsageError, emit, open_db, require_workspace
 from jh.timeutil import iso, utc_now
 
@@ -50,7 +50,7 @@ def acquire_scan_lock(home):
 
 def run_scan(home, only, no_verify, dry_run, wake_if):
     now = utc_now()
-    search = preferences.load(home)["search"]
+    search, _ = scoring_inputs(home)
     state = sources.read_state(home)
     report = {"sources": {}, "failed": [], "above_bar": [], "dry_run": dry_run}
     new_by_source = {}
@@ -134,7 +134,8 @@ def assess_unscored(home, search, verify, now):
     Returns the jobs that still clear the bar. Each job is written in its own short transaction."""
     with open_db(home) as conn:
         job_ids = [row["id"] for row in conn.execute("SELECT id FROM jobs WHERE fit IS NULL ORDER BY id")]
-    groups = synonyms.load_groups(home)
+    rescore_if_changed(home, now)  # after collecting the unscored ones: it scores them too
+    _, groups = scoring_inputs(home)
     candidates = []
     for job_id in job_ids:
         with open_db(home) as conn:
@@ -160,32 +161,14 @@ def clears_bar(job, search):
 
 def wake(above_bar):
     titles = ", ".join(job["title"] for job in above_bar[:3])
-    summary = f"{len(above_bar)} new jobs above the bar: {titles}"
+    send_wake(f"{len(above_bar)} new jobs above the bar: {titles}")
+
+
+def send_wake(summary):
     argv = shlex.split(os.environ.get("JH_WAKE_CMD", DEFAULT_WAKE_COMMAND)) + [summary]
     code, _, stderr = sources.run_command(argv)
     if code != 0:
         raise UsageError(f"wake command exited {code}: {stderr.strip()}")
-
-
-def job_with_company(conn, job_id):
-    row = conn.execute(
-        """SELECT j.*, c.name AS company, c.tier AS company_tier, c.employer_type
-           FROM jobs j LEFT JOIN companies c ON c.id = j.company_id WHERE j.id = ?""",
-        (job_id,),
-    ).fetchone()
-    return dict(row)
-
-
-def score_job(conn, job_id, search, now, groups):
-    """Store fit, ghost and their reasons for one job. Returns the job with those values."""
-    job = job_with_company(conn, job_id)
-    if job["comp_max"] is None:
-        job.update(wsparse.parse_pay(job["comp_text"]))
-    fit_score, fit_reasons = score.fit(job, search, now, groups)
-    ghost_score, ghost_reasons = score.ghost(job, now)
-    reasons = json.dumps({"fit": fit_reasons, "ghost": ghost_reasons})
-    store.update_row(conn, "jobs", job_id, {"fit": fit_score, "ghost": ghost_score, "reasons": reasons})
-    return {**job, "fit": fit_score, "ghost": ghost_score}
 
 
 def verify_job_id(home, job_id, now):
@@ -197,14 +180,17 @@ def verify_job(conn, job, now):
     """Ask ws whether a job page is still open and store the answer: the posting first, and only when that is unclear
     the slower check that also finds the company's own posting. A failed check stores nothing.
     The ws call comes before any write, so it does not hold the database write lock."""
-    url = job["canonical_url"]
+    url = job["employer_url"] or job["canonical_url"]  # the company's own posting once vetting found it
     code, output, _ = sources.run_command(sources.ws_command("jobs", "--url", url))  # the posting itself: quick
-    freshness, reason = wsparse.judge_freshness(output, code, url)
-    if freshness == "unverified":  # unclear: also look for the company's own posting, which takes longer
+    judged = wsparse.judge_posting(output, code, url)
+    if judged["freshness"] == "unverified":  # unclear: also look for the company's own posting, which takes longer
+        url = job["canonical_url"]
         code, output, _ = sources.run_command(sources.ws_command("jobs", "--url", url, "--follow"))
-        freshness, reason = wsparse.judge_freshness(output, code, url)
+        judged = wsparse.judge_posting(output, code, url)
+    freshness, reason = judged["freshness"], judged["reason"]
     if code == 0:
-        store.update_row(conn, "jobs", job["id"], {"freshness": freshness, "verified_at": iso(now)})
+        store.update_row(conn, "jobs", job["id"], {"freshness": freshness, "verified_at": iso(now),
+                                                   "verified_where": judged["where"]})
         if freshness == "closed" and job["freshness"] != "closed":
             log_closed_application(conn, job, reason)
     return {"id": job["id"], "freshness": freshness, "reason": reason}
@@ -287,6 +273,8 @@ def keep_reason(job, cutoff):
         return "labelled"
     if job["freshness"] in DEAD_FRESHNESS:
         return None
+    if job["freshness"] == "verified_open":  # every job still open is kept, seen lately or not
+        return "open"
     if job["last_seen"] >= cutoff:
         return "recent"
     return None
@@ -317,8 +305,7 @@ def cmd_score(args):
     if sum([args.job_id is not None, args.unscored, args.all]) != 1:
         raise UsageError("give exactly one of JOB_ID, --unscored or --all")
     home = require_workspace(args)
-    search = preferences.load(home)["search"]
-    groups = synonyms.load_groups(home)
+    search, groups = scoring_inputs(home)
     now = utc_now()
     with open_db(home) as conn:
         if args.job_id is not None:

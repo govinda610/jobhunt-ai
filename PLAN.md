@@ -255,6 +255,17 @@ in the weekly-review skill.
   skills overlap with the master CV, experience, location/country preference, comp vs target, company preference
   and employer type, warm-path bonus (from the People engine), recency. Hand-set weights; the weekly review
   proposes one change at a time for the user to approve.
+  **Since Dec 2026 (vetting):** ten parts with weights in `[weights]` of preferences.toml (role, skills, work, goals,
+  company, target, location, pay, experience, recency). `work` and `goals` are the agent's 0-5 judgments
+  (`jh judge`) of the whole posting against the person's goals in `profile/strategy.md`; `company` averages the
+  employee rating, the agent's culture and outlook judgments (`jh company set culture= outlook=`), x0.6 for agencies.
+  Places are valued by `[places]` (country code -> 0-1); a remote job open only to one country counts as that
+  country (`remote_scope`). Extra exclusions: rating under `min_rating` on `min_reviews`+ reviews, pay under the
+  floor after `[fx]`. Any change to preferences or synonyms rescores every job (`meta.scored_with`).
+  **Suggestable = `jh list --ready`:** whole posting read (`jh vet`), open within 72 h and where (employer/board),
+  company rated, both judgments in. `jh act propose --kind apply` refuses other jobs unless `--force REASON`.
+  Every still-open job is kept by `jh prune`. The bot may edit its own skills, rules and jh (AGENTS rule 18),
+  tests first, committed locally in its clone; those commits reach GitHub only after review.
 - **Ghost 0-100** (India-calibrated, from career-ops-india's idea): age past 45/60 days, reposted under new ids,
   not on the employer's board, dead apply link, same role at several consultancies for months, no comp + vague
   role, layoff or freeze news. Shown, never silently hiding a job in `ask` mode.

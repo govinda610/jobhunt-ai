@@ -13,6 +13,9 @@ from pathlib import Path
 import sqlite3
 
 REPO = Path(__file__).resolve().parent.parent
+OPEN_PAGE = ("Role\nurl: https://example.com/1\n\nAbout the role\n\n"
+             "== company's own posting (found via the page's apply link) ==\n"
+             "Role \u00b7 Acme\nurl: https://boards.greenhouse.io/acme/jobs/1\n\n" + "We build things. " * 30)
 FIXTURE = REPO / "tests" / "fixtures" / "ws_jobs_sample.txt"
 NAUKRI_URL = "https://www.naukri.com/job-listings-ai-ml-engineer-optum-hyderabad-pune-bengaluru-5-to-10-years-171226038977"
 
@@ -124,8 +127,8 @@ class ScanStorageTests(ScanTestCase):
         self.assertTrue(json.loads(job["reasons"])["fit"])
 
     def test_verification_runs_for_new_jobs_that_clear_the_bar(self):
-        self.write_preferences('roles = ["ai ml engineer"]\nfit_bar = 60\n')
-        (self.fake_dir / f"follow-{NAUKRI_URL.rsplit('/', 1)[1]}").write_text("Company's own posting: Optum")
+        self.write_preferences('roles = ["ai ml engineer"]\nfit_bar = 55\n')
+        (self.fake_dir / f"follow-{NAUKRI_URL.rsplit('/', 1)[1]}").write_text(OPEN_PAGE)
         self.scan()
         job = self.row("SELECT freshness, verified_at FROM jobs WHERE canonical_url = ?", (NAUKRI_URL,))
         self.assertEqual(job["freshness"], "verified_open")
@@ -133,19 +136,19 @@ class ScanStorageTests(ScanTestCase):
 
     def test_jobs_below_the_bar_are_not_verified(self):
         # Checking a page is slow; a scan of many new jobs must not spend it on jobs nobody will see.
-        self.write_preferences('roles = ["ai ml engineer"]\nfit_bar = 60\n')
+        self.write_preferences('roles = ["ai ml engineer"]\nfit_bar = 55\n')
         for job in ScanStorageTests.fixture_urls():
-            (self.fake_dir / f"follow-{job.rsplit('/', 1)[1]}").write_text("Company's own posting")
+            (self.fake_dir / f"follow-{job.rstrip('/').rsplit('/', 1)[1]}").write_text(OPEN_PAGE)
         self.scan()
         checked = {job["id"] for job in self.query("SELECT id FROM jobs WHERE verified_at IS NOT NULL")}
-        above = {job["id"] for job in self.query("SELECT id FROM jobs WHERE fit >= 60")}
+        above = {job["id"] for job in self.query("SELECT id FROM jobs WHERE fit >= 55")}
         self.assertTrue(checked)
         self.assertEqual(checked, above)
         self.assertLess(len(checked), self.job_count())
 
     def test_jobs_a_stopped_scan_left_unscored_are_scored_by_the_next(self):
         self.ok("add", "https://example.com/jobs/1", "--title", "Ai Ml Engineer", "--company", "Acme")
-        self.write_preferences('roles = ["ai ml engineer"]\nfit_bar = 60\n')
+        self.write_preferences('roles = ["ai ml engineer"]\nfit_bar = 55\n')
         data = self.scan("--no-verify")
         left_over = self.row("SELECT id, fit FROM jobs WHERE canonical_url = 'https://example.com/jobs/1'")
         self.assertIsNotNone(left_over["fit"])
@@ -232,10 +235,10 @@ class ScoreCommandTests(ScanTestCase):
                 "--description-file", str(description))
         self.write_preferences('skills = ["agentic ai"]\n')
         self.assertEqual(self.ok("score", "--all")["scored"], 1)
-        self.assertIn("skills 0/25", self.row("SELECT reasons FROM jobs")["reasons"])
+        self.assertIn("skills 0/10", self.row("SELECT reasons FROM jobs")["reasons"])
         (self.home / "profile" / "synonyms.toml").write_text('groups = [["agentic ai", "ai agents"]]\n')
         self.ok("score", "--all")
-        self.assertIn("skills 25/25", self.row("SELECT reasons FROM jobs")["reasons"])
+        self.assertIn("skills 10/10", self.row("SELECT reasons FROM jobs")["reasons"])
 
     def test_score_needs_exactly_one_of_a_job_unscored_or_all(self):
         self.assertEqual(self.call("score")[0], 1)
