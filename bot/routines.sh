@@ -38,6 +38,10 @@ r backup --cron "0 2 * * *" --run "sh $repo/scripts/backup.sh $workspace $backup
 r backup-drive --cron "30 3 * * 0" --run "sh $repo/scripts/backup_drive.sh $backups jobhuntai-backups-$bot 8" --timeout 15m
 # The bot's recent steps (thinking, commands, results) as a page: pots page link activity. No model call.
 r activity --every 2m --run "python3 $repo/scripts/activity_page.py $pots_home/bots/$bot/bot.sqlite $pots_home/bots/$bot/pages/activity"
+# Approvals audit: an outward browser action (send, submit, post, pay, connect) with no approval behind it messages the
+# person and wakes the bot. Reads only new lines of the browser's action log; silent when nothing happened. Off with
+# [audit] action_log = "" in profile/preferences.toml, or: pots routine remove audit --bot BOT.
+r audit --every 15m --run "jh act audit --wake" --timeout 2m
 # Keep the bot on a model that answers.
 r model-fallback --every 30m --run "python3 $repo/scripts/model_fallback.py --bot-json $pots_home/bots/$bot/bot.json --chain '$chain'" --timeout 10m
 

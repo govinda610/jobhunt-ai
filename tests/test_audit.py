@@ -1,0 +1,136 @@
+"""Tests for jh/audit.py: outward browser actions with no approval behind them."""
+
+import json
+import sqlite3
+import tempfile
+import unittest
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
+
+from jh import audit, db
+from jh.shared import open_db
+from jh.timeutil import iso
+
+NOW = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+
+
+def stamp(minutes):
+    return (NOW + timedelta(minutes=minutes)).isoformat(timespec="seconds")
+
+
+def at(minutes):
+    """A time as jh stores it."""
+    return iso(NOW + timedelta(minutes=minutes))
+
+
+def click(minutes, name, client="career", outcome="ok", url="https://www.linkedin.com/in/someone/"):
+    return {"time": stamp(minutes), "client": client, "tool": "browser_click", "url": url, "outcome": outcome,
+            "role": "button", "name": name}
+
+
+def unasked(minutes, action, client="career", url="https://www.linkedin.com/messaging/thread/1/"):
+    return {"time": stamp(minutes), "client": client, "tool": "browser_click", "url": url, "outcome": "unasked",
+            "gated": False, "action": action}
+
+
+class AuditTests(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with open_db(self.home):
+            pass
+        self.log = self.home / "browser-actions.jsonl"
+        self.log.write_text("")
+        self.settings = {"action_log": str(self.log), "client": "career"}
+
+    def write(self, *rows):
+        with self.log.open("a") as file:
+            for row in rows:
+                file.write(json.dumps(row) + "\n")
+
+    def approval(self, approved_minutes, done_minutes=None, kind="message"):
+        with closing(sqlite3.connect(self.home / db.DB_FILENAME)) as conn, conn:
+            conn.execute("""INSERT INTO events (created_at, direction, kind, target, state, approved_by, approved_at,
+                            done_at, expires_at) VALUES (?, 'out', ?, 'contact:1', ?, 'telegram:1', ?, ?, ?)""",
+                         (at(approved_minutes - 5), kind, "done" if done_minutes is not None else "approved",
+                          at(approved_minutes), None if done_minutes is None else at(done_minutes),
+                          at(approved_minutes + 48 * 60)))
+
+    def run_audit(self):
+        return audit.run(self.home, self.settings, 48, now=NOW + timedelta(hours=1))
+
+    def test_the_first_run_only_starts_watching(self):
+        self.write(unasked(-30, 'click [5] button "Send"'))
+        result = self.run_audit()
+        self.assertTrue(result["started"])
+        self.assertEqual(result["uncovered"], [])
+        self.write(unasked(10, 'click [5] button "Send"'))
+        self.assertEqual(len(self.run_audit()["uncovered"]), 1)
+
+    def test_nothing_happened_means_nothing_to_report(self):
+        self.run_audit()
+        result = self.run_audit()
+        self.assertEqual((result["checked"], result["outward"], result["uncovered"]), (0, 0, []))
+
+    def test_an_unapproved_send_is_reported_once(self):
+        self.run_audit()
+        self.write(unasked(5, 'click [5] button "Send"'))
+        [found] = self.run_audit()["uncovered"]
+        self.assertEqual((found["site"], found["what"]), ("www.linkedin.com", 'click [5] button "Send"'))
+        self.assertEqual(self.run_audit()["uncovered"], [])
+
+    def test_an_approved_action_in_progress_covers_it(self):
+        self.run_audit()
+        self.approval(0)
+        self.write(unasked(5, 'click [9] button "Submit application"'))
+        self.assertEqual(self.run_audit()["uncovered"], [])
+
+    def test_an_approval_long_done_covers_nothing_later(self):
+        self.run_audit()
+        self.approval(-120, done_minutes=-100)
+        self.write(unasked(5, 'click [5] button "Send"'))
+        self.assertEqual(len(self.run_audit()["uncovered"]), 1)
+
+    def test_ordinary_and_other_clients_actions_are_ignored(self):
+        self.run_audit()
+        self.write(click(1, "Jobs"), click(2, "Posts"), click(3, "Send", client="someone-else"),
+                   unasked(4, 'press Enter in searchbox "Search" (may send what was typed: \'ml jobs\')'),
+                   unasked(5, 'click [3] button "Apply filters"'), click(6, "Connect", outcome="error"))
+        result = self.run_audit()
+        self.assertEqual((result["outward"], result["uncovered"]), (0, []))
+
+    def test_a_message_sent_with_enter_counts_whatever_it_says(self):
+        self.run_audit()
+        self.write(unasked(5, 'press Enter in textbox "Write a message" (may send what was typed: \'still searching, '
+                              'can we sort it?\')'))
+        self.assertEqual(len(self.run_audit()["uncovered"]), 1)
+
+    def test_a_connect_click_counts_even_though_the_browser_does_not_flag_it(self):
+        self.run_audit()
+        self.write(click(5, "Connect"))
+        self.assertEqual([item["what"] for item in self.run_audit()["uncovered"]], ["Connect"])
+
+    def test_a_rotated_log_is_read_from_its_start(self):
+        self.write(*[click(minute, "Jobs") for minute in range(-60, -40)])
+        self.run_audit()
+        self.log.write_text(json.dumps(unasked(5, 'click [5] button "Send"')) + "\n")
+        self.assertEqual(len(self.run_audit()["uncovered"]), 1)
+
+    def test_the_alert_goes_to_each_telegram_approver(self):
+        secrets = self.home / "telegram.env"
+        secrets.write_text("TELEGRAM_BOT_TOKEN='123:abc'\n")
+        with mock.patch("urllib.request.urlopen", mock.mock_open()) as opened:
+            reached = audit.telegram_alert(secrets, ["telegram:@42", "email:x@y.z"], "AUDIT: hi")
+        self.assertEqual(reached, ["telegram:@42"])
+        url, body = opened.call_args.args[:2]
+        self.assertEqual(url, "https://api.telegram.org/bot123:abc/sendMessage")
+        self.assertIn(b"chat_id=42", body)
+
+    def test_off_when_no_log_is_configured(self):
+        result = audit.run(self.home, {"action_log": "", "client": "career"}, 48, now=NOW)
+        self.assertEqual(result, {"off": "no [audit] action_log in preferences.toml"})
+
+
+if __name__ == "__main__":
+    unittest.main()

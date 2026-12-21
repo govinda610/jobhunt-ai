@@ -67,6 +67,11 @@ template = ""             # your usual template id (jh resume templates); empty 
 page = "template"         # "template" (its own size), "A4", "Letter", or "by-country" (A4 except US and Canada)
 overflow = "ask"          # past one page: "ask" (show the options), "drop-bullets" (weakest first) or "shrink" (smaller type)
 
+[audit]                   # approvals audit (jh act audit): outward browser actions with no approval behind them
+action_log = ""           # the browser's action log (web-search-mcp state/browser-actions.jsonl); "" = off
+client = "career"         # this bot's name in that log: WS_SESSION in the bot's environment
+telegram_secrets = ""     # also message the approvers directly, with the token in this file (TELEGRAM_BOT_TOKEN=...)
+
 [caps]                    # max approved-or-done per kind per UTC day
 apply = 5
 message = 15
@@ -87,7 +92,7 @@ def load(home):
     with (home / PREFERENCES_RELATIVE_PATH).open("rb") as file:
         user = tomllib.load(file)
     merged = {**DEFAULTS, **user}
-    for table in ("modes", "caps", "search", "weights", "places", "fx", "resume"):
+    for table in ("modes", "caps", "search", "weights", "places", "fx", "resume", "audit"):
         merged[table] = {**DEFAULTS[table], **user.get(table, {})}
     if merged["click_log"]:
         merged["click_log"] = str(home / merged["click_log"])  # relative to the workspace; an absolute path stays

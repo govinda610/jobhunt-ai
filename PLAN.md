@@ -249,6 +249,7 @@ jh resume templates|render|check         resumes: content (JSON Resume, **bold**
                                          against the master CV + likeness to an original PDF
 jh print HTML --out PDF                  any self-contained HTML (invoices) to PDF with the same Chrome
 jh act propose|approve|done|list         approvals: modes, never-auto, caps, cooldowns, 48 h expiry, idempotency
+jh act audit [--wake]                    outward browser actions (send, submit, post, pay, connect) no approval covers
 ```
 
 Resumes: the agent edits only content; `jh resume render` fills a template and prints it (no hand-made HTML, so a
@@ -346,9 +347,13 @@ summarise; they never hold urgent things back.
   runs `jh act propose`, and sends a Telegram message with Approve / Edit / Skip buttons whose `callback_data` is
   `jh:<id>:<choice>`; a batch or a multi-field choice uses a Pots page. `jh act approve` accepts only the person's
   allowlisted Telegram id, and an approval expires after 48 h (an expired one re-verifies instead of acting).
-- **Hard gate in the browser.** web-search-mcp already blocks consequential clicks (submit, apply, send...). Small
-  `ws` change: a mode where a click passes only if `jh act` has approved that exact target (a short-lived approvals
-  file). One human approval, still a hard stop if the model slips. For `auto` kinds the gate is open.
+- **Audit after the fact, not a second gate in the browser** (decided 2026-12-21). A per-click pass was rejected: the
+  browser's consequential-word test is both too broad (search forms' "Submit", "Apply filters") and too narrow (no
+  "Connect"), and asking twice hung work. The server runs `BROWSER_CONFIRM=never`, but logs each action it would have
+  asked about as `outcome: "unasked"` in `state/browser-actions.jsonl`. The `audit` routine (`jh act audit --wake`,
+  every 15 min) reads only the lines added since its last run and only this bot's (`WS_SESSION`), and for an
+  outward action with no approval in progress at that time it messages the approvers directly and wakes the bot. No
+  activity, no lines, no message. Stop it with `pots routine remove audit` or `[audit] action_log = ""`.
 - **Never auto, whatever the setting:** first messages to people the user knows, referral asks, anything public
   (posts, comments), email beyond logistics, accepting or declining offers, negotiation messages, anything that
   costs money (Upwork connects, paid InMail), self-identification answers not in `answers.toml`.

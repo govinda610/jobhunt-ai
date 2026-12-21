@@ -11,7 +11,9 @@ import sys
 import importlib
 from contextlib import closing
 
-from jh import act, db, prefs, vetting
+from jh import act, audit, db, prefs, vetting
+from jh.cmd_scan import send_wake
+from jh.cmd_tools import print_and_exit
 from jh.timeutil import utc_now
 from jh.shared import JhArgumentParser, UsageError, emit, fail, home_from, open_db, require_workspace
 
@@ -114,6 +116,24 @@ def cmd_act_log(args):
         return act.log_event(conn, args.kind, args.target, args.summary)
 
 
+def cmd_act_audit(args):
+    home = require_workspace(args)
+    settings = prefs.load(home)
+    result = audit.run(home, settings["audit"], settings["approval_ttl_hours"], utc_now())
+    if not result.get("uncovered"):
+        return result
+    text = audit.summary(result)
+    if args.wake:
+        if settings["audit"]["telegram_secrets"]:
+            try:  # the person hears of it even when the bot is down; the wake below still runs if this fails
+                result["told"] = audit.telegram_alert(settings["audit"]["telegram_secrets"], settings["approvers"], text)
+            except OSError as error:
+                result["told_error"] = str(error)
+        send_wake(text)
+        return result
+    print_and_exit(result, args.json, code=2)
+
+
 def build_parser():
     parser = JhArgumentParser(prog="jh", description="JobHunt AI workspace CLI.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -158,6 +178,12 @@ def build_parser():
     log.add_argument("--target")
     log.add_argument("--summary")
     log.set_defaults(handler=cmd_act_log)
+
+    checker = actions.add_parser("audit", parents=[common],
+                                 help="outward browser actions since the last run that no approval covers")
+    checker.add_argument("--wake", action="store_true",
+                         help="when there are any: message the approvers ([audit] telegram_secrets), wake the bot, exit 0")
+    checker.set_defaults(handler=cmd_act_audit)
 
     for name in COMMAND_MODULES:
         importlib.import_module(f"jh.{name}").register(commands, common)

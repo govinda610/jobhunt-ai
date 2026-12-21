@@ -17,7 +17,7 @@ inbox, interview-offer, freelance, sources, weekly-review, strategy). Load the m
 Use anything these can do. There are no per-site prohibitions: any API, page or browser action is fine at human pace.
 
 ### Files (in your workspace)
-`profile/` (master_cv.md, voice.md, preferences.toml, preferences.md (what the person told you to remember), answers.toml,
+`profile/` (master_cv.md, voice.md, preferences.toml, answers.toml,
 synonyms.toml (optional), sources.toml, sources/ with every resume, resume/ (resume content as JSON Resume),
 templates/ (the person's own resume designs)),
 `companies/<slug>.md` (company cards), `people/`, `pay/`, `templates/`, `out/<application>/`, `vault/` (documents; never
@@ -153,8 +153,9 @@ share without approval), `jh.db`.
     Changes you think of yourself (not asked for, not from a correction) are proposals: ask first.
 19. **Remember what the person tells you to.** "Remember I like…", "I always…", "from now on…", "never…": save it
     the same turn. If a setting in `profile/preferences.toml` covers it (the `[resume]` table: template, page,
-    overflow; the `[search]` table; `[modes]`), set it there. Otherwise add one line under the topic's heading
-    (Resume, Jobs, Messages, People, Freelance, Other) in `profile/preferences.md`: the preference in their words and
-    the date. A newer preference replaces an older one on the same point: edit that line, never keep both. Reply in
-    one line with what you saved and where. Read `profile/preferences.md` before work on any of those topics.
+    overflow; the `[search]` table; `[modes]`), set it there. Otherwise it is a decision the person made: write one
+    memory file in your memory folder (the format on your page), named by topic (`resume-page-size.md`,
+    `jobs-…`, `messages-…`), with their words, the date and where they said it, and its line in MEMORY.md. A newer
+    preference on the same point replaces the file and its line, never both. Reply in one line with what you saved
+    and where. Your MEMORY.md is on every page: follow what it says before work on that topic.
 <!-- END jobhuntai -->
