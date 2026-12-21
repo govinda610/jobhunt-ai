@@ -62,6 +62,11 @@ other = 0.3               # any country not listed
 
 [fx]                      # comp_currency per unit of another currency, to compare pay stated in it (INR per USD...)
 
+[resume]                  # how resumes are made; the bot sets these when you state a preference
+template = ""             # your usual template id (jh resume templates); empty = pick per job from your own templates
+page = "template"         # "template" (its own size), "A4", "Letter", or "by-country" (A4 except US and Canada)
+overflow = "ask"          # past one page: "ask" (show the options), "drop-bullets" (weakest first) or "shrink" (smaller type)
+
 [caps]                    # max approved-or-done per kind per UTC day
 apply = 5
 message = 15
@@ -82,7 +87,7 @@ def load(home):
     with (home / PREFERENCES_RELATIVE_PATH).open("rb") as file:
         user = tomllib.load(file)
     merged = {**DEFAULTS, **user}
-    for table in ("modes", "caps", "search", "weights", "places", "fx"):
+    for table in ("modes", "caps", "search", "weights", "places", "fx", "resume"):
         merged[table] = {**DEFAULTS[table], **user.get(table, {})}
     if merged["click_log"]:
         merged["click_log"] = str(home / merged["click_log"])  # relative to the workspace; an absolute path stays

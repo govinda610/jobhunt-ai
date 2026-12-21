@@ -1,0 +1,57 @@
+{
+  "basics": {
+    "name": "Asha Verma",
+    "label": "Machine Learning Engineer · LLM Systems",
+    "email": "asha.verma@example.com",
+    "phone": "+91 98765 43210",
+    "url": "https://example.com",
+    "summary": "Machine learning engineer with 6 years building **production ML and LLM systems** for payments and retail. Ships retrieval, ranking and forecasting models end to end, from data pipelines to monitored services.",
+    "location": {"city": "Pune", "countryCode": "IN"},
+    "profiles": [
+      {"network": "LinkedIn", "username": "asha-verma-example", "url": "https://www.linkedin.com/in/asha-verma-example/"},
+      {"network": "GitHub", "username": "asha-example", "url": "https://github.com/asha-example"}
+    ]
+  },
+  "work": [
+    {
+      "name": "Northwind Payments",
+      "position": "Senior Machine Learning Engineer",
+      "location": "Pune, India",
+      "startDate": "2023-04",
+      "endDate": "",
+      "highlights": [
+        "Built a **retrieval-augmented support assistant** over 40,000 policy pages; resolved **31% of tickets** without an agent.",
+        "Cut fraud-model latency from **180 ms to 45 ms** by distilling a gradient-boosted ensemble into a small network.",
+        "Set up **offline and online evaluation** for every model release, catching two regressions before launch."
+      ]
+    },
+    {
+      "name": "Contoso Retail",
+      "position": "Machine Learning Engineer",
+      "location": "Bengaluru, India",
+      "startDate": "2020-07",
+      "endDate": "2023-03",
+      "highlights": [
+        "Designed a **demand-forecasting** service for 1,200 stores; forecast error fell **18%** against the old baseline.",
+        "Moved feature pipelines to **Spark on Kubernetes**, halving the nightly run time.",
+        "Mentored four analysts into ML roles through a weekly reading group."
+      ]
+    }
+  ],
+  "projects": [
+    {"name": "Open Eval Kit", "description": "A small library for regression-testing LLM prompts in CI; 600 stars on GitHub."},
+    {"name": "Hindi OCR Benchmark", "description": "A public benchmark of 5,000 scanned Hindi forms with baseline models."}
+  ],
+  "skills": [
+    {"name": "Machine learning", "keywords": ["PyTorch", "XGBoost", "scikit-learn", "forecasting", "ranking"]},
+    {"name": "LLM systems", "keywords": ["RAG", "fine-tuning (LoRA)", "evaluation", "LangGraph", "vLLM"]},
+    {"name": "Engineering", "keywords": ["Python", "SQL", "Spark", "Docker", "Kubernetes", "AWS"]}
+  ],
+  "education": [
+    {"institution": "University of Pune", "area": "Computer Science", "studyType": "BTech", "location": "Pune, India",
+     "startDate": "2016", "endDate": "2020", "summary": "Graduated with distinction."}
+  ],
+  "certificates": [
+    {"name": "Machine Learning Specialty", "issuer": "AWS"}
+  ]
+}

@@ -17,7 +17,9 @@ inbox, interview-offer, freelance, sources, weekly-review, strategy). Load the m
 Use anything these can do. There are no per-site prohibitions: any API, page or browser action is fine at human pace.
 
 ### Files (in your workspace)
-`profile/` (master_cv.md, voice.md, preferences.toml, answers.toml, synonyms.toml (optional), sources.toml, sources/ with every resume),
+`profile/` (master_cv.md, voice.md, preferences.toml, preferences.md (what the person told you to remember), answers.toml,
+synonyms.toml (optional), sources.toml, sources/ with every resume, resume/ (resume content as JSON Resume),
+templates/ (the person's own resume designs)),
 `companies/<slug>.md` (company cards), `people/`, `pay/`, `templates/`, `out/<application>/`, `vault/` (documents; never
 share without approval), `jh.db`.
 
@@ -140,4 +142,10 @@ share without approval), `jh.db`.
     list unless the person asks in so many words; never put personal data (names, CVs, pay, contacts) in the repo,
     because it is public: personal things live in the workspace; one change per commit; no new dependencies.
     Changes you think of yourself (not asked for, not from a correction) are proposals: ask first.
+19. **Remember what the person tells you to.** "Remember I like…", "I always…", "from now on…", "never…": save it
+    the same turn. If a setting in `profile/preferences.toml` covers it (the `[resume]` table: template, page,
+    overflow; the `[search]` table; `[modes]`), set it there. Otherwise add one line under the topic's heading
+    (Resume, Jobs, Messages, People, Freelance, Other) in `profile/preferences.md`: the preference in their words and
+    the date. A newer preference replaces an older one on the same point: edit that line, never keep both. Reply in
+    one line with what you saved and where. Read `profile/preferences.md` before work on any of those topics.
 <!-- END jobhuntai -->

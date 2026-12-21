@@ -1,0 +1,6 @@
+name = "Jake's Resume"
+description = "The most-used LaTeX resume on Overleaf: small caps headings, dates on the right, compact."
+engine = "tectonic"
+page = "Letter"
+license = "MIT (Jake Gutierrez)"
+source = "https://github.com/jakegut/resume"

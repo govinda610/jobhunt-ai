@@ -1,0 +1,8 @@
+name = "RenderCV moderncv"
+description = "RenderCV moderncv: dates in a left margin, coloured name. A European-style CV look."
+engine = "rendercv"
+theme = "moderncv"
+page = "A4"
+font_size = 10
+license = "MIT (RenderCV)"
+source = "https://github.com/rendercv/rendercv"

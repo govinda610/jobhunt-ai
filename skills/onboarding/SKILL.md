@@ -113,7 +113,7 @@ Work through these in order. Each item is done when its saved answers are in the
     and ask whether they sound like them.
     Done when they confirm the voice.
 
-13. **Resume layout.** Follow the guide: show the starter filled from the master CV; they choose it or bring their own.
+13. **Resume layout.** Follow the guide: their own design made into a template, or the gallery with their content; save the choice.
     Done when the choice is saved in `profile/profile.md`.
 
 14. **People.** Load the people skill: the warm map from the import, who they would ask for what, recruiters worth

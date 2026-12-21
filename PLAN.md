@@ -242,10 +242,17 @@ jh comp FILE|ARGS [--country X]          CTC -> year-1 cash, steady cash, in-han
 jh claims FILE                           every number, date, title, employer, degree, cert in a draft must exist in the
                                          master CV; prints the ones that don't
 jh pdfcheck PDF                          text layer extracts, page count, contact details present
+jh resume templates|render|check         resumes: content (JSON Resume, **bold**) rendered into a template (the
+                                         person's own HTML/LaTeX designs first, then a gallery of 6 with previews:
+                                         Chrome over CDP, tectonic, RenderCV); check = ATS (text round trip,
+                                         ligatures, fonts, columns, headings, contacts, dates, keywords) + facts
+                                         against the master CV + likeness to an original PDF
+jh print HTML --out PDF                  any self-contained HTML (invoices) to PDF with the same Chrome
 jh act propose|approve|done|list         approvals: modes, never-auto, caps, cooldowns, 48 h expiry, idempotency
 ```
 
-Resume rendering is a one-line Chrome call in the tailor skill; backups are a shell script (§17); metrics are SQL
+Resumes: the agent edits only content; `jh resume render` fills a template and prints it (no hand-made HTML, so a
+design is never rewritten). Backups are a shell script (§17); metrics are SQL
 in the weekly-review skill.
 
 ### Scores (explained, tested)
@@ -293,7 +300,7 @@ Each skill is one SKILL.md in `skills/<name>/`, plain instructions that call CLI
 | `discover` | Target roles AND target companies; saved searches (ws watchers); every source group the profile needs (§11), abroad and relocation; role-first finds unknown great companies ("why this company" card); company-first reads each target's own board; scam shield + ghost score; fit memo (must-haves -> evidence -> gaps -> angle -> apply or not); triage, labels, shortlist | jh, ws |
 | `people` | Warm map seeded from the export and kept live (LinkedIn search via the browser, notification emails, profiles shared to Telegram); people map per target company; referral tiers incl. cold asks; referral packets; connection notes for the user to send; recruiter goldmine (history + live search); interviewers into contacts; give-first touches and keep-in-touch tiers; events | jh contact, ws browse, gws |
 | `company-intel` | Company card: reviews and culture themes (de-gamed: recent reviews, role-filtered, Reddit/Blind cross-check), interview process and questions others report for the role, pay bands, layoffs/funding/news, red flags | ws |
-| `tailor` | Role-family resume variants (about five bases) tuned lightly per job; template choice; cover letter only where it matters; form answers; `jh claims`; drafter -> reviewer child; render PDF; `jh pdfcheck` | jh, chrome |
+| `tailor` | Per-job resume content from base JSON Resume files (any part may change; every fact from the master CV); the person's own template or a gallery one; page size and overflow per `[resume]` preferences; `jh resume render` + `jh resume check`; preview shown before use; bring-your-own design turned into a template and proven with a likeness check; cover letter only where it matters; form answers; drafter -> reviewer child | jh, chrome, tectonic, rendercv |
 | `apply` | Re-verify; open the employer form; fill; upload; archive; stop at submit unless `auto`; set follow-up dates | ws browse, jh act |
 | `inbox` | Job-mail taxonomy (recruiter screen, interested, scheduling, assessment, referral, offer, rejection, spam/consultancy); pipeline updates; replies drafted in voice as Gmail drafts; time-zone-explicit scheduling | gws, jh |
 | `interview-offer` | Prep brief per round (company card, role questions, matching stories); debrief from voice notes; thank-you; offers: `jh comp`, bands, negotiation script, deadlines; **offer synchronization** (pace processes so offers land together); counter-offers, resignation, notice and buyout; document vault and background-verification checklist | jh, ws, gws |
@@ -380,7 +387,7 @@ goes; rerunning it updates only what changed. Reuses Eklavya's `ONBOARDING` prom
    period and buyout, timeline and urgency, dealbreakers, what they enjoy and avoid, freelance
    appetite, time zone, standing answers for forms (work authorisation, relocation, current CTC script,
    self-identification preference).
-4. Voice -> `voice.md`. Template pick: render the starter templates with their data; they choose or bring their own.
+4. Voice -> `voice.md`. Template pick: their own design's source made into a template, or the gallery rendered with their data.
 5. People: warm map from the export, who they'd ask for what; recruiter goldmine from Gmail history.
 6. Modes per action (ask/auto) and Telegram set-up.
 7. Calibration: first scan, the user labels 15-20 jobs, weights adjusted, routines on.

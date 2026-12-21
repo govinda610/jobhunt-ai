@@ -7,7 +7,9 @@ Read `PLAN.md` before any work. It is the single source of truth; there are no o
 A durable career agent per person, hosted on Pots (pi-durable-bot). This repo holds only:
 - `jh/`: a small deterministic Python CLI over one SQLite file per person (PLAN §5). It never calls a model.
 - `skills/<name>/SKILL.md`: playbooks that call CLIs (`jh`, `ws`, `gws`, `pots`) from bash (PLAN §6).
-- `templates/`, `bot/` (persona, preferences example, routine definitions), `scripts/` (backup).
+- `jh/resume_templates/`: the resume gallery (sanitized: a fictional sample person only; the person's own designs
+  live in their workspace `profile/templates/`), `bot/` (persona, preferences example, routine definitions),
+  `scripts/` (backup).
 
 ## Rules
 
@@ -26,6 +28,10 @@ A durable career agent per person, hosted on Pots (pi-durable-bot). This repo ho
 - The bot edits and commits in its own clone (`/home/govind/jobhuntai`, no push rights; bot rule 18). Before
   deploying, run `git log origin/main..` there: review its commits (tests pass, no personal data), bring the good ones
   here and push, then `git pull --rebase` on the server.
+- Resume rendering needs, on the host: Chrome with DevTools (`JH_CHROME_CDP`, server 127.0.0.1:9333), poppler-utils,
+  and for some templates `tectonic` and `rendercv` (a venv in `~/.local/share/rendercv-venv`); jh itself stays
+  stdlib-only and calls them as programs. Chrome embeds CFF (.otf) fonts as Type 3, which the ATS check fails: give
+  HTML templates TrueType fonts. Gallery previews are rendered on the server (`jh resume render --png`).
 - Keep this file and PLAN.md accurate when decisions change.
 
 ## Commands (once built)

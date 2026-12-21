@@ -13,3 +13,6 @@ jh = "jh.cli:main"
 
 [tool.setuptools]
 packages = ["jh"]
+
+[tool.setuptools.package-data]
+jh = ["resume_templates/*", "resume_templates/*/*"]

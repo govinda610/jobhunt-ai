@@ -102,9 +102,11 @@ Read 15-20 real replies from sent mail (onboarding skill, step 9). Show three se
 "Do these sound like you?" Save patterns only to `profile/voice.md`.
 
 ## 13. Resume layout
-Fill the starter (`skills/tailor/templates/resume/starter.html`) from the master CV, render it as one page the way the
-tailor skill does, and show the person. Ask: use this layout, or bring your own file? Save their choice in
-`profile/profile.md`; a file they bring goes to `profile/sources/`.
+Ask for the source of the resume design they like (HTML, or LaTeX: Overleaf, Menu, Download, Source). Turn it into
+a template the way the tailor skill says ("A design the person sends"), with their content in `profile/resume/`.
+With no source, show the gallery (`jh resume templates`, tailor skill "Gallery") and render their content into the
+two or three they like. Save the choice in `[resume]` of `profile/preferences.toml`; the original files go to
+`profile/sources/`.
 
 ## 14. People
 Who in your network would you ask for a referral, and for what? Which recruiters would you like to hear from again?

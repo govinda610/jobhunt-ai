@@ -1,0 +1,8 @@
+name = "RenderCV engineering"
+description = "RenderCV engineeringresumes: dense, black and white, the style r/EngineeringResumes recommends."
+engine = "rendercv"
+theme = "engineeringresumes"
+page = "Letter"
+font_size = 10
+license = "MIT (RenderCV)"
+source = "https://github.com/rendercv/rendercv"

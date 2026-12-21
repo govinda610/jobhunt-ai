@@ -20,9 +20,9 @@ offers and freelancing, run for you over Telegram on a schedule, asking before a
 ```
 PLAN.md          the plan (single source of truth)
 AGENTS.md        instructions for coding agents working on this repo
-jh/  tests/      the jh CLI (to be built)
-skills/          agent playbooks (to be built)
-templates/       resume, cover letter, invoice, outreach templates
+jh/  tests/      the jh CLI
+jh/resume_templates/  the resume gallery (HTML, LaTeX, RenderCV) with previews and a fictional sample
+skills/          agent playbooks, with their templates (cover letter, invoice, outreach)
 bot/             persona, preferences example, per-bot MCP config, routine definitions
 private/         personal data, git-ignored
 ```

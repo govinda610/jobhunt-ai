@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{basics.name}} – Resume</title>
+<style>
+  @page { size: {{page}}; margin: 0.45in 0.55in; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 9.6pt; line-height: 1.3;
+         color: #1b1f24; font-variant-ligatures: none; }
+  a { color: inherit; text-decoration: none; }
+  h1 { font-size: 21pt; font-weight: 700; letter-spacing: 0.2px; color: #0b5a73; }
+  .label { font-size: 11pt; font-weight: 600; color: #333a42; margin-top: 1px; }
+  .contact { font-size: 9pt; color: #444; margin-top: 4px; }
+  h2 { font-size: 10pt; font-weight: 700; text-transform: uppercase; letter-spacing: 1.2px; color: #0b5a73;
+       border-bottom: 1px solid #0b5a73; padding-bottom: 1px; margin: 10px 0 5px; }
+  .entry { margin-bottom: 6px; }
+  .head { display: flex; justify-content: space-between; gap: 12px; }
+  .head .what { font-weight: 700; }
+  .head .when { color: #555; white-space: nowrap; }
+  .sub { color: #444; font-style: italic; }
+  ul { padding-left: 15px; margin-top: 2px; }
+  li { margin-bottom: 2px; }
+  .skills p { margin-bottom: 2px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>{{basics.name}}</h1>
+  {{#basics.label}}<div class="label">{{basics.label}}</div>{{/basics.label}}
+  <div class="contact">{{basics.email}}{{#basics.phone}} &nbsp;|&nbsp; {{basics.phone}}{{/basics.phone}}{{#basics.location.display}} &nbsp;|&nbsp; {{basics.location.display}}{{/basics.location.display}}{{#basics.profiles}} &nbsp;|&nbsp; {{display}}{{/basics.profiles}}</div>
+</header>
+
+{{#basics.summary}}
+<h2>Summary</h2>
+<p>{{basics.summary}}</p>
+{{/basics.summary}}
+
+{{#has_work}}
+<h2>Experience</h2>
+{{/has_work}}
+{{#work}}
+<div class="entry">
+  <div class="head"><span class="what">{{position}}, {{name}}</span><span class="when">{{dates}}</span></div>
+  {{#location}}<div class="sub">{{location}}</div>{{/location}}
+  {{#summary}}<p>{{summary}}</p>{{/summary}}
+  <ul>{{#highlights}}<li>{{.}}</li>{{/highlights}}</ul>
+</div>
+{{/work}}
+
+{{#has_projects}}
+<h2>Projects</h2>
+<ul>{{#projects}}<li><b>{{name}}</b>{{#description}}: {{description}}{{/description}}{{#highlights}} {{.}}{{/highlights}}</li>{{/projects}}</ul>
+{{/has_projects}}
+
+{{#has_skills}}
+<h2>Skills</h2>
+<div class="skills">{{#skills}}<p><b>{{name}}:</b> {{keywords_joined}}</p>{{/skills}}</div>
+{{/has_skills}}
+
+{{#has_education}}
+<h2>Education</h2>
+{{/has_education}}
+{{#education}}
+<div class="entry">
+  <div class="head"><span class="what">{{studyType}} {{area}}, {{institution}}</span><span class="when">{{dates}}</span></div>
+  {{#summary}}<div class="sub">{{summary}}</div>{{/summary}}
+</div>
+{{/education}}
+
+{{#has_certificates}}
+<h2>Certifications</h2>
+<p>{{#certificates}}{{#issuer}}<b>{{issuer}}:</b> {{/issuer}}{{name}}. {{/certificates}}</p>
+{{/has_certificates}}
+</body>
+</html>

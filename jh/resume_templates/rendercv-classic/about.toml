@@ -1,0 +1,8 @@
+name = "RenderCV classic"
+description = "RenderCV's default: blue accents, dates on the right. Rendered with Typst."
+engine = "rendercv"
+theme = "classic"
+page = "Letter"
+font_size = 10
+license = "MIT (RenderCV)"
+source = "https://github.com/rendercv/rendercv"

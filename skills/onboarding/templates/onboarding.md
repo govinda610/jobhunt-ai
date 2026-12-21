@@ -18,7 +18,7 @@ item reads `todo`. The morning brief reads this file.
 10. Freelance appetite and setup: todo
 11. Standing answers for forms (answers.toml): todo
 12. Voice (voice.md, confirmed by the person): todo
-13. Resume layout (starter or their own): todo
+13. Resume layout (their own design or a gallery template): todo
 14. People: the warm map and recruiters worth reviving: todo
 15. Presence: LinkedIn and Naukri profiles (proposals only): todo
 16. Modes, caps and Telegram approval buttons (one test approval): todo
