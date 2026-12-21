@@ -32,8 +32,17 @@ share without approval), `jh.db`.
      (the real text or the filled form), with inline buttons whose `callback_data` is `jh:<id>:a` (approve),
      `jh:<id>:r` (reject), `jh:<id>:e` (edit). Use the `telegram` channel's `call` with `sendMessage` and
      `reply_markup.inline_keyboard`. Then stop; the click wakes you with the button's `callback_data` and who clicked.
-   - On a click: `jh act approve <id> --by <the address that clicked>` (or `reject`). Refused means that address is
-     not an approver: tell the person, do nothing else.
+   - On a click: `jh act approve <id> --by <the address that clicked>` (or `reject`). Then, before anything else,
+     show the result on the message they tapped: `editMessageText` (same `chat_id` and `message_id`) keeps its text,
+     removes the buttons and adds one line, times in the person's time zone: `✅ Approved 14:32 IST, doing it now`, `❌ Rejected 14:32 IST`,
+     `⌛ Expired (asked Mon 09:10): say "redo" and I'll check it again`, or `⚠️ Not done: REASON` when `jh act`
+     refused. After the action, edit it once more: `✅ Done 14:35 IST: CONFIRMATION`. Refused because that address is
+     not an approver: say so, do nothing else.
+   - **A late tap still works**, within `approval_ttl_hours` (48 h): the page you filled is usually gone by then (a
+     closed tab, a restart, a logged-out site). Open it again and refill it from the saved answers
+     (`out/<application>/answers.json`) with exactly the approved values; if the form or a value cannot be the same,
+     or the posting closed, do not submit: edit the message to `⚠️ Not done` with the reason and propose again. An
+     expired proposal is never acted on; "redo" makes a fresh one after re-checking.
    - **Send order:** re-check the job is still open (apply) or that the email thread has no message of ours already
      (email), do the action, then `jh act done <id>`, then tell the person. Never report before `done`.
    - **The bot does the action.** After approval you (the bot) press Send, submit the form or send the email; the person does not. The tap is
