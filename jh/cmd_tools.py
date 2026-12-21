@@ -4,6 +4,7 @@ import re
 import subprocess
 import sys
 import tomllib
+from itertools import pairwise
 from pathlib import Path
 
 from jh.shared import UsageError, emit, home_from, require_workspace
@@ -132,7 +133,7 @@ def is_supported(claim, source_text):
     between a number and its unit or symbol does not matter ("40 %" supports "40%"); one between digits does."""
     chars = normalise(claim).replace(" ", "")
     body = "".join(re.escape(char) + ("" if char.isdigit() and following.isdigit() else " ?")
-                   for char, following in zip(chars, chars[1:])) + re.escape(chars[-1])
+                   for char, following in pairwise(chars)) + re.escape(chars[-1])
     return re.search(rf"(?<![\d.]){body}(?!\d)", source_text) is not None
 
 

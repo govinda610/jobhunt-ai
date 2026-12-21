@@ -335,7 +335,7 @@ def plain(text):
 
 def add_content_checks(content, text, add):
     pdf_text = plain(text)
-    items = [content["basics"]["name"], content["basics"].get("label", ""), content["basics"].get("summary", "")]
+    items = [content["basics"]["name"], content["basics"].get("summary", "")]  # a design may leave out the label
     bullets = []
     for job in content.get("work", []):
         items += [job.get("name", ""), job.get("position", "")]
