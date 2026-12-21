@@ -3,10 +3,12 @@
 A template is a folder with about.toml (name, description, engine, page, license, source) and, by engine:
   chrome    template.html, filled with {{ }} tags and printed by Chrome (jh/cdp.py)
   tectonic  template.tex, filled with << >> tags and compiled by tectonic
-  rendercv  no file: the content is converted to RenderCV input and rendered with about.toml's `theme`
+  rendercv  no file: the content is converted to RenderCV input and rendered with about.toml's `theme`, and its
+            optional [design] table (RenderCV design settings: margins, spacing, colours)
 Templates come from the person's workspace (profile/templates/<id>/) first, then the gallery shipped with jh
 (jh/resume_templates/<id>/). Content is JSON Resume (jsonresume.org/schema) with **bold** marks in any text."""
 
+import html
 import json
 import re
 import shutil
@@ -14,6 +16,7 @@ import subprocess
 import tempfile
 import tomllib
 import unicodedata
+from itertools import pairwise
 from pathlib import Path
 
 from jh import cdp, synonyms, templating
@@ -53,6 +56,12 @@ def read_about(folder):
 
 
 def find_template(home, template_id):
+    """A template by id, or a folder path (a draft design that is not one of the person's templates yet)."""
+    if "/" in template_id:
+        folder = Path(template_id)
+        if not (folder / "about.toml").exists():
+            raise UsageError(f"{folder} has no about.toml")
+        return folder
     for _, folder in template_folders(home):
         if folder.name == template_id:
             return folder
@@ -159,12 +168,25 @@ def rendercv_input(content, about, page, scale):
     cv["sections"] = sections
     design = {"theme": about["theme"], "page": {"size": PAGES[page][1], "show_footer": False, "show_top_note": False},
               "header": {"connections": {"show_icons": False,  # icon-font glyphs extract as garbage
-                                         "phone_number_format": "international"}}}
+                                         "phone_number_format": "international"}},
+              "typography": {"alignment": "justified-with-no-hyphenation"}}  # a split word misses a keyword
+    merge(design, about.get("design", {}))  # the template's own spacing, margins, colours
     if scale != 1.0:
         if "font_size" not in about:
             raise UsageError("this template cannot shrink the type; drop bullets or pick another template")
-        design["typography"] = {"font_size": {"body": f"{about['font_size'] * scale:.1f}pt"}}
-    return {"cv": cv, "design": design}
+        merge(design, {"typography": {"font_size": {"body": f"{about['font_size'] * scale:.1f}pt"}}})
+    months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]  # not "July"
+    return {"cv": cv, "design": design, "locale": {"language": "english", "present": "Present",
+                                                          "month_abbreviations": months}}
+
+
+def merge(base, extra):
+    """Copy `extra` into `base`, table by table."""
+    for key, value in extra.items():
+        if isinstance(value, dict) and isinstance(base.get(key), dict):
+            merge(base[key], value)
+        else:
+            base[key] = value
 
 
 def entry(fields, source):
@@ -187,10 +209,10 @@ def run_rendercv(source, out):
         raise UsageError("rendercv not found on PATH; RenderCV templates need it")
     with tempfile.TemporaryDirectory() as work:
         (Path(work) / "cv.yaml").write_text(json.dumps(source, ensure_ascii=False))  # JSON is YAML
-        done = subprocess.run([rendercv, "render", "cv.yaml", "--pdf-path", "cv.pdf", "-nomd", "-nohtml", "-nopng",
-                               "--quiet"], cwd=work, capture_output=True, text=True, timeout=600, check=False)
+        done = subprocess.run([rendercv, "render", "cv.yaml", "--pdf-path", "cv.pdf", "-nomd", "-nohtml", "-nopng"],
+                              cwd=work, capture_output=True, text=True, timeout=600, check=False)
         if done.returncode != 0 or not (Path(work) / "cv.pdf").exists():
-            raise UsageError(f"rendercv failed: {(done.stderr or done.stdout).strip()[-1500:]}")
+            raise UsageError(f"rendercv failed: {(done.stdout + done.stderr).strip()[-1500:]}")
         shutil.copyfile(Path(work) / "cv.pdf", out)
 
 
@@ -208,11 +230,18 @@ def page_count(pdf):
     return int(re.search(r"^Pages:\s+(\d+)", run_tool("pdfinfo", str(pdf)), re.MULTILINE).group(1))
 
 
-def write_png(pdf, png, dpi=60):
-    """Page 1 of the PDF as a PNG."""
+def write_png(pdf, png, dpi=100):
+    """Every page as a PNG, readable on a phone: `png` for page 1, NAME-2.png and on for the rest."""
+    png = Path(png)
+    written = []
     with tempfile.TemporaryDirectory() as work:
-        run_tool("pdftoppm", "-png", "-r", str(dpi), "-f", "1", "-l", "1", "-singlefile", str(pdf), f"{work}/page")
-        shutil.copyfile(f"{work}/page.png", png)
+        for number in range(1, page_count(pdf) + 1):
+            run_tool("pdftoppm", "-png", "-r", str(dpi), "-f", str(number), "-l", str(number), "-singlefile",
+                     str(pdf), f"{work}/page")
+            target = png if number == 1 else png.with_name(f"{png.stem}-{number}{png.suffix}")
+            shutil.copyfile(f"{work}/page.png", target)
+            written.append(str(target))
+    return written
 
 
 # ---------------------------------------------------------------- checks
@@ -265,7 +294,9 @@ def check(pdf, content=None, keywords=None, groups=None, like=None, max_pages=1,
     add("pages", "pass" if pages <= max_pages else "warn", f"{pages} (wanted at most {max_pages})")
     page_size = re.search(r"^Page size:\s+(.*)$", info, re.MULTILINE).group(1)
     add("page size", "pass" if re.search(r"\((A4|letter)\)", page_size) else "warn", page_size)
-    add("reading order", *column_check(pdf))
+    layout = layout_pages(pdf)
+    add("reading order", *column_check(layout))
+    add_layout_checks(layout, add)
     artefacts = PRINT_ARTEFACTS.findall(text)
     add("print headers", "fail" if artefacts else "pass", ", ".join(artefacts))
     contact = {"email": bool(EMAIL.search(text)), "phone": bool(PHONE.search(text))}
@@ -303,19 +334,101 @@ def add_font_checks(pdf, add):
     add("no bitmap fonts", "fail" if type3 else "pass", ", ".join(type3))
 
 
-def column_check(pdf):
+BOX = r'xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)"'
+
+
+def layout_pages(pdf):
+    """[(width, height, lines)] per page; a line is (box, [(box, word)]), boxes (x0, y0, x1, y1) in points from the
+    top left."""
+    layout = run_tool("pdftotext", "-bbox-layout", str(pdf), "-")
+    pages = []
+    for width, height, body in re.findall(r'<page width="([\d.]+)" height="([\d.]+)">(.*?)</page>', layout, re.DOTALL):
+        lines = []
+        for *box, words in re.findall(rf"<line {BOX}>(.*?)</line>", body, re.DOTALL):
+            lines.append((tuple(map(float, box)), [(tuple(map(float, word_box)), html.unescape(word))
+                                                   for *word_box, word in re.findall(rf"<word {BOX}>(.*?)</word>", words)]))
+        pages.append((float(width), float(height), lines))
+    return pages
+
+
+def column_check(pages):
     """Wide text side by side means columns, which parsers read across. A narrow box beside a line (a date or a
     place pushed to the right) is normal; only pairs where both lines are wider than a fifth of the page count."""
-    layout = run_tool("pdftotext", "-bbox-layout", str(pdf), "-")
-    width = float(re.search(r'<page width="([\d.]+)"', layout).group(1))
-    boxes = [tuple(float(value) for value in found) for found in
-             re.findall(r'<line xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)"', layout)]
-    wide = [box for box in boxes if box[2] - box[0] > width / 5]
-    side_by_side = sum(1 for index, (x0, y0, x1, y1) in enumerate(wide) if any(
-        other != index and min(y1, oy1) - max(y0, oy0) > 0.5 * (y1 - y0) and (ox0 >= x1 or ox1 <= x0)
-        for other, (ox0, oy0, ox1, oy1) in enumerate(wide)))
-    share = side_by_side / max(len(boxes), 1)
-    return ("pass" if share <= 0.1 else "fail"), f"{side_by_side} of {len(boxes)} lines sit beside another wide line"
+    side_by_side = total = 0
+    for width, _, lines in pages:
+        boxes = [box for box, _ in lines]
+        total += len(boxes)
+        wide = [box for box in boxes if box[2] - box[0] > width / 5]
+        side_by_side += sum(1 for index, (x0, y0, x1, y1) in enumerate(wide) if any(
+            other != index and min(y1, oy1) - max(y0, oy0) > 0.5 * (y1 - y0) and (ox0 >= x1 or ox1 <= x0)
+            for other, (ox0, oy0, ox1, oy1) in enumerate(wide)))
+    share = side_by_side / max(total, 1)
+    return ("pass" if share <= 0.1 else "fail"), f"{side_by_side} of {total} lines sit beside another wide line"
+
+
+EDGE = 14  # points, about 5 mm: closer than this, a printer may cut the text
+LINE_END_MARKS = "|·•–—"
+LINE_START_MARKS = "|·"
+
+
+def add_layout_checks(pages, add):
+    """What a person sees: how full the page is, text at or past the edge, a separator left alone at a wrapped
+    line's end or start, and words drawn over each other."""
+    _, height, lines = pages[-1]
+    fill = max((box[3] for box, _ in lines), default=0) / height
+    if len(pages) == 1:
+        add("page fill", "pass" if fill >= 0.85 else "warn", f"the text ends {fill:.0%} down the page" + (
+            "; the rest is empty: add content, use larger type or spacing, or pick a denser template"
+            if fill < 0.85 else ""))
+    else:
+        add("page fill", "pass" if fill >= 0.3 else "warn", f"the last page is {fill:.0%} full" + (
+            ": cut to one page fewer, or fill it" if fill < 0.3 else ""))
+    off, near = [], []
+    for number, (width, page_height, page_lines) in enumerate(pages, 1):
+        for (x0, y0, x1, y1), words in page_lines:
+            where = f"page {number}: {' '.join(word for _, word in words)[:40]}"
+            if x0 < 0 or y0 < 0 or x1 > width or y1 > page_height:
+                off.append(where)
+            elif min(x0, y0, width - x1, page_height - y1) < EDGE:
+                near.append(where)
+    add("edges", "fail" if off else "warn" if near else "pass",
+        "off the page: " + "; ".join(off[:3]) if off else "within 5 mm of the edge: " + "; ".join(near[:3]) if near else "")
+    dangling = [" ".join(word for _, word in words) for _, _, page_lines in pages for _, words in page_lines
+                if words and (words[-1][1][-1] in LINE_END_MARKS or words[0][1][0] in LINE_START_MARKS)]
+    add("dangling separators", "warn" if dangling else "pass",
+        "a line ends or starts with a separator (wrap the contact line on purpose, or shorten it): "
+        + "; ".join(text[-60:] for text in dangling[:3]) if dangling else "")
+    runts = [f"…{' '.join(word for _, word in above[-3:])} / {' '.join(word for _, word in words)}"
+             for _, _, page_lines in pages for (box_above, above), (box, words) in pairwise(page_lines)
+             if is_short_last_line(box_above, above, box, words, max(b[2] - b[0] for b, _ in page_lines))]
+    add("short last lines", "warn" if runts else "pass",
+        "a sentence ends with one or two words on a line of their own; reword it to save the line: "
+        + "; ".join(runts[:4]) if runts else "")
+    overlaps = []
+    for _, _, page_lines in pages:
+        # The middle of each box: a font's box reaches above its capitals and below its descenders, so tight
+        # but readable lines (a big name over a headline) still touch there.
+        words = sorted(((x0, y0 + (y1 - y0) / 4, x1, y1 - (y1 - y0) / 4), word)
+                       for _, line_words in page_lines for (x0, y0, x1, y1), word in line_words)
+        for index, ((x0, y0, x1, y1), word) in enumerate(words):
+            for (ox0, oy0, ox1, oy1), other in words[index + 1:]:
+                if ox0 >= x1:
+                    break
+                shared = max(0, min(x1, ox1) - max(x0, ox0)) * max(0, min(y1, oy1) - max(y0, oy0))
+                smaller = min((x1 - x0) * (y1 - y0), (ox1 - ox0) * (oy1 - oy0)) or 1
+                if shared > 0.3 * smaller:
+                    overlaps.append(f"{word} / {other}")
+    add("overlapping text", "fail" if overlaps else "pass",
+        "drawn over each other: " + "; ".join(overlaps[:5]) if overlaps else "")
+
+
+def is_short_last_line(box_above, above, box, words, text_width):
+    """`words` end a sentence on their own line, right under a wide line of the same paragraph."""
+    if not above or not words or len(words) > 2 or not words[-1][1].endswith("."):
+        return False
+    gap = box[1] - box_above[3]
+    return (box_above[0] <= box[0] + 2 and -1 < gap < box[3] - box[1]
+            and box_above[2] - box_above[0] > 0.6 * text_width and not above[-1][1].endswith("."))
 
 
 def add_stuffing_check(text, add):

@@ -3,7 +3,7 @@
 
 from pathlib import Path
 
-from jh import cdp, db, resume, synonyms
+from jh import cdp, db, prefs, resume, synonyms
 from jh.cmd_tools import print_and_exit
 from jh.shared import UsageError, home_from
 
@@ -25,15 +25,27 @@ def cmd_templates(args):
 def cmd_render(args):
     home = workspace_or_none(args)
     content = resume.load_content(args.content or resume.SAMPLE_CONTENT)
-    folder = resume.find_template(home, args.template)
+    folder = resume.find_template(home, args.template or default_template(home))
     if not 0.7 <= args.scale <= 1.0:
         raise UsageError("--scale must be between 0.7 and 1.0")
     result = resume.render(content, folder, args.out, page=args.page, scale=args.scale)
     if args.png:
-        resume.write_png(args.out, args.png)
-        result["png"] = args.png
+        result["png"] = resume.write_png(args.out, args.png)
     result["fits"] = result["pages"] == 1
     return result
+
+
+def default_template(home):
+    """The person's usual template ([resume].template), else their only one. Gallery templates are named
+    explicitly."""
+    chosen = prefs.load(home)["resume"]["template"] if home else ""
+    if chosen:
+        return chosen
+    mine = [folder.name for where, folder in resume.template_folders(home) if where == "mine"]
+    if len(mine) == 1:
+        return mine[0]
+    raise UsageError("name a template with --template (" + (f"yours: {', '.join(mine)}" if mine else
+                     "see: jh resume templates") + "), or set [resume].template in profile/preferences.toml")
 
 
 def cmd_check(args):
@@ -68,11 +80,12 @@ def register(commands, common):
 
     render = actions.add_parser("render", parents=[common], help="render JSON Resume content into a template (PDF)")
     render.add_argument("content", nargs="?", help="JSON Resume file (default: the gallery's sample content)")
-    render.add_argument("--template", required=True, help="template id (jh resume templates)")
+    render.add_argument("--template", help="template id (jh resume templates); default: [resume].template, else "
+                                           "your only template")
     render.add_argument("--out", required=True, type=Path, help="the PDF to write; the filled source goes beside it")
     render.add_argument("--page", choices=sorted(resume.PAGES), help="page size (default: the template's own)")
     render.add_argument("--scale", type=float, default=1.0, help="shrink the type, 0.7-1.0")
-    render.add_argument("--png", help="also write page 1 as a PNG preview")
+    render.add_argument("--png", help="also write PNG previews: this file for page 1, NAME-2.png for page 2")
     render.set_defaults(handler=cmd_render)
 
     check = actions.add_parser("check", parents=[common], help="ATS and quality checks of a resume PDF")

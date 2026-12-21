@@ -63,7 +63,7 @@
 % Custom commands
 \newcommand{\resumeItem}[1]{
   \item\small{
-    {#1 \vspace{-2pt}}
+    {#1\vspace{-2pt}}% no space before \vspace: it wrapped a full last line and left a blank one (jh)
   }
 }
 
@@ -98,6 +98,10 @@
 \newcommand{\resumeItemListStart}{\begin{itemize}}
 \newcommand{\resumeItemListEnd}{\end{itemize}\vspace{-5pt}}
 
+% No hyphenation: a word split across two lines can miss an ATS keyword search (added for jh)
+\hyphenpenalty=10000
+\emergencystretch=3em
+
 %-------------------------------------------
 %%%%%%  RESUME STARTS HERE  %%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -107,8 +111,8 @@
 \begin{center}
     \textbf{\Huge \scshape <<basics.name>>} \\ \vspace{1pt}
     <<#basics.label>>\small <<basics.label>> \\ \vspace{1pt}<</basics.label>>
-    \small <<#basics.phone>><<basics.phone>> $|$ <</basics.phone>>\href{mailto:<<basics.email>>}{\underline{<<basics.email>>}}<<#basics.location.display>> $|$ <<basics.location.display>><</basics.location.display>><<#basics.profiles>> $|$
-    \href{<<url>>}{\underline{<<display>>}}<</basics.profiles>>
+    \small <<#basics.phone>><<basics.phone>> $|$ <</basics.phone>>\href{mailto:<<basics.email>>}{\underline{<<basics.email>>}}<<#basics.location.display>> $|$ <<basics.location.display>><</basics.location.display>>
+    <<#basics.has_profiles>>\\ \vspace{1pt} <</basics.has_profiles>><<#basics.profiles>>\href{<<url>>}{\underline{<<display>>}}<<^last_item>> $|$ <</last_item>><</basics.profiles>>
 \end{center}
 
 <<#basics.summary>>

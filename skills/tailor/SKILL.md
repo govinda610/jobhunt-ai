@@ -20,9 +20,10 @@ Read first: `profile/master_cv.md` (the only source of facts), `profile/preferen
 ## Make a resume for a job
 1. **Read the job.** Note the title, the country, and 5-10 must-have hard skills (the requirements block first).
    Record the application: `jh app new JOB_ID --json` (or use the existing one).
-2. **Pick the template.** `[resume].template` when set. Otherwise one of the person's own
-   (`jh resume templates --json`, `"where": "mine"`): the one whose base content fits the job best. A gallery template
-   only when the person chose it.
+2. **Pick the template: theirs.** The person's own templates (`jh resume templates --json`, `"where": "mine"`) are
+   the ones they approved; use them. `[resume].template` when set (then `--template` can be left out), otherwise the
+   one of theirs whose base content fits the job best. A gallery template only when the person asks for it or has
+   no template of their own yet. A new design only as in "A new design" below.
 3. **Pick the base content.** The file in `profile/resume/` closest to the job (for example the knowledge-graph one
    for a knowledge-graph role). Copy it to `out/<application>/resume.json`.
 4. **Tailor the content** (edit only `out/<application>/resume.json`). Everything may change: the label (tagline),
@@ -34,7 +35,8 @@ Read first: `profile/master_cv.md` (the only source of facts), `profile/preferen
    job is in the US or Canada. When that differs from the template's own size, render both. If only the template's
    size fits on one page, show both and let the person choose.
 6. **Render.** `jh resume render out/<application>/resume.json --template ID --out out/<application>/resume.pdf
-   [--page A4] --png out/<application>/resume.png --json`. `pages` must be 1 (2 only if the person said so).
+   [--page A4] --png out/<application>/resume.png --json`. `pages` must be 1 (2 only if the person said so). `png`
+   lists one image per page.
 7. **Too long.** `[resume].overflow`: `ask` = make both options and show them: (a) drop the weakest bullets (no
    must-have, no number, oldest role first) until it fits; (b) `--scale 0.95`, then `0.9` (smaller type; LaTeX
    templates cannot). `drop-bullets` or `shrink` = do that one. If the person answers "always…", that is rule 19:
@@ -42,16 +44,49 @@ Read first: `profile/master_cv.md` (the only source of facts), `profile/preferen
 8. **Check.** `jh resume check out/<application>/resume.pdf --content out/<application>/resume.json --keywords
    "must-have 1, must-have 2, …" --json`. Exit code 2 means a hard failure (text missing from the PDF, broken
    characters, fonts, columns, contact details, headings, a figure not in the master CV): fix the content and render
-   again; never argue with the facts check. Warnings go to the person (keyword coverage, long bullets).
-9. **Show it before it is used.** Send `resume.png` and the PDF in the chat with: template, page size, pages, check
+   again; never argue with the facts check. Fix the layout warnings in the content before anyone sees the resume:
+   `page fill` (too much empty space: add a strong bullet from the master CV, or a project), `short last lines`
+   (reword the sentence so it does not leave one or two words on a line), `dangling separators`, `edges`. What is
+   left (keyword gaps, a warning you could not fix) goes to the person with the reason.
+9. **Look at every page.** Open each PNG from step 6 with `read` and look at it the way a recruiter would, before
+   anyone else sees it, the person included. Fix anything below, render, check and look again:
+   - empty space: a short page, a big gap at the bottom, a second page with a few lines on it;
+   - a cramped or uneven page: different gaps between jobs or sections, a heading alone at the bottom of a page;
+   - text cut off, outside the margins, or drawn over other text; a date pushed onto its own line;
+   - the header: the name, the tagline and contact details on one or two clean lines, nothing alone on a line
+     after a separator;
+   - a bullet whose last line holds one or two words; a bullet over three lines;
+   - mixed styles: "Jul" next to "July", "present" next to "Present", bold on more than a phrase or two per bullet;
+   - links drawn as coloured boxes, odd characters, or a font that looks different from the person's original.
+   A design problem you cannot fix in the content (for example their LaTeX template draws links as boxes): tell
+   the person and offer the fix; never change their design without a yes.
+10. **Show it before it is used.** Send `resume.png` and the PDF in the chat with: template, page size, pages, check
    result (keyword coverage, warnings), and what changed from the base (tagline, summary, bullets dropped or
    reworded). Nothing is uploaded by this skill; the `apply` approval covers the PDF.
 
 ## Gallery
-When the person wants to see templates or a different look: `jh resume templates --json`. Send each preview PNG
-(the gallery previews show a fictional sample person) with its name and description, the person's own templates
-first. Or render their content into two or three candidates and send those. Save a choice for the future only when
-they say so (rule 19: `[resume].template`).
+The gallery ships with jh for people who have no design of their own yet (onboarding) and for anyone who asks to
+see other looks. Its previews show a fictional sample person. Someone with templates of their own sees them first
+and is offered the gallery only when they ask. To show it: `jh resume templates --json`, send each preview PNG with
+its name and description; better, render their content into the two or three that suit them and send those (look
+at each first, step 9). Save a choice for the future only when they say so (rule 19: `[resume].template`).
+
+## A new design
+Reuse the person's approved templates; a new design is made only when they ask for one, or when you think one
+would help (a different country's convention, a role their designs suit badly) and they say yes to your one-line
+suggestion. Then:
+1. Start from the closest template (theirs or the gallery's): copy its folder to `out/designs/<new-id>/` and change
+   the HTML/CSS (or LaTeX) there. Keep the ATS rules: one column, real text, standard section headings, TrueType
+   fonts the server has (`fc-list`), no icons, no text in images, contact details in the body.
+2. Render their base content with it: `jh resume render profile/resume/BASE.json --template out/designs/<new-id>
+   --out out/designs/<new-id>/test.pdf --png out/designs/<new-id>/test.png --json`. `jh resume check` must pass
+   with no layout warnings, then look at every page (step 9).
+3. Send the preview and what changed against the design it started from. Iterate on their feedback.
+4. Approved: move the folder to `profile/templates/<new-id>/` (it is now theirs; `about.toml` with
+   `license = "yours"`) and ask whether it becomes the usual one (`[resume].template`).
+5. Offer it to everyone only if they agree: rule 18, a commit in your clone adding it to `jh/resume_templates/`
+   with the fictional sample (`jh resume render --template ID --out preview.pdf --png preview.png` and no content
+   argument) and none of their content. The operator reviews it before it is published.
 
 ## A design the person sends
 - **JSON Resume** (`.json`): content. Save it in `profile/resume/` and render it with any template.
@@ -93,4 +128,5 @@ Decision first, then the facts that matter, in under six lines:
   when it is more than a few percent.
 - Letter-spacing and small caps can split words in the PDF text ("S u mm a ry"); the check catches it. Fix the
   content or tell the person; do not quietly edit their design.
-- One PDF per application in `out/<application>/`. Re-render after every edit.
+- One PDF per application in `out/<application>/`. Re-render, re-check and look again after every edit.
+- Never send a resume, a gallery preview or a design you have not looked at yourself (step 9).

@@ -29,7 +29,8 @@
 <header>
   <h1>{{basics.name}}</h1>
   {{#basics.label}}<div class="label">{{basics.label}}</div>{{/basics.label}}
-  <div class="contact">{{basics.email}}{{#basics.phone}} &nbsp;|&nbsp; {{basics.phone}}{{/basics.phone}}{{#basics.location.display}} &nbsp;|&nbsp; {{basics.location.display}}{{/basics.location.display}}{{#basics.profiles}} &nbsp;|&nbsp; {{display}}{{/basics.profiles}}</div>
+  <div class="contact">{{basics.email}}{{#basics.phone}} &nbsp;|&nbsp; {{basics.phone}}{{/basics.phone}}{{#basics.location.display}} &nbsp;|&nbsp; {{basics.location.display}}{{/basics.location.display}}</div>
+  {{#basics.has_profiles}}<div class="contact">{{#basics.profiles}}{{display}}{{^last_item}} &nbsp;|&nbsp; {{/last_item}}{{/basics.profiles}}</div>{{/basics.has_profiles}}
 </header>
 
 {{#basics.summary}}

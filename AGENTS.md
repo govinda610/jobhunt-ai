@@ -31,7 +31,8 @@ A durable career agent per person, hosted on Pots (pi-durable-bot). This repo ho
 - Resume rendering needs, on the host: Chrome with DevTools (`JH_CHROME_CDP`, server 127.0.0.1:9333), poppler-utils,
   and for some templates `tectonic` and `rendercv` (a venv in `~/.local/share/rendercv-venv`); jh itself stays
   stdlib-only and calls them as programs. Chrome embeds CFF (.otf) fonts as Type 3, which the ATS check fails: give
-  HTML templates TrueType fonts. Gallery previews are rendered on the server (`jh resume render --png`).
+  HTML templates TrueType fonts. Gallery previews are rendered on the server (`jh resume render --template ID --out x.pdf --png preview.png`) and
+  looked at before they are committed: every check passes with no layout warning.
 - Keep this file and PLAN.md accurate when decisions change.
 
 ## Commands (once built)

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from jh import prefs, resume, synonyms, templating
+from jh import cmd_resume, prefs, resume, synonyms, templating
 from jh.shared import UsageError
 
 SAMPLE = json.loads(resume.SAMPLE_CONTENT.read_text())
@@ -52,6 +52,11 @@ class GalleryTests(unittest.TestCase):
             self.assertEqual(resume.template_folders(Path(home))[0], ("mine", mine))
             self.assertEqual(resume.find_template(Path(home), "mine-one"), mine)
 
+    def test_a_draft_folder_can_be_named_by_its_path(self):
+        self.assertEqual(resume.find_template(None, str(resume.GALLERY / "modern")), resume.GALLERY / "modern")
+        with self.assertRaises(UsageError):
+            resume.find_template(None, "out/no-such-draft")
+
     def test_an_unknown_template_is_a_usage_error(self):
         with self.assertRaises(UsageError):
             resume.find_template(None, "nope")
@@ -76,6 +81,34 @@ class ResumePreferencesTests(unittest.TestCase):
         self.assertEqual((loaded["page"], loaded["overflow"], loaded["template"]), ("by-country", "ask", ""))
 
 
+class DefaultTemplateTests(unittest.TestCase):
+    """Without --template, a person's own design is used, never a gallery one."""
+
+    def home_with(self, *ids, chosen=""):
+        home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for template_id in ids:
+            folder = home / resume.PERSONAL / template_id
+            folder.mkdir(parents=True)
+            (folder / "about.toml").write_text('engine = "chrome"\n')
+        (home / "profile").mkdir(exist_ok=True)
+        (home / "profile" / "preferences.toml").write_text(f'[resume]\ntemplate = "{chosen}"\n')
+        return home
+
+    def test_the_chosen_template_wins(self):
+        self.assertEqual(cmd_resume.default_template(self.home_with("july", "kg", chosen="kg")), "kg")
+
+    def test_an_only_template_is_used(self):
+        self.assertEqual(cmd_resume.default_template(self.home_with("kg")), "kg")
+
+    def test_several_without_a_choice_name_them(self):
+        with self.assertRaisesRegex(UsageError, "yours: july, kg"):
+            cmd_resume.default_template(self.home_with("july", "kg"))
+
+    def test_no_workspace_never_falls_back_to_the_gallery(self):
+        with self.assertRaisesRegex(UsageError, "jh resume templates"):
+            cmd_resume.default_template(None)
+
+
 class RenderCvInputTests(unittest.TestCase):
     def test_json_resume_maps_to_rendercv_sections(self):
         source = resume.rendercv_input(SAMPLE, {"theme": "classic", "font_size": 10}, "A4", 1.0)
@@ -83,14 +116,21 @@ class RenderCvInputTests(unittest.TestCase):
         self.assertEqual(cv["name"], "Asha Verma")
         self.assertEqual(cv["location"], "Pune, India")
         self.assertEqual(cv["custom_connections"][0]["placeholder"], "linkedin.com/in/asha-verma-example")
-        self.assertEqual(cv["sections"]["education"][0]["start_date"], 2016)
+        self.assertEqual(cv["sections"]["education"][0]["start_date"], 2014)
         job = cv["sections"]["experience"][0]
         self.assertEqual((job["company"], job["start_date"], job["end_date"]), ("Northwind Payments", "2023-04", "present"))
         self.assertEqual(cv["sections"]["skills"][0]["label"], "Machine learning")
-        self.assertEqual(cv["sections"]["certifications"], [{"bullet": "**AWS:** Machine Learning Specialty"}])
+        self.assertEqual(cv["sections"]["certifications"][0], {"bullet": "**AWS:** Machine Learning Specialty"})
         self.assertEqual(source["design"]["page"]["size"], "a4")
         self.assertFalse(source["design"]["header"]["connections"]["show_icons"])
-        self.assertNotIn("typography", source["design"])
+        self.assertNotIn("font_size", source["design"]["typography"])
+
+    def test_the_templates_design_table_is_merged_in(self):
+        about = {"theme": "classic", "design": {"page": {"top_margin": "0.5in"}, "colors": {"name": "#000"}}}
+        design = resume.rendercv_input(SAMPLE, about, "A4", 1.0)["design"]
+        self.assertEqual(design["page"], {"size": "a4", "show_footer": False, "show_top_note": False,
+                                          "top_margin": "0.5in"})
+        self.assertEqual(design["colors"], {"name": "#000"})
 
     def test_shrinking_sets_the_body_size_and_needs_a_base(self):
         source = resume.rendercv_input(SAMPLE, {"theme": "classic", "font_size": 10}, "Letter", 0.9)
@@ -126,6 +166,65 @@ class CheckPartsTests(unittest.TestCase):
         result, detail = resume.facts_check("Cut cost 25% and saved $1.1M", "Cut cost 25% in 2024")
         self.assertEqual(result, "fail")
         self.assertIn("$1.1M", detail)
+
+
+def line(x0, y0, x1, y1, *words):
+    """A layout line whose words share its box evenly."""
+    step = (x1 - x0) / len(words)
+    return ((x0, y0, x1, y1), [((x0 + i * step, y0, x0 + (i + 1) * step, y1), word) for i, word in enumerate(words)])
+
+
+class LayoutCheckTests(unittest.TestCase):
+    def results(self, *pages):
+        found = {}
+        resume.add_layout_checks(list(pages), lambda name, result, detail="": found.setdefault(name, (result, detail)))
+        return found
+
+    def test_a_full_page_with_clean_lines_passes(self):
+        page = (612, 792, [line(50, 40, 560, 52, "Asha", "Verma"), line(50, 700, 560, 712, "Python", "SQL")])
+        found = self.results(page)
+        self.assertEqual({name: result for name, (result, _) in found.items()},
+                         {"page fill": "pass", "edges": "pass", "dangling separators": "pass", "short last lines": "pass",
+                          "overlapping text": "pass"})
+
+    def test_a_short_page_warns_with_how_far_the_text_reaches(self):
+        result, detail = self.results((612, 792, [line(50, 40, 560, 400, "Short")]))["page fill"]
+        self.assertEqual(result, "warn")
+        self.assertIn("51%", detail)
+
+    def test_a_mostly_empty_last_page_warns(self):
+        full = (612, 792, [line(50, 40, 560, 740, "Full")])
+        self.assertEqual(self.results(full, (612, 792, [line(50, 40, 560, 120, "Spill")]))["page fill"][0], "warn")
+
+    def test_a_separator_at_a_line_end_or_start_warns(self):
+        page = (612, 792, [line(50, 40, 560, 52, "a@b.com", "|", "Pune", "|"), line(50, 54, 300, 66, "github.com/x"),
+                           line(50, 700, 560, 712, "•", "Bullets", "may", "start", "a", "line")])
+        result, detail = self.results(page)["dangling separators"]
+        self.assertEqual(result, "warn")
+        self.assertIn("a@b.com | Pune |", detail)
+        self.assertNotIn("Bullets", detail)
+
+    def test_a_paragraph_ending_in_one_or_two_words_warns(self):
+        page = (612, 792, [line(50, 40, 560, 52, "Cut", "latency", "by", "distilling", "into", "a", "small"),
+                           line(62, 53, 100, 65, "network."),
+                           line(50, 80, 300, 92, "Senior", "Engineer"), line(50, 93, 120, 105, "Pune,", "India"),
+                           line(50, 700, 560, 712, "Python")])
+        result, detail = self.results(page)["short last lines"]
+        self.assertEqual(result, "warn")
+        self.assertIn("network.", detail)
+        self.assertNotIn("India", detail)
+
+    def test_text_at_the_edge_warns_and_off_the_page_fails(self):
+        self.assertEqual(self.results((612, 792, [line(5, 40, 560, 740, "Edge")]))["edges"][0], "warn")
+        self.assertEqual(self.results((612, 792, [line(50, 40, 640, 740, "Off")]))["edges"][0], "fail")
+
+    def test_words_drawn_over_each_other_fail(self):
+        page = (612, 792, [line(50, 40, 560, 740, "Title"), line(400, 300, 560, 312, "2016"),
+                           line(50, 760, 300, 790, "Name"), line(50, 784, 300, 794, "touching")])
+        result, detail = self.results(page)["overlapping text"]
+        self.assertEqual(result, "fail")
+        self.assertIn("2016", detail)
+        self.assertNotIn("touching", detail)  # boxes that only touch at their edges are fine
 
 
 @unittest.skipUnless(HAS_POPPLER, "needs poppler-utils")
