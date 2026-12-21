@@ -122,13 +122,18 @@ CLAIM_PATTERN = re.compile(
 
 
 def normalise(text):
-    return re.sub(r"[\s,]", "", text.lower())
+    """Lowercase, no thousands commas, one space for any run of whitespace (spaces still separate numbers: removing
+    them made "Gemma-4 12B" read as 412B)."""
+    return re.sub(r"\s+", " ", text.lower().replace(",", ""))
 
 
 def is_supported(claim, source_text):
-    """The claim appears in the source as its own figure, not as the tail or head of a longer number."""
-    pattern = rf"(?<![\d.]){re.escape(normalise(claim))}(?!\d)"
-    return re.search(pattern, source_text) is not None
+    """The claim appears in the source as its own figure, not as the tail or head of a longer number. A space
+    between a number and its unit or symbol does not matter ("40 %" supports "40%"); one between digits does."""
+    chars = normalise(claim).replace(" ", "")
+    body = "".join(re.escape(char) + ("" if char.isdigit() and following.isdigit() else " ?")
+                   for char, following in zip(chars, chars[1:])) + re.escape(chars[-1])
+    return re.search(rf"(?<![\d.]){body}(?!\d)", source_text) is not None
 
 
 def find_claims(draft_text):

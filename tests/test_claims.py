@@ -62,6 +62,11 @@ class ClaimsTests(unittest.TestCase):
         self.assertEqual(code, 2, data)
         self.assertEqual([item["claim"] for item in data["unsupported"]], ["5 years", "40%", "$2M"])
 
+    def test_a_figure_after_another_number_is_still_found(self):
+        (self.home / MASTER_CV).write_text("Self-hosted Gemma-4 12B on one L4. Grew sales 40 % across 1,200 stores.\n")
+        code, data = self.check("Ran a 12B model.\nSales up 40% in 1200 stores.\n")
+        self.assertEqual(code, 0, data)
+
     def test_list_numbers_are_ignored(self):
         code, data = self.check("1. Built the API\n2. Shipped v3\n3. Hired a team\n")
         self.assertEqual(code, 0, data)
