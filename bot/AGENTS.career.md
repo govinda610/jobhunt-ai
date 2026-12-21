@@ -123,7 +123,8 @@ share without approval), `jh.db`.
     nothing good came back. This applies to every `ws` command, not only the LinkedIn ones.
 16. **Suggest only vetted jobs.** A job reaches the person only from `jh list --ready`: whole posting read, open in
     the last 72 hours (at the employer's own site when it has one), company rated, judged by you (discover skill,
-    steps 1-2). Never promise a check that jh does not do; if a check is missing, build it (rule 18) or say it is not done.
+    steps 1-2). Jobs are never dropped for a low rating, low pay or a far place: those only order them. Only a closed
+    or gone posting, or one you judged irrelevant, is out. Never promise a check that jh does not do; if a check is missing, build it (rule 18) or say it is not done.
 17. **Learn from every correction.** When the person disagrees with something you suggested or did, do not just agree.
     Find the cause: a wrong fact (fix it: `jh set`, `jh company set`), a soft judgment (`jh judge` again, stricter),
     a rule the scorer lacks (preferences.toml: they asked for it, so change it; jh rescores everything on its own),

@@ -199,7 +199,13 @@ def on_host(url, hosts):
 OWN_HEADER = re.compile(r"^== company's own posting(?: \(found via (.+?)\))? ==$", re.MULTILINE)
 FACT_LABEL = re.compile(r"^(?:posted|published|experience|salary|pay)\s*:?\s+", re.IGNORECASE)
 REVIEW_SOURCE = re.compile(r"^== (\w+) ==\n(.*?)(?=^== |\Z)", re.MULTILINE | re.DOTALL)
-REVIEW_LINE = re.compile(r"^\s*(\d(?:\.\d+)?)/5 \| ([\d,]+)(k?)\+? employee reviews", re.MULTILINE | re.IGNORECASE)
+REVIEW_LINE = re.compile(r"^\s*(\d(?:\.\d+)?)/5 \| ([\d,]+)(k?)\+? (?:employee )?(?:reviews|ratings)",
+                         re.MULTILINE | re.IGNORECASE)
+BREAKDOWN_LINE = re.compile(r"^\s*by (location|role): (.+)$", re.MULTILINE)
+BREAKDOWN_ITEM = re.compile(r"^(.*\S)\s+(\d(?:\.\d+)?)\s+\((\d+)\)$")
+RECENT_LINE = re.compile(r"^\s*recent: (\d(?:\.\d+)?) \((\d+) months?, (\d+)\)", re.MULTILINE)
+ABOUT_LINE = re.compile(r"^\s*about: (.+)$", re.MULTILINE)
+URL_LINE = re.compile(r"^\s*(https?://\S+)\s*$", re.MULTILINE)
 
 
 def parse_detail(text, now=None):
@@ -253,17 +259,34 @@ def read_own(text, found_via, now):
 
 
 def parse_reviews(output, company):
-    """The employer's rating from `ws reviews employer NAME`. A review site's nearest match can be another firm or an
-    arm elsewhere ("Optum Global Solutions Colombia"): a result under exactly this name wins, then the one with the
-    most reviews. None when no source has the company."""
+    """Every review source's rating of this company from `ws reviews employer NAME`, one dict per source (source,
+    rating, reviews, breakdown, about, url). A source's nearest match can be another firm: a result under another
+    name is kept only when it is the same company by name (jobs_store.same_company), and its `about` says what name
+    the site listed, so the agent can mark it wrong (`jh company rating NAME SOURCE --wrong`)."""
     found = []
     for source, block in REVIEW_SOURCE.findall(output):
         lines = [line.strip() for line in block.splitlines() if line.strip()]
         match = REVIEW_LINE.search(block)
-        if lines and match and same_company(lines[0], company):
-            count = int(match.group(2).replace(",", "")) * (1000 if match.group(3) else 1)
-            exact = name_key(lines[0]) == name_key(company)
-            found.append((exact, count, {"rating": float(match.group(1)), "rating_reviews": count, "rating_source": source}))
-    if not found:
-        return None
-    return max(found, key=lambda item: item[:2])[2]
+        if not (lines and match and same_company(lines[0], company)):
+            continue
+        count = int(match.group(2).replace(",", "")) * (1000 if match.group(3) else 1)
+        about = ABOUT_LINE.search(block)
+        listed = "" if name_key(lines[0]) == name_key(company) else f"listed as {lines[0]}"
+        url = URL_LINE.search(block)
+        found.append({"source": source, "rating": float(match.group(1)), "reviews": count,
+                      "breakdown": review_breakdown(block),
+                      "about": "; ".join(part for part in (listed, about.group(1) if about else "") if part) or None,
+                      "url": url.group(1) if url else None})
+    return found
+
+
+def review_breakdown(block):
+    """{"location": [[name, rating, count]], "role": [...], "recent": [rating, count]} from a source's block."""
+    breakdown = {}
+    for kind, items in BREAKDOWN_LINE.findall(block):
+        parsed = [BREAKDOWN_ITEM.match(item.strip()) for item in items.split(" · ")]
+        breakdown[kind] = [[m.group(1), float(m.group(2)), int(m.group(3))] for m in parsed if m]
+    recent = RECENT_LINE.search(block)
+    if recent:
+        breakdown["recent"] = [float(recent.group(1)), int(recent.group(3))]
+    return breakdown

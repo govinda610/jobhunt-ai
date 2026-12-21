@@ -1,14 +1,16 @@
 """Pure scoring: how well a job fits the person (fit), how likely a posting is a ghost or a scam (ghost), and what a job
 still lacks before it may be suggested (missing).
 
-Missing data never excludes a job: an unknown value scores a neutral half. Exclusions only on stated contradictions.
+Missing data never excludes a job: an unknown value scores a neutral half. Only a gone posting or a job the agent
+judged irrelevant is excluded; everything else (rating, pay, place, experience, the avoid list, dealbreakers) only
+moves a job down the order.
 The weights, the value of each place and the exchange rates come from preferences.toml ([weights], [places], [fx]);
 the fit is scaled to 100 whatever the weights add up to."""
 
 import re
 from datetime import timedelta
 
-from jh import places, synonyms
+from jh import places, ratings, synonyms
 from jh.prefs import DEFAULTS
 from jh.synonyms import DEFAULT_GROUPS
 from jh.timeutil import parse
@@ -17,7 +19,10 @@ WEIGHTS = DEFAULTS["weights"]
 NEUTRAL = 0.5
 SKILLS_ENOUGH = 5         # this many of your skills in a posting is a full skills match
 WORK_ENOUGH = 3           # this many of your wanted kinds of work in a posting is a full work match (before judgment)
-RATING_GOOD = 4.3         # an employee rating at or above this earns the rating's full share
+RATING_LOW = 2.0          # a combined employee rating at or below this earns none of the rating's share
+RATING_GOOD = 4.3         # at or above this, the rating's full share
+PENALTY = 0.5             # the company is on the avoid list, or the posting names a dealbreaker: the fit counts this much
+GONE = ("closed", "likely_closed")
 AGENCY_FACTOR = 0.6       # an agency hides the employer: its company part counts this much
 REMOTE_UNSTATED = 0.8     # a remote job that does not say where it can be done from
 READY_DESCRIPTION = 400   # a description shorter than this was not really read
@@ -32,11 +37,12 @@ JOB_TEXT_FIELDS = ("title", "description", "location")
 
 
 def fit(job, search, now, groups=DEFAULT_GROUPS):
-    """(score 0-100, reasons). A stated contradiction gives 0 and a reason starting `excluded:`.
+    """(score 0-100, reasons). A gone posting or a job judged irrelevant gives 0 and a reason starting `excluded:`;
+    a penalty multiplies the score and adds a reason starting `penalty:`.
     Text is compared in canonical form, so abbreviations and spellings in the groups match."""
     job = canonical_job(job, groups)
     search = canonical_search(search, groups)
-    excluded = exclusion(job, search)
+    excluded = exclusion(job)
     if excluded:
         return 0, [f"excluded: {excluded}"]
     weights = {**WEIGHTS, **search.get("weights", {})}
@@ -53,7 +59,9 @@ def fit(job, search, now, groups=DEFAULT_GROUPS):
         recency_part(job, now, weights["recency"]),
     ]
     total = sum(weights.values()) or 1
-    return int(100 * sum(points for points, _ in parts) / total + 0.5), [reason for _, reason in parts]
+    found = penalties(job, search)
+    value = 100 * sum(points for points, _ in parts) / total * PENALTY ** len(found)
+    return int(value + 0.5), [reason for _, reason in parts] + [f"penalty: {name} (x{PENALTY:g})" for name in found]
 
 
 def missing(job, now):
@@ -97,33 +105,22 @@ def canonical_search(search, groups):
     return {**search, **{field: [synonyms.canonical(term, groups) for term in search[field]] for field in SEARCH_TERM_FIELDS}}
 
 
-def exclusion(job, search):
-    """The first stated contradiction, as a short sentence; None when the job is not excluded."""
-    text = f"{job.get('title') or ''} {job.get('description') or ''}"
-    for word in search["dealbreakers"]:
-        if mentions(text, word):
-            return f'dealbreaker "{word}"'
-    if job.get("company_tier") == "avoid":
-        return "company is on the avoid list"
-    if country_outside(job, search):
-        return f"{job['country']} is not in your countries and the job is not remote"
-    pay = pay_in_floor_currency(job, search)
-    if pay is not None and pay < search["comp_floor"]:
-        return f"pay maximum is below your floor of {search['comp_floor']}"
-    span = exp_span(job.get("exp_text"))
-    if span is not None and span[0] > search["max_years"]:
-        return f"needs {span[0]:g} years, above your maximum of {search['max_years']}"
-    if rated(job, search) and job["company_rating"] < search["min_rating"]:
-        return (f"employees rate the company {job['company_rating']:g}/5 on {job['company_reviews']} reviews, "
-                f"under your {search['min_rating']:g}")
+def exclusion(job):
+    """Why the job is out of the running, as a short sentence; None when it is not."""
+    if job.get("freshness") in GONE:
+        return "the posting is closed or gone"
+    if job.get("work_fit") == 0:
+        return "judged irrelevant (work 0/5)"
     return None
 
 
-def country_outside(job, search):
-    stated = job.get("country")
-    if not stated or stated.lower() in {country.lower() for country in search["countries"]}:
-        return False
-    return not job.get("remote") and not search["remote_ok"]
+def penalties(job, search):
+    """What halves the fit: each dealbreaker the posting names, and the avoid list."""
+    text = f"{job.get('title') or ''} {job.get('description') or ''}"
+    found = [f'dealbreaker "{word}"' for word in search["dealbreakers"] if mentions(text, word)]
+    if job.get("company_tier") == "avoid":
+        found.append("company on the avoid list")
+    return found
 
 
 def pay_in_floor_currency(job, search):
@@ -135,11 +132,6 @@ def pay_in_floor_currency(job, search):
         return job["comp_max"]
     rate = search.get("fx", {}).get(currency or "")
     return job["comp_max"] * rate if rate else None
-
-
-def rated(job, search):
-    """Whether the company has a rating on enough reviews to count; fewer reviews means unrated."""
-    return job.get("company_rating") is not None and (job.get("company_reviews") or 0) >= search["min_reviews"]
 
 
 def role_part(job, search, weight):
@@ -192,11 +184,12 @@ def goals_part(job, weight):
 
 
 def company_part(job, search, weight):
-    """Employee rating, culture and outlook, a third each (unknown ones neutral); an agency counts less."""
-    if rated(job, search):
-        span = RATING_GOOD - search["min_rating"]
-        shares = [clamp((job["company_rating"] - search["min_rating"]) / span if span > 0 else 1.0)]
-        notes = [f"rated {job['company_rating']:g}/5 on {job['company_reviews']} reviews"]
+    """Employee rating (every source combined, jh/ratings.py), culture and outlook, a third each (unknown ones
+    neutral); an agency counts less."""
+    combined = ratings.composite(job.get("company_ratings") or [], job, search["rating_prior"], search["rating_strength"])
+    if combined:
+        shares = [clamp((combined[0] - RATING_LOW) / (RATING_GOOD - RATING_LOW))]
+        notes = [f"rated {combined[0]:.1f} ({combined[1]})"]
     else:
         shares, notes = [NEUTRAL], ["unrated"]
     for name in ("culture", "outlook"):
@@ -251,6 +244,8 @@ def pay_part(job, search, weight):
     pay = pay_in_floor_currency(job, search)
     if pay is not None and pay >= search["comp_floor"]:
         return weight, f"pay {weight}/{weight}: stated and above your floor"
+    if pay is not None:
+        return 0, f"pay 0/{weight}: stated and below your floor"
     return scaled(weight, NEUTRAL), f"pay {scaled(weight, NEUTRAL)}/{weight}: not stated"
 
 

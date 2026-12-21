@@ -10,7 +10,7 @@ from datetime import timedelta
 
 from jh import jobs_store as store
 from jh import prefs as preferences
-from jh import score, sources, synonyms, wsparse
+from jh import ratings, score, sources, synonyms, wsparse
 from jh.shared import open_db
 from jh.timeutil import iso, parse
 
@@ -29,7 +29,10 @@ def job_with_company(conn, job_id):
            FROM jobs j LEFT JOIN companies c ON c.id = j.company_id WHERE j.id = ?""",
         (job_id,),
     ).fetchone()
-    return dict(row)
+    job = dict(row)
+    job["company_ratings"] = [dict(found) for found in conn.execute(
+        "SELECT * FROM company_ratings WHERE company_id = ? ORDER BY source", (job["company_id"],))]
+    return job
 
 
 def score_job(conn, job_id, search, now, groups):
@@ -132,8 +135,9 @@ def store_posting(conn, job, judged, detail, own, now):
 
 
 def rate_company(home, job, now):
-    """The employer's rating, looked up when never looked up or older than RATING_DAYS. Stored with rated_at even
-    when no review site has the company, so it shows as unrated instead of being looked up on every job."""
+    """Every review source's rating of the employer, looked up when never looked up or older than RATING_DAYS. rated_at
+    is stored even when no review site has the company, so it shows as unrated instead of being looked up on every
+    job. A source the agent marked wrong stays marked when it is fetched again."""
     with open_db(home) as conn:
         company = store.get_row(conn, "companies", job["company_id"], "company")
     if company["rated_at"] and now - parse(company["rated_at"]) < timedelta(days=RATING_DAYS):
@@ -141,11 +145,38 @@ def rate_company(home, job, now):
     code, output, _ = sources.run_command(sources.ws_command("reviews", "employer", company["name"]))
     if code != 0:
         return {"rating": None, "error": f"ws exited {code}"}
-    found = wsparse.parse_reviews(output, company["name"]) or {"rating": None, "rating_reviews": None,
-                                                                 "rating_source": "no review site has it"}
+    search = preferences.scoring(preferences.load(home))
     with open_db(home) as conn:
-        store.update_row(conn, "companies", company["id"], {**found, "rated_at": iso(now), "updated_at": iso(now)})
-    return {"rating": found["rating"], "reviews": found["rating_reviews"], "cached": False}
+        for found in wsparse.parse_reviews(output, company["name"]):
+            save_rating(conn, company["id"], {**found, "breakdown": json.dumps(found["breakdown"])}, now)
+        combined = refresh_company_rating(conn, company["id"], search, now)
+    return {**combined, "cached": False}
+
+
+def save_rating(conn, company_id, found, now):
+    """Insert or update one source's rating of a company; the agent's `wrong` mark and note are kept."""
+    fields = {key: found.get(key) for key in ("rating", "reviews", "breakdown", "about", "url")}
+    conn.execute(
+        f"""INSERT INTO company_ratings (company_id, source, {', '.join(fields)}, fetched_at)
+            VALUES (?, ?, {', '.join('?' for _ in fields)}, ?)
+            ON CONFLICT (company_id, source) DO UPDATE SET
+            {', '.join(f'{key} = excluded.{key}' for key in fields)}, fetched_at = excluded.fetched_at""",
+        (company_id, found["source"], *fields.values(), iso(now)),
+    )
+
+
+def refresh_company_rating(conn, company_id, search, now):
+    """Store the company's combined rating (not narrowed to any one job) for lists and the person; jobs are scored
+    from the sources themselves (score.company_part)."""
+    rows = [dict(row) for row in conn.execute("SELECT * FROM company_ratings WHERE company_id = ?", (company_id,))]
+    combined = ratings.composite(rows, {}, search["rating_prior"], search["rating_strength"])
+    usable = [row for row in rows if row["rating"] is not None and row["reviews"] and not row["wrong"]]
+    values = {"rating": round(combined[0], 2) if combined else None,
+              "rating_reviews": sum(row["reviews"] for row in usable) or None,
+              "rating_source": ", ".join(row["source"] for row in usable) or "no review site has it",
+              "rated_at": iso(now), "updated_at": iso(now)}
+    store.update_row(conn, "companies", company_id, values)
+    return {"rating": values["rating"], "reviews": values["rating_reviews"], "sources": values["rating_source"]}
 
 
 JUDGMENT_GAPS = ("the company judged", "the job judged")

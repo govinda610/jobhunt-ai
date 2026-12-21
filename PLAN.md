@@ -260,8 +260,11 @@ in the weekly-review skill.
   (`jh judge`) of the whole posting against the person's goals in `profile/strategy.md`; `company` averages the
   employee rating, the agent's culture and outlook judgments (`jh company set culture= outlook=`), x0.6 for agencies.
   Places are valued by `[places]` (country code -> 0-1); a remote job open only to one country counts as that
-  country (`remote_scope`). Extra exclusions: rating under `min_rating` on `min_reviews`+ reviews, pay under the
-  floor after `[fx]`. Any change to preferences or synonyms rescores every job (`meta.scored_with`).
+  country (`remote_scope`). Since 21 Dec: nothing is excluded but a closed/gone posting or a job judged irrelevant
+  (work 0); the avoid list and dealbreakers halve the fit, pay under the floor earns no pay points. Employee ratings:
+  one row per review source (`company_ratings`), combined 1:1, each a Bayesian average toward `rating_prior` with
+  `rating_strength`, narrowed to reviewers in the job's country, city, role and recent months (`jh/ratings.py`);
+  the agent marks a source that describes another company `--wrong`. Any change to preferences or synonyms rescores every job (`meta.scored_with`).
   **Suggestable = `jh list --ready`:** whole posting read (`jh vet`), open within 72 h and where (employer/board),
   company rated, both judgments in. `jh act propose --kind apply` refuses other jobs unless `--force REASON`.
   Every still-open job is kept by `jh prune`. The bot may edit its own skills, rules and jh (AGENTS rule 18),

@@ -30,6 +30,10 @@ def job(**changes):
     return {**defaults, **changes}
 
 
+def rating_row(rating, reviews, source="ambitionbox"):
+    return {"source": source, "rating": rating, "reviews": reviews, "breakdown": None, "wrong": 0}
+
+
 def points(reasons, part):
     """The points a part earned, read from its reason: 'role 30/30: ...' gives 30."""
     for reason in reasons:
@@ -40,26 +44,19 @@ def points(reasons, part):
 
 
 class ExclusionTests(unittest.TestCase):
+    """Only a gone posting or a job judged irrelevant is excluded; everything else only moves a job down."""
     CASES = [
-        ("dealbreaker in title", job(title="Night shift analyst"), search(dealbreakers=["night shift"]), True),
-        ("dealbreaker in description", job(description="Rotational night shift"), search(dealbreakers=["night shift"]), True),
-        ("dealbreaker matches whole words only", job(title="Javascript developer"), search(dealbreakers=["java"]), False),
-        ("company on the avoid list", job(company_tier="avoid"), search(), True),
-        ("target company is not excluded", job(company_tier="target"), search(), False),
-        ("country outside the list, not remote, remote not ok", job(country="USA"), search(remote_ok=False), True),
-        ("country inside the list, remote not ok", job(country="India"), search(remote_ok=False), False),
-        ("country outside the list, remote ok", job(country="USA"), search(remote_ok=True), False),
-        ("country outside the list, but the job is remote", job(country="USA", remote=True), search(remote_ok=False), False),
-        ("pay below floor in the same currency", job(comp_max=1200000, comp_currency="INR"), search(comp_floor=1500000), True),
-        ("pay in another currency with no rate is not compared", job(comp_max=50000, comp_currency="USD"), search(comp_floor=1500000), False),
-        ("pay in another currency, converted, below the floor", job(comp_max=10000, comp_currency="USD"), search(comp_floor=1500000, fx={"USD": 85}), True),
-        ("rated under the floor on enough reviews", job(company_rating=2.7, company_reviews=10), search(), True),
-        ("rated under the floor on too few reviews", job(company_rating=2.7, company_reviews=4), search(), False),
-        ("rated at the floor", job(company_rating=3.0, company_reviews=500), search(), False),
-        ("pay not stated", job(), search(comp_floor=1500000), False),
-        ("minimum experience above the max", job(exp_text="8-12 Yrs"), search(max_years=5), True),
-        ("minimum experience equal to the max", job(exp_text="5-10 Yrs"), search(max_years=5), False),
-        ("nothing known is never excluded", job(), search(dealbreakers=["x"], comp_floor=1500000, max_years=1), False),
+        ("the posting is closed", job(freshness="closed"), search(), True),
+        ("the posting is probably gone", job(freshness="likely_closed"), search(), True),
+        ("judged irrelevant: work 0/5", job(work_fit=0, goal_fit=3), search(), True),
+        ("work 1/5 is weak, not irrelevant", job(work_fit=1, goal_fit=1), search(), False),
+        ("a dealbreaker word", job(title="Night shift analyst"), search(dealbreakers=["night shift"]), False),
+        ("company on the avoid list", job(company_tier="avoid"), search(), False),
+        ("country outside the list, not remote", job(country="USA"), search(remote_ok=False), False),
+        ("pay below the floor", job(comp_max=1200000, comp_currency="INR"), search(comp_floor=1500000), False),
+        ("rated very low", job(company_ratings=[rating_row(1.2, 900)]), search(), False),
+        ("minimum experience above the max", job(exp_text="8-12 Yrs"), search(max_years=5), False),
+        ("nothing known", job(), search(dealbreakers=["x"], comp_floor=1500000, max_years=1), False),
     ]
 
     def test_exclusion_rules(self):
@@ -69,6 +66,21 @@ class ExclusionTests(unittest.TestCase):
                 self.assertEqual(reasons[0].startswith("excluded:"), excluded, reasons)
                 if excluded:
                     self.assertEqual(fit_score, 0)
+
+
+class PenaltyTests(unittest.TestCase):
+    def assert_halved(self, candidate, prefs, plain_prefs, word):
+        plain, _ = score.fit({**candidate, "company_tier": "discovered"}, plain_prefs, NOW)
+        penalised, reasons = score.fit(candidate, prefs, NOW)
+        self.assertLessEqual(abs(penalised - plain / 2), 1, reasons)
+        self.assertTrue(any(reason.startswith(f"penalty: {word}") for reason in reasons), reasons)
+
+    def test_a_dealbreaker_word_halves_the_fit(self):
+        candidate = job(title="Night shift analyst")
+        self.assert_halved(candidate, search(dealbreakers=["night shift"]), search(), "dealbreaker")
+
+    def test_the_avoid_list_halves_the_fit(self):
+        self.assert_halved(job(company_tier="avoid"), search(), search(), "company on the avoid list")
 
 
 class PartTests(unittest.TestCase):
@@ -131,15 +143,19 @@ class PartTests(unittest.TestCase):
             ("not stated", job(), search(comp_floor=1500000), 5),
             ("another currency with no rate is unknown", job(comp_max=3000, comp_currency="USD"), search(comp_floor=1500000), 5),
             ("another currency converted", job(comp_max=200000, comp_currency="USD"), search(comp_floor=1500000, fx={"USD": 85}), 10),
+            ("below the floor earns nothing", job(comp_max=1200000, comp_currency="INR"), search(comp_floor=1500000), 0),
+            ("converted, below the floor", job(comp_max=10000, comp_currency="USD"), search(comp_floor=1500000, fx={"USD": 85}), 0),
         ], "pay")
 
     def test_company(self):
-        known = {"company_rating": 4.3, "company_reviews": 500, "company_culture": 5, "company_outlook": 5}
+        judged = {"company_culture": 5, "company_outlook": 5}
         self.assert_points([
             ("nothing known is neutral", job(), search(), 8),
-            ("well rated, good culture and outlook", job(**known), search(), 15),
-            ("just over the rating floor", job(**{**known, "company_rating": 3.0}), search(), 10),
-            ("few reviews count as unrated", job(company_rating=4.3, company_reviews=3), search(), 8),
+            ("well rated on many reviews, good culture and outlook",
+             job(company_ratings=[rating_row(4.3, 500)], **judged), search(), 15),
+            ("middling rating", job(company_ratings=[rating_row(3.0, 500)], **judged), search(), 12),
+            ("a high rating on 3 reviews counts little", job(company_ratings=[rating_row(4.3, 3)]), search(), 9),
+            ("a low rating moves it down, never out", job(company_ratings=[rating_row(1.7, 18)]), search(), 6),
             ("an agency counts less", job(employer_type="staffing"), search(), 5),
         ], "company")
 
@@ -173,8 +189,8 @@ class FitTests(unittest.TestCase):
     def test_a_strong_match_scores_100(self):
         candidate = job(title="Machine Learning Engineer", company_tier="target", description="Python, TensorFlow",
                         location="Bengaluru", exp_text="5-7 Yrs", comp_max=3000000, comp_currency="INR",
-                        posted_at=stamp(NOW - timedelta(days=1)), work_fit=5, goal_fit=5, company_rating=4.5,
-                        company_reviews=100, company_culture=5, company_outlook=5)
+                        posted_at=stamp(NOW - timedelta(days=1)), work_fit=5, goal_fit=5,
+                        company_ratings=[rating_row(4.5, 2000)], company_culture=5, company_outlook=5)
         prefs = search(roles=["machine learning engineer"], skills=["python", "tensorflow"], locations=["Bengaluru"],
                        min_years=3, max_years=8, comp_floor=1500000)
         fit_score, reasons = score.fit(candidate, prefs, NOW)
@@ -201,9 +217,8 @@ class SynonymFitTests(unittest.TestCase):
         self.assertEqual(points(reasons, "location"), 15, reasons)
 
     def test_dealbreaker_is_matched_on_canonical_text(self):
-        fit_score, reasons = score.fit(job(description="Generative AI role"), search(dealbreakers=["Gen-AI"]), NOW)
-        self.assertEqual(fit_score, 0)
-        self.assertTrue(reasons[0].startswith("excluded:"), reasons)
+        _, reasons = score.fit(job(description="Generative AI role"), search(dealbreakers=["Gen-AI"]), NOW)
+        self.assertTrue(any(reason.startswith("penalty: dealbreaker") for reason in reasons), reasons)
 
     def test_the_person_groups_are_used_when_passed(self):
         groups = [["agentic ai", "ai agents"]]

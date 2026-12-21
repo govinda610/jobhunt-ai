@@ -16,10 +16,17 @@ description: "Finds and ranks jobs for the person's target roles and companies. 
    judged by you. These are the only jobs you suggest, and you call a job "verified" only when it came from here.
    Never present a `jh list --status new` job as a suggestion: its fit is a guess from a short card.
 2. **Vet and judge the rest.** `jh vet --due 10 --json` reads the whole posting (`ws jobs --url --follow`), finds the
-   employer's own posting, checks it is open, stores where, and looks up the employee rating (AmbitionBox; 90-day
-   cache). `jh vet ID --json` does one job. Then `jh list --todo --json`: vetted jobs at the fit bar waiting only for
+   employer's own posting, checks it is open, stores where, and looks up the employee ratings from every review source `ws reviews employer` has
+   (AmbitionBox, Glassdoor, Indeed, ...; 90-day cache). `jh vet ID --json` does one job. Then `jh list --todo --json`: vetted jobs at the fit bar waiting only for
    your judgment. For each, read `jh show ID --json` (`description`, `reasons`, `missing`) and
    `profile/strategy.md` + `profile/profile.md` (the person's goals and vision), then record, 0-5 each:
+   - the company's ratings, once per company: `jh company rating "NAME" --json` lists them by source with the
+     company facts each site shows (`about`, `url`). Check each is this company (same city, industry, website): a
+     review site's nearest match can be another firm ("SarvM.ai" is not the AI startup Sarvam AI). If not:
+     `jh company rating "NAME" SOURCE --wrong "why"`. A rating you read yourself (Blind, a site ws lacks, the right
+     page of a wrong match): `jh company rating "NAME" SOURCE --rating 3.9 --reviews 120 --url URL`. Sources count
+     1:1; few reviews count little; reviewers in the job's city and role and recent reviews count most. Don't trust
+     one site's number blindly: read what reviewers in this role and place say.
    - the company, once per company: `jh company set "NAME" culture=N outlook=N intel_note="one line"`. Culture: what
      employees say about how people are treated (`ws reviews employer "NAME"`, and the company-intel card when one
      exists). Outlook: is it growing, funded, stable, respected in AI (`ws news "NAME" --days 90`). A staffing agency
@@ -30,8 +37,9 @@ description: "Finds and ranks jobs for the person's target roles and companies. 
    Be strict: 3 means fine, 5 is rare. Your judgment is a third of the score, so a soft 4 floods the list with average
    jobs. When the facts are wrong (a "remote" job only open to US residents, a wrong city), fix them with
    `jh set ID remote_scope=US` / `country=XX` / `location=CITY`; the job is rescored.
-   `missing` names what is still needed; `excluded: ...` means the rules ruled it out (rating below the floor, pay
-   below the floor, a dealbreaker): don't suggest it, and don't argue for it.
+   `missing` names what is still needed. Nothing is excluded except a closed or gone posting and a job you judged
+   irrelevant (`--work 0`: not the person's kind of work at all); low ratings, low pay, other countries, the avoid
+   list and dealbreakers only move a job down (`penalty:` and the part scores in `reasons` say how much).
 3. **Scam shield.** Drop the job from the queue (`jh mark ID skipped`) and say so in one line when any of these
    holds: `reasons` contains `scam signal`; the posting asks for a fee, a deposit or training money; it is run only
    through WhatsApp or Telegram; it harvests resumes for a "consultancy"; or the recruiter's email domain doesn't

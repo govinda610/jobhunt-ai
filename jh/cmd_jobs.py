@@ -3,13 +3,15 @@
 from datetime import timedelta
 from pathlib import Path
 
-from jh import act, jobs_store as store, prefs as preferences, vetting
+from jh import act, vetting
+from jh import jobs_store as store
+from jh import prefs as preferences
 from jh.shared import UsageError, open_db, require_workspace
 from jh.timeutil import iso, utc_now
 
 COMPANY_FLAGS = ("tier", "ats", "slug", "careers_url", "employer_type", "notes")
 COMPANY_SETTABLE = ("tier", "ats", "slug", "careers_url", "employer_type", "status", "cooldown_until", "card_path",
-                    "notes", "rating", "rating_reviews", "rating_source", "culture", "outlook", "intel_note")
+                    "notes", "culture", "outlook", "intel_note")
 JUDGED_0_TO_5 = ("culture", "outlook")
 INTEL_FIELDS = ("culture", "outlook", "intel_note")
 JOB_FIELDS = ("location", "country", "remote", "comp_text", "exp_text", "posted_at")
@@ -115,17 +117,42 @@ def check_judgments(changes, now):
             changes[key] = int(changes[key])
     if any(key in changes for key in INTEL_FIELDS):
         stamps["intel_at"] = iso(now)
-    if changes.get("rating") is not None:
-        try:
-            changes["rating"] = float(changes["rating"])
-        except ValueError as error:
-            raise UsageError(f"rating must be a number out of 5, got {changes['rating']!r}") from error
-        stamps["rated_at"] = iso(now)
-    if changes.get("rating_reviews") is not None:
-        if not changes["rating_reviews"].isdigit():
-            raise UsageError(f"rating_reviews must be a whole number, got {changes['rating_reviews']!r}")
-        changes["rating_reviews"] = int(changes["rating_reviews"])
     return stamps
+
+
+def company_rating(args):
+    """List a company's ratings by source; or add one the agent read itself; or mark a source as describing another
+    company (--wrong REASON) or not (--right). The company's jobs are rescored after any change."""
+    home = require_workspace(args)
+    now = utc_now()
+    search, groups = vetting.scoring_inputs(home)
+    with open_db(home) as conn:
+        company = store.get_company(conn, args.name)
+        if args.source:
+            change_rating(conn, company["id"], args, now)
+            vetting.refresh_company_rating(conn, company["id"], search, now)
+            for row in conn.execute("SELECT id FROM jobs WHERE company_id = ?", (company["id"],)).fetchall():
+                vetting.score_job(conn, row["id"], search, now, groups)
+        company = store.get_company(conn, args.name)
+        rows = conn.execute("SELECT source, rating, reviews, about, url, wrong, note, fetched_at FROM company_ratings "
+                            "WHERE company_id = ? ORDER BY source", (company["id"],)).fetchall()
+    return {"company": company["name"], "rating": company["rating"], "reviews": company["rating_reviews"],
+            "sources": [dict(row) for row in rows]}
+
+
+def change_rating(conn, company_id, args, now):
+    exists = conn.execute("SELECT 1 FROM company_ratings WHERE company_id = ? AND source = ?",
+                          (company_id, args.source)).fetchone()
+    if args.rating is not None:
+        if not 0 <= args.rating <= 5 or args.reviews is None or args.reviews < 1:
+            raise UsageError("give --rating 0-5 and --reviews N (at least 1)")
+        vetting.save_rating(conn, company_id, {"source": args.source, "rating": args.rating, "reviews": args.reviews,
+                                               "about": args.about, "url": args.url}, now)
+    elif not exists:
+        raise LookupError(f"no {args.source} rating for this company; add one with --rating and --reviews")
+    if args.wrong is not None or args.right:
+        conn.execute("UPDATE company_ratings SET wrong = ?, note = ? WHERE company_id = ? AND source = ?",
+                     (0 if args.right else 1, args.wrong, company_id, args.source))
 
 
 def company_link(args):
@@ -319,6 +346,18 @@ def register(commands, common):
     setter.add_argument("name")
     setter.add_argument("pairs", nargs="+", metavar="KEY=VALUE")
     setter.set_defaults(handler=company_set)
+
+    rating = company.add_parser("rating", parents=[common], help="employee ratings by source: list, add, mark wrong")
+    rating.add_argument("name")
+    rating.add_argument("source", nargs="?", help="ambitionbox, glassdoor, indeed, ... or where you read it")
+    rating.add_argument("--rating", type=float, help="out of 5")
+    rating.add_argument("--reviews", type=int)
+    rating.add_argument("--url")
+    rating.add_argument("--about", help="the source's company facts: industry, city, size, site")
+    marks = rating.add_mutually_exclusive_group()
+    marks.add_argument("--wrong", metavar="REASON", help="this source describes another company: leave it out")
+    marks.add_argument("--right", action="store_true", help="undo --wrong")
+    rating.set_defaults(handler=company_rating)
 
     link = company.add_parser("link", parents=[common], help="make CHILD part of PARENT's group")
     link.add_argument("child")

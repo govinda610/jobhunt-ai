@@ -177,6 +177,25 @@ ALTER TABLE companies ADD COLUMN intel_note TEXT;
 ALTER TABLE companies ADD COLUMN intel_at TEXT;
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
 """,
+    """
+CREATE TABLE company_ratings (                  -- one row per review source per company (jh/ratings.py combines them)
+    id INTEGER PRIMARY KEY,
+    company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    source TEXT NOT NULL,                       -- ambitionbox, glassdoor, indeed, ... or what the agent read itself
+    rating REAL,                                -- out of 5
+    reviews INTEGER,
+    breakdown TEXT,                             -- JSON {"location": [[name, rating, count]], "role": [...], "recent": [rating, count]}
+    about TEXT,                                 -- the source's company facts (industry, city, size, site): is it the same firm?
+    url TEXT,
+    wrong INTEGER NOT NULL DEFAULT 0,           -- 1: the agent found this source describes another company
+    note TEXT,
+    fetched_at TEXT NOT NULL,
+    UNIQUE (company_id, source)
+);
+INSERT INTO company_ratings (company_id, source, rating, reviews, fetched_at)
+    SELECT id, COALESCE(rating_source, 'unknown'), rating, rating_reviews, COALESCE(rated_at, updated_at)
+    FROM companies WHERE rating IS NOT NULL;
+""",
 ]
 
 

@@ -111,15 +111,37 @@ class VetTests(VetTestCase):
         self.assertIsNotNone(job["vetted_at"])
         company = self.row("SELECT * FROM companies WHERE name = 'NoBroker.com'")
         self.assertEqual((company["rating"], company["rating_reviews"], company["rating_source"]), (3.8, 3100, "ambitionbox"))
-        self.assertIn("rated 3.8/5 on 3100 reviews", job["reasons"])
+        self.assertIn("rated 3.8 (ambitionbox 3.8 (3100))", job["reasons"])
 
-    def test_a_company_rated_under_the_floor_is_excluded(self):
-        job_id = self.add_hirist_job(rating=2.7)
+    def test_a_low_rating_moves_the_job_down_and_keeps_it(self):
+        good = self.ok("show", str(self.vetted(self.add_hirist_job(rating=4.2))))["fit"]
+        with sqlite3.connect(self.home / "jh.db") as conn:
+            conn.execute("DELETE FROM company_ratings")
+            conn.execute("UPDATE companies SET rated_at = NULL")
+        self.answer("reviews-NoBroker.com", reviews("NoBroker", 2.1, "3,100"))
+        low = self.ok("show", str(self.vetted(1)))
+        self.assertLess(low["fit"], good)
+        self.assertGreater(low["fit"], 0)
+        self.assertFalse(any(gap.startswith("excluded") for gap in low["missing"]))
+
+    def vetted(self, job_id):
         self.ok("vet", str(job_id))
-        shown = self.ok("show", str(job_id))
-        self.assertEqual(shown["fit"], 0)
-        self.assertFalse(shown["ready"])
-        self.assertTrue(shown["missing"][0].startswith("excluded: employees rate the company 2.7/5"), shown["missing"])
+        return job_id
+
+    def test_ratings_from_several_sources_count_one_to_one_and_a_wrong_one_can_be_dropped(self):
+        job_id = self.vetted(self.add_hirist_job(rating=4.0))
+        self.ok("company", "rating", "NoBroker.com", "glassdoor", "--rating", "2.0", "--reviews", "400",
+                "--url", "https://www.glassdoor.co.in/Reviews/x")
+        listed = self.ok("company", "rating", "NoBroker.com")
+        self.assertEqual([row["source"] for row in listed["sources"]], ["ambitionbox", "glassdoor"])
+        self.assertAlmostEqual(listed["rating"], 3.0, places=1)
+        both = self.ok("show", str(job_id))["fit"]
+        self.ok("company", "rating", "NoBroker.com", "glassdoor", "--wrong", "a different NoBroker")
+        self.assertAlmostEqual(self.ok("company", "rating", "NoBroker.com")["rating"], 4.0, places=1)
+        self.assertGreater(self.ok("show", str(job_id))["fit"], both)
+        self.ok("vet", str(job_id))  # a later lookup keeps the mark
+        self.assertEqual(self.row("SELECT wrong, note FROM company_ratings WHERE source = 'glassdoor'"),
+                         {"wrong": 1, "note": "a different NoBroker"})
 
     def test_an_unrated_company_is_looked_up_once(self):
         self.answer("follow-nobroker-com-machine-learning-engineer-1689965", (FIXTURES / "ws_detail_hirist.txt").read_text())

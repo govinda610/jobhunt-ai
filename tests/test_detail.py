@@ -120,37 +120,50 @@ Travash Software Solutions
 
     def test_ambitionbox_rating(self):
         rating = wsparse.parse_reviews(self.TRAVASH, "Travash Software Solutions")
-        self.assertEqual(rating, {"rating": 2.7, "rating_reviews": 10, "rating_source": "ambitionbox"})
+        self.assertEqual(rating, [{"source": "ambitionbox", "rating": 2.7, "reviews": 10, "breakdown": {}, "about": None,
+                                   "url": "https://www.ambitionbox.com/reviews/travash-software-solutions-reviews"}])
 
     def test_thousands_of_reviews(self):
         text = self.TRAVASH.replace("Travash Software Solutions", "NoBroker.com").replace("2.7/5 | 10+", "3.0/5 | 3,100+")
-        self.assertEqual(wsparse.parse_reviews(text, "NoBroker")["rating_reviews"], 3100)
+        self.assertEqual(wsparse.parse_reviews(text, "NoBroker")[0]["reviews"], 3100)
 
     def test_a_different_company_is_not_taken(self):
-        self.assertIsNone(wsparse.parse_reviews(self.TRAVASH, "Travel Solutions Inc"))
+        self.assertEqual(wsparse.parse_reviews(self.TRAVASH, "Travel Solutions Inc"), [])
 
     def test_no_result(self):
-        self.assertIsNone(wsparse.parse_reviews("sources: ambitionbox: ok (0)\n", "Acme"))
+        self.assertEqual(wsparse.parse_reviews("sources: ambitionbox: ok (0)\n", "Acme"), [])
 
     OPTUM = """sources: glassdoor: ok (1), ambitionbox: ok (1)
 
 == glassdoor ==
 Optum Global Solutions Colombia
   3.8/5 | 14 ratings | via agent Chrome
+  by location: Bogota 3.8 (12) · Medellin 3.9 (2)
   - positive (4/5): Good salary and flexibility
 
 == ambitionbox ==
 Optum Global Solutions
   3.9/5 | 2,000+ employee reviews | Optum Global Solutions is rated 3.9/5.
+  about: IT Services & Consulting · Gurgaon · 10k-50k employees · optum.com
+  sub-ratings: work-life 3.8 · culture 3.7
+  by location: Hyderabad 4.0 (900) · Bangalore 3.8 (600) · Gurgaon 3.9 (400)
+  by role: Software Engineer 4.1 (300) · Data Scientist 4.0 (40) · Senior Analyst 3.7 (200)
+  recent: 3.7 (12 months, 350)
+  https://www.ambitionbox.com/reviews/optum-global-solutions-reviews
 """
 
-    def test_the_exact_name_beats_an_arm_elsewhere(self):
-        rating = wsparse.parse_reviews(self.OPTUM, "Optum Global Solutions")
-        self.assertEqual(rating, {"rating": 3.9, "rating_reviews": 2000, "rating_source": "ambitionbox"})
+    def test_every_source_is_kept_with_what_the_site_listed(self):
+        found = wsparse.parse_reviews(self.OPTUM, "Optum Global Solutions")
+        self.assertEqual([(row["source"], row["rating"], row["reviews"]) for row in found],
+                         [("glassdoor", 3.8, 14), ("ambitionbox", 3.9, 2000)])
+        self.assertEqual(found[0]["about"], "listed as Optum Global Solutions Colombia")
+        self.assertEqual(found[1]["about"], "IT Services & Consulting · Gurgaon · 10k-50k employees · optum.com")
 
-    def test_among_close_names_the_most_reviewed_wins(self):
-        text = self.OPTUM.replace("ambitionbox ==\nOptum Global Solutions", "ambitionbox ==\nOptum Global Solutions India")
-        self.assertEqual(wsparse.parse_reviews(text, "Optum Global Solutions")["rating_reviews"], 2000)
+    def test_breakdowns_by_place_role_and_time(self):
+        breakdown = wsparse.parse_reviews(self.OPTUM, "Optum Global Solutions")[1]["breakdown"]
+        self.assertEqual(breakdown["location"][1], ["Bangalore", 3.8, 600])
+        self.assertEqual(breakdown["role"][1], ["Data Scientist", 4.0, 40])
+        self.assertEqual(breakdown["recent"], [3.7, 350])
 
 
 if __name__ == "__main__":
