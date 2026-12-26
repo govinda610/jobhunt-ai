@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from jh import audit, db
-from jh.shared import open_db
+from jh.shared import UsageError, open_db
 from jh.timeutil import iso
 
 NOW = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
@@ -126,6 +126,12 @@ class AuditTests(unittest.TestCase):
         url, body = opened.call_args.args[:2]
         self.assertEqual(url, "https://api.telegram.org/bot123:abc/sendMessage")
         self.assertIn(b"chat_id=42", body)
+
+    def test_a_log_it_cannot_read_is_an_error_not_silence(self):
+        self.run_audit()
+        self.log.unlink()
+        with self.assertRaisesRegex(UsageError, "cannot read the browser's action log"):
+            self.run_audit()
 
     def test_off_when_no_log_is_configured(self):
         result = audit.run(self.home, {"action_log": "", "client": "career"}, 48, now=NOW)

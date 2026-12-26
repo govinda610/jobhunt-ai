@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from jh.shared import open_db
+from jh.shared import UsageError, open_db
 from jh.timeutil import iso
 
 OUTWARD = re.compile(r"\b(send|submit|post|publish|pay|purchase|buy|checkout|transfer|connect|invite)\b", re.IGNORECASE)
@@ -25,7 +25,11 @@ def run(home, settings, ttl_hours, now):
     if not settings.get("action_log"):
         return {"off": "no [audit] action_log in preferences.toml"}
     log = Path(settings["action_log"])
-    size = log.stat().st_size if log.exists() else 0
+    try:
+        size = log.stat().st_size
+        log.open("rb").close()
+    except OSError as error:  # an audit that sees nothing must not look like "nothing happened"
+        raise UsageError(f"cannot read the browser's action log {log}: {error.strerror}") from error
     with open_db(home) as conn:
         saved = conn.execute("SELECT value FROM meta WHERE key = 'audit_offset'").fetchone()
         started = saved is None
@@ -44,8 +48,6 @@ def run(home, settings, ttl_hours, now):
 
 
 def read_rows(log, offset):
-    if not log.exists():
-        return []
     with log.open("rb") as file:
         file.seek(offset)
         lines = file.read().decode("utf-8", errors="replace").splitlines()
