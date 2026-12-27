@@ -1,5 +1,6 @@
 """Where the parts meet: a bot asks, the person is told, the person decides, the bot hears of it."""
 
+import html
 import http.client
 import json
 import os
@@ -223,7 +224,7 @@ class Hub:
 
 def yes_note(event):
     text, _ = describe(event)
-    plain = re.sub(r"<[^>]+>", "", text)[:1500]
+    plain = html.unescape(re.sub(r"<[^>]+>", "", text))[:1500]
     changed = " They changed the wording, so use exactly what start returns." if event["card"].get("changed_by_person") else ""
     return (f"[Kabootar app] The person said yes to request {event['id']} ({event['kind']}, {event['target']}).{changed} Run `jh act start {event['id']} --json` now, do exactly what it returns, "
             f"then `jh act done {event['id']}`. Say nothing unless it fails or something came of it: they see the result in the app.\n\n{plain}")

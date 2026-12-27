@@ -26,7 +26,7 @@ async function signIn() {
     "Back already?",
     "Good. I kept your letters dry.",
     `<div class="ways">${ways.google ? google("/google/in", "Continue with Google") : ""}${ways.telegram ? '<button class="btn wide" id="telegram">Continue with Telegram</button>' : ""}</div>${ways.google || ways.telegram ? '<p class="or"><span>or</span></p>' : ""}${mail("Sign in")}`,
-    `<p class="small soft">New here? You need an invite from someone who has a pigeon.</p><p class="small"><a href="/about" target="_blank">What is this?</a></p>`,
+    `<p class="small soft">Forgot your password? Ask the person who invited you for a new sign-in link.</p><p class="small soft">New here? You need an invite from someone who has a pigeon.</p><p class="small"><a href="/about" target="_blank">What is this?</a></p>`,
   );
   say(SAY[new URLSearchParams(location.search).get("say")]);
   if ($("#telegram")) $("#telegram").onclick = withTelegram;
@@ -36,6 +36,14 @@ async function join() {
   try {
     who = await api("join/look", { code: INVITE });
   } catch (error) {
+    const inside = (await fetch("/api/notice")).ok; // their own old invite, opened again
+    if (inside)
+      return door(
+        "chai",
+        "You're already in",
+        "This invite did its job. You don't need it any more.",
+        `<a class="btn go" href="/">Go to my birds</a>`,
+      );
     return door("sleep", "This invite is used up", esc(error.message), `<a class="btn go" href="/in">I have an account</a>`);
   }
   const first = esc((who.name || "").split(" ")[0]);

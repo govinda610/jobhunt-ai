@@ -44,4 +44,5 @@ review people see "Google hasn't verified this app" once, and up to 100 people c
 - Update: `sudo /opt/kabootar/app/deploy/install.sh`. The bots' own copies (`~/jobhuntai`) are updated by their owner's review.
 - What the service says: `journalctl -u kabootar`, `journalctl -u kabootar-desk@ACCOUNT`. Making someone's account: `/var/log/kabootar-ID.log`.
 - Someone lost their password: "New sign-in link" next to their name in the app, or `python3 -m kabootar link ID`.
+- Someone leaves: `sudo deploy/remove-person.sh ID --yes` deletes their account and everything in it.
 - Backups: `/var/backups/kabootar`, nightly, 14 days.

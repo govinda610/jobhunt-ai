@@ -517,7 +517,7 @@ function msgView(m) {
   const letter =
     m.kind === "other" && !m.text
       ? `<div class="prose note plain">${esc(m.about)}</div>`
-      : `${m.kind === "email" ? emailHead(m) : ""}<label for="msg">Exactly what I'll send</label><textarea id="msg" data-msg="${m.id}" placeholder="I had a reason but never wrote the words. Write them yourself, or let me try.">${esc(text)}</textarea>
+      : `${m.kind === "email" ? emailHead(m) : ""}<label for="msg">Exactly what I'll send</label><textarea id="msg" data-msg="${m.id}" placeholder="No words yet. Write them here, or press Write it for me.">${esc(text)}</textarea>
         <div class="row under"><button class="btn" data-do="draft" data-id="${m.id}">${text ? "Ask me to change it" : "Write it for me"}</button>${earlier ? `<button class="btn bare" data-do="wasback" data-id="${m.id}">${icon("undo")}Earlier wording</button>` : ""}<span class="small num ${blocker(m, text) && text ? "warn" : "soft"}" id="len">${text.length}${limit} characters</span></div><p class="small warn" id="odd">${oddFigures(m, text)}</p>`;
   return `<div class="wrap desk"><section class="card letter"><p class="what">${kindName(m)}</p><h1>${esc(nameOf(m))}</h1><p class="because">${esc(m.reason || m.about)}</p>
       ${old(m) ? `<p class="note">This one fell asleep on ${day(m.expires)}. If you still want it, I check that it makes sense and bring it back.</p>` : ""}${letter}</section>
@@ -538,13 +538,19 @@ function whyView(m, first) {
     m.kind === "email" || !p
       ? ""
       : `<div><dt>On LinkedIn</dt><dd>${m.known !== null ? `Connected${m.known ? `, as of ${day(m.known)}` : ""}` : "Not connected when I last looked"}</dd></div>`;
+  const how = {
+      message: "As a LinkedIn message, from your account",
+      connection: "As the note of a LinkedIn connection request, from your account",
+      email: "By email, from your address",
+    }[m.kind],
+    way = how ? `<div><dt>How it goes</dt><dd>${how}</dd></div>` : "";
   const behind = job
     ? `<div><dt>The job behind it</dt><dd><a href="#/jobs/${job.id}">${esc(job.title)}</a>, ${esc(job.company || "")}</dd>${job.fit ? `<dd class="soft small">Fit ${job.fit} out of 100</dd>` : ""}</div>`
     : "";
   const nothing = m.expires
     ? `<div><dt>If you do nothing</dt><dd>${old(m) ? "It keeps sleeping. Nothing gets sent." : `It waits until ${day(m.expires)}, then falls asleep.`}</dd></div>`
     : "";
-  return `<aside class="card why"><h2>Why ${esc(p ? first : "this")}</h2><dl>${who}${link}${behind}${nothing}</dl>${m.link ? `<div class="row"><a class="btn" href="${webLink(m.link)}" target="_blank" rel="noreferrer">See their profile</a></div>` : ""}${m.about && m.reason ? `<details><summary>My own note</summary><p class="small">${esc(m.about)}</p></details>` : ""}</aside>`;
+  return `<aside class="card why"><h2>Why ${esc(p ? first : "this")}</h2><dl>${who}${link}${way}${behind}${nothing}</dl>${m.link ? `<div class="row"><a class="btn" href="${webLink(m.link)}" target="_blank" rel="noreferrer">See their profile</a></div>` : ""}${m.about && m.reason ? `<details><summary>My own note</summary><p class="small">${esc(m.about)}</p></details>` : ""}</aside>`;
 }
 function oddFigures(m, text) {
   const known = JSON.stringify(D.resume?.data || {}) + (m.job?.title || "") + m.about + m.reason,

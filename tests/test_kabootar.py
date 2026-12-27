@@ -261,6 +261,19 @@ class GateTests(Base):
         row = ledger.get("asker", event)
         self.assertEqual((row["body"], row["card"]["changed_by_person"]), ("Hi Asha, mine is better.", True))
 
+    def test_the_person_starts_a_request_from_a_job(self):
+        contact = self.contact("Farah Khan")
+        card = {"who": "Farah Khan", "company": "Acme", "contact": contact, "job": {"id": 1, "title": "Analyst"}, "evil": "x"}
+        asked = {"kind": "referral_ask", "contact": contact, "body": "Hi Farah, would you refer me?", "reason": "You worked together.", "card": card}
+        status, answer = self.post("own", asked)
+        event = ledger.get("asker", answer["event"]["id"])
+        self.assertEqual((status, event["state"], event["body"], event["target"]), (200, "approved", asked["body"], f"contact:{contact}"))
+        self.assertEqual((event["card"]["who"], "evil" in event["card"], event["approved_by"]), ("Farah Khan", False, "app"))
+        self.assertIn("already sent", self.post("own", asked)[1]["error"])
+        self.assertEqual(self.post("own", {**asked, "kind": "public_post"})[0], 400)
+        self.post("undecide", {"id": event["id"]})
+        self.assertEqual(ledger.get("asker", event["id"])["state"], "proposed")
+
     def test_no_words_no_yes(self):
         event = self.ask()
         self.assertEqual(self.post("decide", {"id": event, "yes": True, "body": "  "})[0], 400)

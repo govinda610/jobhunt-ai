@@ -178,8 +178,8 @@ def send_own(person, by, kind, target, body, reason, card, subject=None):
     with opened(person) as conn:
         result = act.propose_event(conn, rules, kind, target, reason, None, utc_now(), body.strip(), reason, json.dumps(card, ensure_ascii=False))
         if result["state"] != "proposed":
-            raise Refused("you already sent this, or it is on its way")
-        return decide(person, result["id"], True, by, body, subject)
+            raise Refused("You already sent this, or it is on its way.")
+    return decide(person, result["id"], True, by, body, subject)
 
 
 def due_releases():

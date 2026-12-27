@@ -144,7 +144,7 @@ def site(asked):
             content, info = answer.read(), json.loads(answer.headers["x-info"])
     except OSError:  # no picture while a page is loading: the app asks again
         return {"loading": True}
-    return {"picture": base64.b64encode(content).decode(), "width": info["width"], "height": info["height"], "url": info["url"]}
+    return {"picture": base64.b64encode(content).decode(), "width": info["width"], "height": info["height"], "url": info.get("url", "")}
 
 
 # ---------------------------------------------------------------- setting up

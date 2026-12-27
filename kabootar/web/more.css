@@ -72,3 +72,5 @@ main:focus { outline: none; } .two > :only-child { grid-column: 1 / -1; } .bye p
 }
 
 @media (max-width: 720px) { #nav .tabs a.to[aria-current], [data-dusk] #nav .tabs a.to[aria-current] { background: #ffc21a; color: #14264d; } }
+.tight input { min-width: 0; }
+@media (max-width: 720px) { .typing .site :is(.soft:not(#sitesay), .keys, .done) { display: none; } .typing .site #typing { margin-top: 0; position: sticky; top: calc(var(--bar) + 4px); z-index: 3; background: var(--page); padding: 6px 0; } }
