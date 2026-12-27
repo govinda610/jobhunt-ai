@@ -65,9 +65,9 @@ def jobs(home, wanted):
         more = [vetting.job_with_company(conn, job_id) for job_id in sorted({*wanted, *asked_for} - listed) if exists(conn, job_id)]
         listed |= {job["id"] for job in more}
         found = once_each([job for job in live if job["missing"] and job["id"] not in listed and (job["fit"] or 0) > 0])[:MOST_FOUND]
-        known = connected_companies(conn)
-        return [*(one_job(conn, home, job, True) for job in ready), *(one_job(conn, home, job, False) for job in more),
-                *({**one_job(conn, home, job, False, people=job["company_id"] in known), "foundAt": job["first_seen"], "also": job["also"]} for job in found)]
+        people = People(conn)
+        return [*(one_job(conn, people, job, True) for job in ready), *(one_job(conn, people, job, False) for job in more),
+                *({**one_job(conn, people, job, False), "foundAt": job["first_seen"], "also": job["also"]} for job in found)]
 
 
 def once_each(rows):
@@ -80,8 +80,21 @@ def once_each(rows):
     return [*kept.values()]
 
 
-def connected_companies(conn):
-    return {row["company_id"] for row in conn.execute("SELECT DISTINCT company_id FROM contacts WHERE company_id IS NOT NULL AND do_not_contact = 0")}
+class People:
+    """Who the person could ask at each company, its whole group included, from two reads of the database for all jobs."""
+
+    def __init__(self, conn):
+        parents = {row["id"]: row["parent_id"] for row in conn.execute("SELECT id, parent_id FROM companies")}
+        self.root = lambda company: jobs_store.root_of(parents, company)
+        self.groups = {}
+        for row in conn.execute(f"{cmd_people.CONTACT_SELECT} WHERE c.company_id IS NOT NULL AND c.do_not_contact = 0"):
+            self.groups.setdefault(self.root(row["company_id"]), []).append(row)
+
+    def at(self, company_id):
+        rows = self.groups.get(self.root(company_id), []) if company_id is not None else []
+        rows = sorted(rows, key=lambda row: cmd_people.referral_key(row, company_id))[:MOST_PEOPLE]
+        return [{"id": row["id"], "name": row["name"], "title": row["title"] or "", "kind": row["kind"] or "", "company": row["company"],
+                 "connected": row["connected"], "asOf": row["connected_as_of"], "url": row["profile_url"]} for row in rows]
 
 
 def posting(home, job_id):
@@ -109,16 +122,18 @@ def cap(word):
 
 
 def jobs_stamp(home):
+    """Changes at once with what the person or the bot did to a job, and every ten minutes with what the rounds found: the app
+    fetches everything again when it changes."""
     with open_db(home) as conn:
-        return "/".join(str(value) for value in conn.execute("SELECT (SELECT MAX(judged_at) FROM jobs), (SELECT COUNT(*) FROM jobs WHERE judged_at IS NOT NULL), (SELECT MAX(updated_at) FROM applications), "
-                                                                "(SELECT COUNT(*) FROM jobs WHERE label = -1), (SELECT COUNT(*) FROM jobs WHERE status = 'shortlisted'), (SELECT MAX(updated_at) FROM contacts)").fetchone())
+        return "/".join(str(value) for value in conn.execute("SELECT (SELECT SUBSTR(MAX(judged_at), 1, 15) FROM jobs), (SELECT MAX(updated_at) FROM applications), "
+                                                                "(SELECT COUNT(*) FROM jobs WHERE label = -1), (SELECT COUNT(*) FROM jobs WHERE status = 'shortlisted'), (SELECT SUBSTR(MAX(updated_at), 1, 15) FROM contacts)").fetchone())
 
 
 def exists(conn, job_id):
     return conn.execute("SELECT 1 FROM jobs WHERE id = ?", (job_id,)).fetchone() is not None
 
 
-def one_job(conn, home, job, ready, people=True):
+def one_job(conn, people, job, ready):
     reasons = json.loads(job["reasons"] or "{}").get("fit", [])
     parts = [{"name": match[1], "got": int(match[2]), "of": int(match[3]), "why": match[4]} for match in map(PART.match, reasons) if match]
     text, years = asked_years(job)
@@ -135,19 +150,8 @@ def one_job(conn, home, job, ready, people=True):
         "rating": company and company["rating"], "culture": company and company["culture"], "outlook": company and company["outlook"],
         "intel": company and company["intel_note"], "ratings": [dict(row) for row in ratings], "ready": ready, "seenAt": job["first_seen"],
         "saved": job["status"] == "shortlisted", "no": job["label"] == -1, "stage": application and application["stage"], "stageAt": application and application["updated_at"],
-        "people": people_at(conn, job["company_id"]) if people else [],
+        "people": people.at(job["company_id"]),
     }
-
-
-def people_at(conn, company_id):
-    if company_id is None:
-        return []
-    _, members = jobs_store.group_of(conn, company_id)
-    rows = conn.execute(f"{cmd_people.CONTACT_SELECT} WHERE c.company_id IN ({', '.join('?' for _ in members)}) AND c.do_not_contact = 0",
-                        [row["id"] for row in members]).fetchall()
-    rows = sorted(rows, key=lambda row: cmd_people.referral_key(row, company_id))[:MOST_PEOPLE]
-    return [{"id": row["id"], "name": row["name"], "title": row["title"] or "", "kind": row["kind"] or "", "company": row["company"],
-             "connected": row["connected"], "asOf": row["connected_as_of"], "url": row["profile_url"]} for row in rows]
 
 
 def applied(home):
