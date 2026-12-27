@@ -128,6 +128,9 @@ def read_cv(text):
         raise NoWords("I got tangled in that CV. Try once more, or paste the text instead.") from None
     known = set(re.findall(r"\d+", text))
     wrote = set(re.findall(r"\d+", json.dumps([resume.get("work"), resume.get("projects")], ensure_ascii=False)))
+    for school in resume.get("education") or []:
+        if school.get("area") == school.get("studyType"):
+            school["area"] = ""
     return {"resume": tidy(resume), "years": years_worked(resume.get("work") or []) or int(read.get("years") or 0), "roles": [str(role) for role in read.get("roles") or []][:8],
             "city": str(read.get("city") or ""), "unsure": sorted(wrote - known - {f"{month:02}" for month in range(1, 13)})}
 

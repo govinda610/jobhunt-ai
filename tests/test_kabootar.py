@@ -99,9 +99,9 @@ class Base(unittest.TestCase):
         cls.workspace = TOP / "bots" / "career" / "workspace"
         cls.bin = TOP / "bin"
         cls.bin.mkdir(exist_ok=True)
-        for name in ("pots", "gws", "ws"):
+        for name in ("gws", "ws"):
             tool = cls.bin / name
-            tool.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> {TOP}/{name}.log\necho \'{{"token_valid": true}}\'\n')
+            tool.write_text('#!/bin/sh\necho \'{"token_valid": true}\'\n')
             tool.chmod(0o755)
         cls.gate_path = str(TOP / "gate.sock")
         cls.env = {**os.environ, "PATH": f"{cls.bin}:{os.environ['PATH']}", "JH_HOME": str(cls.workspace), "JH_GATE": cls.gate_path,
@@ -133,7 +133,8 @@ class Base(unittest.TestCase):
         store.run("DELETE FROM logins")
         store.set_person("asker", policy="{}")
         FakeTelegram.calls.clear()
-        (TOP / "pots.log").write_text("")
+        self.channel = self.workspace.parent / "terminal" / "platform.jsonl"
+        self.channel.unlink(missing_ok=True)
 
     def jh(self, *args, expect=0):
         done = subprocess.run([sys.executable, "-m", "jh.cli", *args, "--json"], cwd=REPO, env=self.env, capture_output=True, text=True)
@@ -142,6 +143,11 @@ class Base(unittest.TestCase):
 
     def contact(self, name="Asha Verma", connected="yes"):
         return self.jh("contact", "add", name, "--profile-url", f"https://www.linkedin.com/in/{name.lower().replace(' ', '-')}", "--connected", connected)["id"]
+
+    def told_the_bot(self):
+        """What the app wrote into the bot's own channel."""
+        lines = map(json.loads, self.channel.read_text().splitlines()) if self.channel.exists() else ()
+        return "\n".join(line["text"] for line in lines if line["person"] == workspace.APP)
 
     def ask(self, words=NOTE, name="Asha Verma"):
         contact = self.contact(name)
@@ -245,9 +251,9 @@ class GateTests(Base):
         event = self.ask()
         self.post("decide", {"id": event, "yes": True})
         time.sleep(1.5)
-        self.assertNotIn("wake", (TOP / "pots.log").read_text())
+        self.assertEqual(self.told_the_bot(), "")
         store.run("UPDATE releases SET at = 0")
-        wait_for(lambda: f"jh act start {event}" in (TOP / "pots.log").read_text())
+        wait_for(lambda: f"jh act start {event}" in self.told_the_bot())
 
     def test_the_words_on_the_persons_screen_are_the_words_that_go_out(self):
         event = self.ask()
@@ -272,7 +278,7 @@ class GateTests(Base):
             conn.execute("UPDATE events SET expires_at = '2020-01-01T00:00:00Z'")
         self.assertEqual(self.post("decide", {"id": event, "yes": True})[0], 400)
         self.assertEqual(self.post("again", {"id": event})[0], 200)
-        self.assertIn(f"again-{event}", (TOP / "pots.log").read_text())
+        self.assertIn(f"asked for request {event} after all", self.told_the_bot())
 
     def test_the_first_words_to_someone_always_ask(self):
         store.set_person("asker", policy=json.dumps({"modes": {"message": "auto"}}))

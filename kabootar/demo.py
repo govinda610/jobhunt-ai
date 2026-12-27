@@ -34,12 +34,13 @@ from jh import db  # noqa: E402
 from kabootar import ledger, store, web, words  # noqa: E402
 from kabootar.gate import Gate  # noqa: E402
 from kabootar.hub import Hub  # noqa: E402
+from kabootar.workspace import APP  # noqa: E402
 
 NOW = datetime.now(timezone.utc)
 STUBS = {
     "gws": 'echo \'{"token_valid": false}\'',
     "ws": 'in=$(cat "$HOME/signed-in" 2>/dev/null); case "$*" in *test*) for s in $in; do case "$*" in *$s*) echo "ready"; exit;; esac; done; echo "not ready";; *) echo "ready: $in";; esac',
-    "pots": 'printf "%s\\n" "$8 $*" >> "$HOME/wakes.log"',
+    "pots": "true",
 }
 POSTING = """{title} at {company}
 
@@ -161,9 +162,9 @@ class FakeBrowser(BaseHTTPRequestHandler):
 class Bot:
     """Plays the career bot: answers what is typed, and pretends to do what it is woken for."""
 
-    def __init__(self, person, home, workspace):
-        self.person, self.home, self.workspace = person, home, workspace
-        self.typed, self.wakes = workspace.parent / "terminal" / "platform.jsonl", home / "wakes.log"
+    def __init__(self, person, home, folder):
+        self.person, self.home, self.workspace = person, home, folder
+        self.typed = folder.parent / "terminal" / "platform.jsonl"
 
     def log(self, text, me):
         with sqlite3.connect(self.workspace.parent / "bot.sqlite") as conn:
@@ -186,20 +187,18 @@ class Bot:
 
     def run(self):
         threading.Thread(target=self.status, daemon=True).start()
-        lines, wakes = 0, 0
+        lines = 0
         while True:
             time.sleep(0.7)
             try:
                 typed = self.typed.read_text().splitlines() if self.typed.exists() else []
-                for line in typed[lines:]:
-                    said = json.loads(line)["text"]
-                    self.log(said, False)
-                    self.log(self.answer(said), True)
+                for line in map(json.loads, typed[lines:]):
+                    if line["person"] == APP:
+                        self.woken(line["text"])
+                    else:
+                        self.log(line["text"], False)
+                        self.log(self.answer(line["text"]), True)
                 lines = len(typed)
-                woken = self.wakes.read_text().split("\ncareer ") if self.wakes.exists() else []
-                for wake in woken[wakes:]:
-                    self.woken(wake)
-                wakes = len(woken)
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
 
@@ -221,7 +220,7 @@ class Bot:
             ledger.start(self.person, event)
             time.sleep(3)
             HUB.act(self.person, "done", {"id": event})
-        elif "first questions in the app" in wake:
+        elif "first questions" in wake:
             self.log("Hello. I've read your CV and I know what you're after. I'm out looking now; the first jobs usually take me a few hours. If something is wrong in your resume, fix it in Documents.", True)
             fill(self.workspace, some=4)
         elif "prepare an application for job" in wake:

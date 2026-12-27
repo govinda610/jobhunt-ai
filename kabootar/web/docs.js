@@ -432,7 +432,7 @@ async function change(pick, how) {
   try {
     const lead = before.trim().match(/^[^:]{2,40}:/)?.[0],
       text = trimRepeat(
-        (await post({ mode: "edit", passage, before: before.slice(-900), after: after.slice(0, 900), text: how })).replace(lead || " ", "").trim(),
+        (await post({ mode: "edit", passage, before: before.slice(-900), after: after.slice(0, 900), text: how })).replace(lead || /^$/, "").trim(),
         after,
       );
     if (text.trim() === passage.trim()) {
@@ -448,7 +448,7 @@ async function change(pick, how) {
     cut.nextSibling.remove();
     const extra = newFigures(text, context),
       stuck = stuckWords(text, passage);
-    box.innerHTML = `${scribe}${extra.length ? `<p class="note bad">This adds a figure that wasn't in your text: ${esc(extra.join(", "))}. Check it.</p>` : stuck.length ? `<p class="note bad">Two words ran together: ${esc(stuck.join(", "))}. Try again, or fix it after.</p>` : `<span>I only touched the highlighted words.</span>`}<div class="row"><button class="btn go" data-v="1">Use this</button><button class="btn" data-v="0">Keep mine</button><button class="btn bare" data-v="2">Try again</button></div>`;
+    box.innerHTML = `${scribe}${extra.length ? `<p class="note bad">This adds a figure that wasn't in your text: ${esc(extra.join(", "))}. Check it.</p>` : stuck.length ? `<p class="note bad">Two words ran together: ${esc(stuck.join(", "))}. Try again, or fix it after.</p>` : `<span>I only touched the highlighted words.</span>`}<div class="row"><button class="btn ${stuck.length ? "" : "go"}" data-v="1">Use this</button><button class="btn" data-v="0">Keep mine</button><button class="btn ${stuck.length ? "go" : "bare"}" data-v="2">Try again</button></div>`;
     $('[data-v="1"]', box).onclick = () => done(true);
     $('[data-v="0"]', box).onclick = () => done(false);
     $('[data-v="2"]', box).onclick = () => {

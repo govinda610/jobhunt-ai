@@ -142,7 +142,7 @@ class Hub:
         if event["state"] != "proposed" or not expired(event):
             raise ledger.Refused("this one is still open: you can answer it now")
         self.desk(person, "wake", {"id": f"again-{event_id}", "note": (
-            f"In the app, the person asked for request {event_id} after all; it had run out of time ({event['kind']}, {event['target']}: {event['summary'] or event['reason']}). "
+            f"[Kabootar app] The person asked for request {event_id} after all; it had run out of time ({event['kind']}, {event['target']}: {event['summary'] or event['reason']}). "
             "Check that it still makes sense (the posting is open, the person is still the right one, nothing was sent already), then propose it again. If it makes no sense any more, "
             "tell them why in one sentence.")})
 
@@ -225,7 +225,7 @@ def yes_note(event):
     text, _ = describe(event)
     plain = re.sub(r"<[^>]+>", "", text)[:1500]
     changed = " They changed the wording, so use exactly what start returns." if event["card"].get("changed_by_person") else ""
-    return (f"The person said yes to request {event['id']} ({event['kind']}, {event['target']}).{changed} Run `jh act start {event['id']} --json` now, do exactly what it returns, "
+    return (f"[Kabootar app] The person said yes to request {event['id']} ({event['kind']}, {event['target']}).{changed} Run `jh act start {event['id']} --json` now, do exactly what it returns, "
             f"then `jh act done {event['id']}`. Say nothing unless it fails or something came of it: they see the result in the app.\n\n{plain}")
 
 

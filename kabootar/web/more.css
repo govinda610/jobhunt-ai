@@ -59,3 +59,7 @@ main:focus { outline: none; } .two > :only-child { grid-column: 1 / -1; } .bye p
 .looks { max-height: none; overflow: visible; } #sheet { overscroll-behavior: contain; }
 .doc > .tools h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; line-height: 1.25; } .doc > .tools h1 span { overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 720px) { .doc > .tools h1 span { display: none; } body:has(.write .blk:focus) .doc > .tools { position: static; } }
+.works { margin: 14px 0 0; padding: 12px 16px; border-radius: 10px; background: var(--page); color: var(--ink); border: 2px solid var(--edge); max-width: 34rem; font-weight: 400; } .hero .works { font-size: 1rem; margin-top: 16px; pointer-events: auto; } .all .works { border: 0; padding: 0; }
+/* what each short field is, above it, while it is being edited or empty */
+.bits { gap: 10px 14px; } .bits .blk { position: relative; } .bits .blk::after { content: attr(aria-label); position: absolute; left: 10px; bottom: calc(100% - 3px); font: 600 .6875rem/1 var(--body); color: var(--soft); white-space: nowrap; opacity: 0; transition: opacity .15s; pointer-events: none; } .part:is(:hover, :focus-within) .bits .blk::after, .bits:is(:hover, :focus-within) .blk::after { opacity: 1; } .bits .blk:empty::after { content: none; }
+@media (hover: none) { .bits .blk::after { opacity: 1; } .bits { row-gap: 18px; } }

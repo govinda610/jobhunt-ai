@@ -22,6 +22,7 @@ PART = re.compile(r"(\w+) (\d+)/(\d+): (.*)")
 MOST_JOBS, MOST_PEOPLE, MOST_TEXT = 60, 8, 12_000
 DOC = re.compile(r"(cv)-([\w.-]{1,80})|(app|letter)-(\d{1,9})")
 KEEP_VERSIONS = 30
+APP = "kabootar"  # who the app is in the bot's own channel
 SAME_EDIT = 20  # seconds: typing is one change, not one per pause
 LETTER = """<!doctype html><html><head><meta charset="utf-8"><style>@page{{size:{page};margin:.8in .9in}}
 body{{font:10.5pt/1.55 "Liberation Sans",Arial,sans-serif;color:#14181f}}h1{{font-size:18pt;margin:0;text-align:center}}
@@ -523,8 +524,8 @@ def talk(bot_dir, after, limit=80):
     log = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
     log.row_factory = sqlite3.Row
     try:
-        rows = log.execute("""SELECT id, kind, at, message, from_me, text, channel, raw FROM gw_events WHERE kind IN ('message', 'edit') AND text IS NOT NULL AND id > ?
-                              ORDER BY id DESC LIMIT ?""", (after, limit)).fetchall()
+        rows = log.execute("""SELECT id, kind, at, message, from_me, text, channel, raw FROM gw_events WHERE kind IN ('message', 'edit') AND text IS NOT NULL AND id > ? AND COALESCE(person, '') != ?
+                              ORDER BY id DESC LIMIT ?""", (after, f"terminal:@{APP}", limit)).fetchall()
     finally:
         log.close()
     said = {}

@@ -364,9 +364,8 @@ class Web(BaseHTTPRequestHandler):
             return hub.again(person, int(asked["id"]))
         if path == "prepare":
             job = int(asked["job"])
-            hub.desk(person, "job", {"id": job, "act": "save"})
             return hub.desk(person, "wake", {"id": f"prepare-{job}-{int(time.time() // 3600)}", "note": (
-                f"In the app, the person asked you to prepare an application for job {job}. Load the apply skill and do it now: tailored resume, every form field, then `jh act propose --kind apply`. "
+                f"[Kabootar app] The person asked you to prepare an application for job {job}. Mark it shortlisted, load the apply skill and do it now: tailored resume, every form field, then `jh act propose --kind apply`. "
                 "If the posting closed, or something only they know is missing, say so in one short message.")})
         if path == "state":
             key, value = asked["key"], asked["value"]

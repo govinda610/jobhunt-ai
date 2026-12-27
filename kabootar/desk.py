@@ -33,6 +33,7 @@ SITES = {"linkedin": "https://www.linkedin.com/login", "naukri": "https://www.na
          "glassdoor": "https://www.glassdoor.co.in/profile/login_input.htm"}
 PRINTING, SEEN = threading.Lock(), {}
 LARGEST_FILE = 12_000_000
+APP = workspace.APP
 
 
 # ---------------------------------------------------------------- reading
@@ -73,12 +74,16 @@ def say(asked):
     text = str(asked.get("text") or "").strip()[:8000]
     if not text:
         raise UsageError("nothing to say")
-    line = {"id": f"m-{uuid.uuid4()}", "type": "message", "at": int(time.time() * 1000), "place": f"dm-{me()}", "person": me(), "text": text}
+    write_line(me(), text, str(uuid.uuid4()))
+    return {}
+
+
+def write_line(person, text, name):
+    line = {"id": f"m-{name}", "type": "message", "at": int(time.time() * 1000), "place": f"dm-{me()}", "person": person, "text": text}
     folder = BOT_DIR / "terminal"
     folder.mkdir(exist_ok=True, mode=0o700)
     with (folder / "platform.jsonl").open("a", encoding="utf-8") as file:
         file.write(json.dumps(line, ensure_ascii=False) + "\n")
-    return {}
 
 
 def cached(name, seconds, make):
@@ -207,10 +212,9 @@ FIRST_DAY = ("The person just finished the first questions in the app. Their CV 
 
 
 def wake(asked):
-    done = subprocess.run(["pots", "wake", "--bot", BOT, "--from", "kabootar", "--id", str(asked["id"]), "--note", str(asked["note"])[:6000]],
-                          capture_output=True, text=True, timeout=60, check=False)
-    if done.returncode:
-        raise UsageError(f"the bot did not wake: {(done.stderr or done.stdout).strip()[-200:]}")
+    """A word from the app to the bot, in its own channel: a bot that is busy hears it while it works, one that is down when it is
+    back. It is written as from "kabootar", so the conversation does not show it as the person's words (workspace.talk)."""
+    write_line(APP, str(asked["note"])[:6000], str(asked["id"]))
     return {}
 
 

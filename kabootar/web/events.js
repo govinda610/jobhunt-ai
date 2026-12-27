@@ -60,12 +60,12 @@ function find() {
 }
 function askSheet(title, passage, then) {
   sheet(
-    `<form class="stack"><h2 id="sheet-title">${title}</h2>${passage ? `<blockquote>${esc(passage)}</blockquote>` : ""}<div><label for="how"><b>What should change?</b></label><textarea id="how" rows="2" placeholder="For example: lead with the result"></textarea></div><div class="row"><button class="btn go">Rewrite</button><button type="button" class="btn" data-do="close">Cancel</button></div></form>`,
+    `<form class="stack"><h2 id="sheet-title">${title}</h2>${passage ? `<blockquote>${esc(passage)}</blockquote>` : ""}<div><label for="how"><b>What should change?</b></label><textarea id="how" rows="2" placeholder="For example: lead with the result"></textarea><p class="small warn" id="howsay" role="status"></p></div><div class="row"><button class="btn go">Rewrite</button><button type="button" class="btn" data-do="close">Cancel</button></div></form>`,
   );
   $("#sheet form").onsubmit = (e) => {
     e.preventDefault();
     const how = $("#how").value.trim();
-    if (!how) return $("#how").focus();
+    if (!how) return ($("#how").focus(), ($("#howsay").textContent = "Tell me what to change."));
     close();
     then(how);
   };
