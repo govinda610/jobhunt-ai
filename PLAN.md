@@ -331,6 +331,7 @@ cheap model (`--model`), the main bot on a strong one. Times are converted to th
 | judge | hourly | `--run scripts/judge.py --tell 82` | a job judged now is strong (a small model call per job, strict, from posting, reviews and news) |
 | doctor | 07:15, 13:15, 19:15 | `--run "jh doctor --wake"` | something is broken, dried up, stuck or missing: it repairs it (sources skill, Repair) |
 | linkedin-posts | 4 times a day | `--run scripts/posts.py` | never; the feed, post searches, connections' own posts: jobs and their posters recorded |
+| prepare | 10:00, 17:00 | `--child` (apply skill, prepare routine) | something only the person knows keeps a strong job from being prepared |
 | network | 09:30, 16:30 | `--child` (people skill, network routine) | something needs the person beyond their yes |
 | recheck | daily 05:00 | `--run "jh verify --due"` | a shortlisted or applied job closed since it was found |
 | inbox | every 30 min | `--run` gws check for unread job mail | job mail arrives |
