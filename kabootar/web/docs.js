@@ -205,6 +205,33 @@ function mountDoc(k, el, full) {
       <div class="sheetwrap"><p class="small" id="pdf-state"></p><div class="fitpage"></div></div></div></div>`;
   $$(".blk", el).forEach((b) => (b.dataset.doc = k));
   drawPage();
+  const last = doc.past.at(-1);
+  if (last?.why === "I changed it" && (local("botseen")?.[k] || 0) < last.at) botChanged(k, last, el);
+}
+/* the bot changed this document since it was last on screen: the change, old and new, to keep or undo */
+function botChanged(k, last, el) {
+  const box = document.createElement("div");
+  box.className = "botedit";
+  box.innerHTML = `${pg("pencil")}<div><b>I changed this.</b> ${whatChanged(last.data, D.docs[k].data) || "<p class='small'>Only the layout moved.</p>"}</div><div class="row"><button class="btn go" data-v="keep">Keep it</button><button class="btn" data-v="undo">Undo my change</button></div>`;
+  $(".tools", el).after(box);
+  const seen = () => {
+    try {
+      localStorage.setItem("kb.botseen", JSON.stringify({ ...local("botseen"), [k]: last.at }));
+    } catch {
+      /* private mode */
+    }
+    box.remove();
+  };
+  $('[data-v="keep"]', box).onclick = seen;
+  $('[data-v="undo"]', box).onclick = async () => {
+    seen();
+    try {
+      await undoDoc(k);
+      toast("Undone. Your version is back.");
+    } catch (error) {
+      toast(error.message);
+    }
+  };
 }
 /* the page is the real PDF: the server fills the person's own template, prints it, and sends back pictures of its pages */
 const PDF = {};
@@ -336,7 +363,7 @@ function picked() {
     return;
   }
   bar.innerHTML = PICK
-    ? `<button data-ask="">Change this</button><button data-ask="Make it shorter. Keep every fact and number.">Shorter</button><button data-ask="Say it in plainer words. Keep every fact and number.">Plainer</button>`
+    ? `<button data-ask="">Change this</button><button data-ask="Make it shorter. Keep every fact and number.">Shorter</button><button data-ask="Say it in plainer words. Keep every fact and number.">Plainer</button><button data-do="askchat">Ask in chat</button>`
     : `<span style="padding:8px 12px" class="small">Highlight inside one paragraph</span>`;
   bar.hidden = false;
   const box = r.getBoundingClientRect();

@@ -217,10 +217,34 @@ const DO = {
       toast(error.message);
     }
   },
-  askfor: (d) => askFor(jobOf(d), +d.person),
-  chatjob: (d) => ((S.about = { job: +d.id }), go("#/chat"), setTimeout(() => SMALL() || $("#t")?.focus(), 90)),
-  chatdoc: () => ((S.about = { doc: DOC }), $("#sheet").open && close(), go("#/chat")),
-  unabout: () => ((S.about = null), chat()),
+  askfor: (d) => (close(), askFor(jobOf(d), +d.person)),
+  referral: (d) => referralSheet(jobOf(d)),
+  both: (d) => (close(), say(bothWords(jobOf(d)))),
+  findref: (d) => (close(), say(`Find someone at ${jobOf(d).company} who could refer me for this job, and tell me who and why.`)),
+  chatjob: () => openAsk(),
+  chatdoc: () => ($("#sheet").open && close(), openAsk()),
+  ask: () => (Ask.open && !Ask.min && !onChatPage() ? closeAsk() : openAsk()),
+  askchat() {
+    const passage = PICK?.text.trim();
+    $("#bar").hidden = true;
+    openAsk(undefined, true);
+    const box = $("#t");
+    if (box && passage) {
+      box.value = `> ${passage.replace(/\n+/g, " ")}\n\n`;
+      Talk.drafts[Talk.at] = box.value;
+      box.focus();
+    }
+  },
+  openform: (d) => siteAct({ act: "open", url: d.url }),
+  filters: filterSheet,
+  coverage: coverageSheet,
+  nofilters: () => (
+    (S.filter = { source: "", place: "", remote: false, company: "", posted: 0 }),
+    (S.more = 40),
+    close(),
+    jobs(location.hash.split("/")[2])
+  ),
+  morejobs: () => moreJobs(),
   draft(d) {
     const m = itemById(d.id);
     if (textOf(m)) askSheet("Change this message", "", (how) => draft(m, how));
@@ -344,7 +368,9 @@ document.addEventListener("click", (e) => {
   if (button.closest("#sheet") && button.tagName === "A" && !d.do) close();
   if (button.classList.contains("bird") || button.closest(".back")) carry(button);
   if (d.do && DO[d.do]) return DO[d.do](d, button);
-  if (d.fit) return ((S.fit = d.fit), jobs(location.hash.split("/")[2]));
+  if (d.fit) return ((S.fit = d.fit), (S.more = 40), jobs(location.hash.split("/")[2]));
+  if (d.view) return ((S.view = d.view), (S.fit = S.fit === "no" ? "all" : S.fit), (S.more = 40), jobs(location.hash.split("/")[2]));
+  if (d.posted !== undefined) return setFilter("posted", +d.posted);
   if (d.kind) return ((S.kind = d.kind), approve("all"));
   if (d.tab) {
     const y = scrollY;
@@ -371,6 +397,8 @@ document.addEventListener("click", (e) => {
       );
   if (d.key) return (d.key === "Backspace" ? Promise.resolve() : flushKeys()).then(() => siteAct({ act: "key", key: d.key }));
   if (d.site === "scroll") return siteAct({ act: "scroll", x: 300, y: 300, dy: 400 });
+  if (d.site === "back") return siteAct({ act: "back" });
+  if (d.btab) return siteAct({ act: "tab", id: d.btab });
   if (d.site === "big")
     return (
       (Site.big = !Site.big),
@@ -415,7 +443,7 @@ function settle() {
 }
 document.addEventListener("focusin", (e) => {
   settle();
-  if (e.target.id === "t") setTimeout(() => $(".says")?.scrollTo(0, 1e6), 350); // the keyboard took half the room: show the last words
+  if (e.target.id === "t") setTimeout(() => toBottom(true), 350); // the keyboard took half the room: show the last words
 });
 document.addEventListener("focusout", () => setTimeout(settle, 80));
 document.addEventListener("pointerdown", () => (fingerDown = true), true);
@@ -444,9 +472,8 @@ document.addEventListener("input", (e) => {
       $(id).focus();
       $(id).setSelectionRange(at, at);
     };
-  if (t.id === "q") ((S.q = t.value), again("#q", () => jobs()));
+  if (t.id === "q") ((S.q = t.value), (S.more = 40), again("#q", () => jobs()));
   if (t.id === "sq") ((S.sent = t.value), again("#sq", sent));
-  if (t.id === "t") chat.draft = t.value;
   if (t.dataset.set) setSetting(t);
   if (t.dataset.answer) setAnswer(t);
   if (t.dataset.mode)
@@ -491,6 +518,8 @@ document.addEventListener("input", (e) => {
 });
 document.addEventListener("change", (e) => {
   if (e.target.id === "file" && e.target.files[0]) addCv(e.target.files[0]);
+  if (e.target.id === "sort") ((S.sort = e.target.value), (S.more = 40), jobs(location.hash.split("/")[2]));
+  if (e.target.dataset.filter) setFilter(e.target.dataset.filter, e.target.type === "checkbox" ? e.target.checked : e.target.value);
 });
 document.addEventListener("focusout", (e) => {
   if (e.target.classList?.contains("blk") && e.target._t) {
@@ -518,7 +547,7 @@ const SUBMIT = {
     $$("[data-city]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.city === near.id));
     $("#near").textContent = near.km < 30 ? `Home it is: ${near.name}.` : `${near.name} it is, about ${near.km} km from home. It's only the picture.`;
   },
-  say: () => say($("#t").value),
+  goto: () => openAddress($("#where").value),
   addrole() {
     const role = $("#role").value.trim();
     if (!role) return;
@@ -564,7 +593,6 @@ document.addEventListener("keydown", (e) => {
   }
   if (t.id === "keys" && (e.key === "Enter" || e.key === "Tab"))
     return (e.preventDefault(), flushKeys().then(() => siteAct({ act: "key", key: e.key })), e.key === "Enter" && t.blur());
-  if (t.id === "t" && e.key === "Enter" && !e.shiftKey && innerWidth > 720) return (e.preventDefault(), say(t.value));
   if (t.classList?.contains("blk")) {
     const path = t.dataset.p,
       isLine = /(highlights|^p)\.\d+$/.test(path);
@@ -585,7 +613,7 @@ let lastTop = "",
   lastSmall = SMALL();
 const SPOT = {}; // where a long list was left, so coming back lands there
 const LONG = ["#/jobs", "#/approve/all", "#/sent"];
-const NAMES = { sent: "Everything I carried", me: "What I go by", setup: "Welcome", site: "Sign in" };
+const NAMES = { sent: "Everything I carried", me: "What I go by", setup: "Welcome", site: "Sign in", browser: "Your browser" };
 function draw() {
   flushTyping();
   let [, top = "today", id] = location.hash.split("/");
@@ -597,7 +625,7 @@ function draw() {
   if (top !== lastTop) S.show = "page"; // a document always opens as the PDF
   if (moved && top === "approve") S.tab = "form"; // each application opens on what still needs an answer
   if (moved && $("#sheet").open) close();
-  if (top !== "site") clearTimeout(Site.timer);
+  clearTimeout(Site.timer); // a page with a browser on it starts it again
   DOC = null;
   $("#bar").hidden = true;
   if (top !== "setup" && KB.me.state === "ready") nav();
@@ -607,7 +635,8 @@ function draw() {
     jobs: () => jobs(id),
     approve: () => approve(id),
     docs: () => docsPage(id),
-    chat,
+    chat: () => chatPage(id),
+    browser: browserPage,
     me: () => meView(id),
     setup: () => setup(id),
     site: () => siteView(id),
@@ -630,6 +659,7 @@ function draw() {
   City.go(top, !lastTop);
   residents();
   lastTop = top;
+  askFollows();
   document.title = `${NAMES[top] || (NAV.find((n) => n[0] === top) || NAV[0])[1]}, Kabootar`;
 }
 addEventListener("scroll", () => (location.hash || "#/today") === lastHash && (SPOT[lastHash] = scrollY), { passive: true });

@@ -1,0 +1,712 @@
+/* Chats: the Chat page, the panel beside every other page, the bubbles, the box. The panel's width is room the page makes for it. */
+:root {
+  --pw: clamp(380px, 29vw, 480px);
+}
+
+/* ---------- the Chat page: the list beside one conversation ---------- */
+.chats {
+  display: grid;
+  grid-template-columns: minmax(310px, 24%) minmax(0, 1fr);
+  gap: var(--gut, 14px);
+  height: calc(100dvh - var(--bar) - var(--gut, 14px));
+  min-height: 420px;
+}
+.clist,
+.cmain {
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.lhead {
+  padding: 14px 14px 10px;
+  display: grid;
+  gap: 10px;
+  border-bottom: 2px solid var(--edge);
+}
+.lhead h1 {
+  font-size: 1.6rem;
+}
+.lhead .between {
+  margin: 0;
+  align-items: center;
+}
+.lbody,
+.plist {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  flex: 1;
+  min-height: 0;
+}
+.lbody h2 {
+  font: 600 0.8125rem/1 var(--body);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--soft);
+  padding: 16px 14px 6px;
+}
+.lbody .rows {
+  border-top: 0;
+}
+.lbody li {
+  position: relative;
+}
+.crow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  padding: 10px 44px 10px 14px;
+  text-decoration: none;
+}
+.crow b {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crow > .small:not(.when) {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crow .when {
+  grid-row: 1;
+  grid-column: 2;
+  white-space: nowrap;
+}
+.crow:hover {
+  background: var(--wash);
+}
+.crow[aria-current] {
+  background: var(--wash);
+  box-shadow: inset 4px 0 0 var(--ink);
+}
+.lbody .more {
+  position: absolute;
+  right: 4px;
+  top: 6px;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--soft);
+  font-size: 1.3rem;
+  cursor: pointer;
+}
+.lbody .more:hover {
+  background: var(--wash);
+  color: var(--ink);
+}
+.dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--coral);
+  margin: 0 7px 1px 0;
+}
+.tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border: 1.5px solid var(--line);
+  border-radius: 6px;
+  font: 600 0.75rem/1.4 var(--body);
+  color: var(--soft);
+  vertical-align: 2px;
+}
+.chead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px 10px 18px;
+  border-bottom: 2px solid var(--edge);
+}
+.chead h1 {
+  flex: 1;
+  min-width: 0;
+  font-size: 1.35rem;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chead .btn {
+  min-height: 40px;
+  padding: 4px 12px;
+}
+
+/* ---------- one conversation ---------- */
+.convo {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.thread {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  outline: none;
+}
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(76ch, 100% - 32px);
+  margin-inline: auto;
+  padding: 18px 0 8px;
+  min-height: 100%;
+  justify-content: end;
+}
+.dayline {
+  align-self: center;
+  color: var(--soft);
+  padding: 2px 10px;
+}
+.earlier {
+  align-self: center;
+}
+.msg {
+  max-width: 88%;
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.msg .words {
+  padding: 11px 16px;
+  border-radius: 16px;
+  white-space: pre-line;
+}
+.msg.me {
+  align-self: end;
+  justify-items: end;
+}
+.msg.me .words {
+  background: var(--ink);
+  color: var(--page);
+  border-bottom-right-radius: 5px;
+}
+.msg.bot {
+  align-self: start;
+}
+.msg.bot .words {
+  background: var(--page);
+  color: var(--ink);
+  border: 2px solid var(--edge);
+  border-bottom-left-radius: 5px;
+}
+.msg.going .words {
+  opacity: 0.72;
+}
+.msg .words a {
+  font-weight: 600;
+}
+.msg code {
+  font:
+    0.92em ui-monospace,
+    monospace;
+  background: var(--wash);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.msg .on {
+  color: var(--soft);
+  padding: 0 6px;
+}
+.msg .fail {
+  color: var(--bad);
+  font-weight: 600;
+}
+.msgacts {
+  display: flex;
+  gap: 2px;
+  margin-top: -4px;
+}
+.msgacts button {
+  border: 0;
+  background: none;
+  color: var(--soft);
+  font: 600 0.8125rem/1 var(--body);
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.msgacts button:hover {
+  background: var(--wash);
+  color: var(--ink);
+}
+@media (pointer: fine) {
+  .msg .msgacts {
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .msg:is(:hover, :focus-within) .msgacts,
+  .msg.bot:last-of-type .msgacts {
+    opacity: 1;
+  }
+}
+.att {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.att span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--wash);
+  border: 1.5px solid var(--line);
+  font-size: 0.875rem;
+}
+.att .i {
+  width: 16px;
+  height: 16px;
+}
+/* a place in the app the bot linked: a card that opens it */
+.thing {
+  display: grid;
+  gap: 1px;
+  padding: 10px 14px;
+  border: 2px solid var(--edge);
+  border-radius: 12px;
+  background: var(--wash);
+  text-decoration: none;
+  max-width: 420px;
+}
+.thing:hover {
+  background: var(--need);
+}
+.thing .small {
+  color: var(--soft);
+}
+.thing .small:first-child {
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-size: 0.75rem;
+}
+/* what is already known, at the start of a new chat */
+.brief {
+  padding: 18px 20px;
+  border: 2px solid var(--edge);
+  border-radius: 16px;
+  background: var(--page);
+}
+.brief h2 {
+  font-size: clamp(1.4rem, 2vw, 1.8rem);
+  margin-bottom: 10px;
+}
+.brief ul {
+  display: grid;
+  gap: 8px;
+  list-style: disc;
+  padding-left: 20px;
+}
+.brief a {
+  font-weight: 600;
+}
+.asks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.asks .btn {
+  white-space: normal;
+  text-align: left;
+  background: var(--page);
+}
+.asks .btn.go {
+  background: var(--go);
+}
+.quiet {
+  align-self: center;
+  color: var(--soft);
+}
+.status {
+  width: min(76ch, 100% - 32px);
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--soft);
+}
+.status:empty {
+  display: none;
+}
+.status .pg {
+  height: 44px;
+}
+
+/* ---------- the box ---------- */
+.composer {
+  width: min(76ch, 100% - 24px);
+  margin: 8px auto 12px;
+  padding: 8px;
+  border: 2px solid var(--edge);
+  border-radius: 16px;
+  background: var(--page);
+  color: var(--ink);
+}
+.composer .above {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.composer .above:empty {
+  display: none;
+}
+.composer .above .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 2px 4px 2px 10px;
+  background: var(--wash);
+  color: var(--ink);
+  font-size: 0.875rem;
+  max-width: 100%;
+}
+.composer .above .chip button {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--soft);
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+.composer .above .chip button:hover {
+  background: var(--line);
+  color: var(--ink);
+}
+.composer .row-box {
+  display: flex;
+  align-items: end;
+  gap: 6px;
+}
+.composer textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 46px;
+  max-height: 34vh;
+  border-color: transparent;
+  background: transparent;
+  resize: none;
+  padding: 10px 8px;
+}
+.composer textarea:focus {
+  border-color: transparent;
+}
+.composer:focus-within {
+  outline: 3px solid color-mix(in oklab, var(--rose) 60%, transparent);
+  outline-offset: 1px;
+}
+.clip {
+  width: 46px;
+  height: 46px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--soft);
+  cursor: pointer;
+}
+.clip:hover {
+  background: var(--wash);
+  color: var(--ink);
+}
+.go-stop {
+  display: flex;
+  gap: 6px;
+}
+.composer .hint {
+  padding: 2px 8px 0;
+}
+
+/* ---------- the panel: a column at the right that the page makes room for; a drawer; on a phone a sheet ---------- */
+#panel {
+  position: fixed;
+  z-index: 26;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--pw);
+  display: flex;
+  flex-direction: column;
+  border-left: 2px solid var(--edge);
+  background: var(--glass, var(--page));
+  -webkit-backdrop-filter: var(--blur, none);
+  backdrop-filter: var(--blur, none);
+  color: var(--ink);
+}
+#panel .composer,
+#panel .lines,
+#panel .status {
+  width: calc(100% - 20px);
+}
+.phead {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: var(--bar);
+  padding: 0 8px 0 10px;
+  border-bottom: 2px solid var(--edge);
+}
+.phead > :is(button, a) {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.phead > :is(button, a):hover {
+  background: var(--wash);
+}
+.phead .ptitle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  gap: 8px;
+  padding: 0 10px;
+  font: inherit;
+  font-weight: 700;
+}
+.ptitle b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ptitle .count {
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 7px;
+  background: var(--coral);
+  color: #14264d;
+  font-size: 0.8125rem;
+}
+.plist {
+  display: flex;
+  flex-direction: column;
+}
+.plist .lhead {
+  border-bottom: 0;
+}
+@media (min-width: 1180px) {
+  body.asking {
+    padding-right: var(--pw);
+  }
+  body.asking #toast {
+    left: calc(50% - var(--pw) / 2);
+  }
+}
+@media (max-width: 1179px) {
+  #panel {
+    width: min(440px, 92vw);
+    box-shadow: -14px 0 44px rgb(6 18 48 / 0.28);
+    --glass: color-mix(in oklab, var(--page) 96%, transparent);
+    --blur: none;
+  }
+  body.ask-min #panel {
+    top: auto;
+    bottom: 12px;
+    right: 12px;
+    width: min(340px, 92vw);
+    border: 2px solid var(--edge);
+    border-radius: 14px;
+  }
+  body.ask-min #panel .phead {
+    border-bottom: 0;
+  }
+}
+/* folded down, the panel is only its bar: a tap on the title opens it again */
+body.ask-min #panel {
+  height: auto;
+}
+body.ask-min #panel > :not(.phead) {
+  display: none;
+}
+@media (max-width: 720px) {
+  #panel {
+    z-index: 40;
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: var(--kb, 0px);
+    width: auto;
+    height: min(calc(var(--vh, 100dvh) - 16px), 88dvh);
+    --glass: var(--page);
+    --blur: none;
+    border: 2px solid var(--edge);
+    border-bottom: 0;
+    border-radius: 18px 18px 0 0;
+    box-shadow: 0 -10px 40px rgb(6 18 48 / 0.3);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  body.ask-min #panel {
+    left: 8px;
+    right: 8px;
+    width: auto;
+    height: auto;
+    bottom: calc(72px + env(safe-area-inset-bottom));
+    border-bottom: 2px solid var(--edge);
+    border-radius: 14px;
+    padding-bottom: 0;
+  }
+  .phead {
+    min-height: 54px;
+  }
+  .chats {
+    display: block;
+    height: auto;
+  }
+  .chats.has-one .clist,
+  .chats:not(.has-one) .cmain {
+    display: none;
+  }
+  .clist {
+    min-height: calc(100svh - var(--bar) - 90px);
+  }
+  .cmain {
+    height: calc(100dvh - var(--bar) - 66px - env(safe-area-inset-bottom) - 8px);
+  }
+  body.typing .cmain {
+    height: calc(100dvh - var(--bar) - 8px);
+  }
+  .chead {
+    padding: 6px 6px 6px 2px;
+  }
+  .chead .btn.bare:not(.only-p) {
+    display: none;
+  }
+  .chead h1 {
+    font-size: 1.15rem;
+  }
+  .msg {
+    max-width: 92%;
+  }
+  .lines,
+  .status {
+    width: calc(100% - 20px);
+  }
+  .composer {
+    width: calc(100% - 16px);
+    margin: 6px auto 8px;
+  }
+  .composer .btn.go {
+    padding-inline: 14px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #panel:not([hidden]) {
+    animation: slide-in 0.22s var(--out);
+  }
+  @keyframes slide-in {
+    from {
+      translate: 30px 0;
+      opacity: 0;
+    }
+  }
+  @media (max-width: 720px) {
+    #panel:not([hidden]) {
+      animation-name: slide-up;
+    }
+    @keyframes slide-up {
+      from {
+        translate: 0 40%;
+      }
+    }
+  }
+}
+
+/* ---------- the person's browser ---------- */
+.browse > .card {
+  padding: 18px 22px;
+}
+.browse h1 {
+  font-size: 1.8rem;
+  margin-bottom: 10px;
+}
+.browser {
+  display: grid;
+  gap: 10px;
+  padding: 4px 2px;
+}
+.proof .browser {
+  padding: 12px 14px;
+}
+.bbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.driver {
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--need);
+}
+.browser .screen {
+  margin-top: 0;
+  max-height: calc(100dvh - var(--bar) - 330px);
+  min-height: 260px;
+}
+.browser .keys {
+  flex-wrap: wrap;
+}
+.browser #sitesay {
+  margin: 0;
+}
+
+/* ---------- the bot changed the document that is open ---------- */
+.botedit {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 4px 14px;
+  align-items: center;
+  margin: 10px 0;
+  padding: 12px 16px;
+  border: 2px solid var(--edge);
+  border-radius: 14px;
+  background: var(--need);
+  color: var(--ink);
+}
+.botedit .pg {
+  height: 58px;
+  grid-row: span 2;
+}
+.botedit del {
+  color: var(--soft);
+}
+.botedit ins {
+  background: var(--leaf-wash);
+  text-decoration: none;
+  border-radius: 3px;
+}
+.doc > .botedit {
+  width: calc(100% - 2 * var(--gut, 14px));
+  margin: 10px auto 0;
+}
+.scroll-x {
+  overflow-x: auto;
+}
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+}

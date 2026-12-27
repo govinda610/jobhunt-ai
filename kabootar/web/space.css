@@ -1,0 +1,402 @@
+/* The working pages use the whole window, and their panels are glass: the painted city shows through, softly, behind them.
+   Reading lines stay about 75 characters long; extra width becomes more columns. Today keeps its open street. */
+:root {
+  --gut: 14px;
+  --glass: color-mix(in oklab, var(--page) 84%, transparent);
+  --glass-firm: color-mix(in oklab, var(--page) 94%, transparent);
+  --blur: blur(16px) saturate(1.15);
+}
+:root[data-dark] {
+  --glass: color-mix(in oklab, var(--page) 82%, transparent);
+}
+@media (max-width: 720px) {
+  :root {
+    --gut: 8px;
+    --glass: color-mix(in oklab, var(--page) 92%, transparent);
+    --blur: blur(6px);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass: var(--page);
+    --glass-firm: var(--page);
+    --blur: none;
+  }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --glass: var(--page);
+    --glass-firm: var(--page);
+  }
+}
+.card {
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+}
+/* no glass inside glass: what sits on a panel is paper */
+.card .card,
+#sheet .card {
+  background: var(--page);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.side header,
+.detail .dock,
+.lhead {
+  background: var(--glass-firm);
+}
+
+/* ---------- edge to edge ---------- */
+@media (min-width: 721px) {
+  #nav .wrap,
+  body:not([data-page="today"]) main .wrap,
+  .doc > .tools,
+  .doc .panes {
+    width: calc(100% - 2 * var(--gut));
+    max-width: none;
+  }
+  .split {
+    grid-template-columns: minmax(330px, 25%) minmax(0, 1fr);
+    gap: var(--gut);
+    height: calc(100dvh - var(--bar) - var(--gut));
+  }
+  .desk,
+  .wide,
+  .wrap.dock,
+  .wide + .dock {
+    max-width: none;
+  }
+  .wrap.dock {
+    margin-bottom: var(--gut);
+    bottom: var(--gut);
+  }
+  .desk {
+    gap: var(--gut);
+    padding: 6px 0 var(--gut);
+  }
+  .all {
+    padding: 4px 0 var(--gut);
+  }
+  .doc .panes {
+    gap: var(--gut);
+    padding-top: 50px;
+  }
+  .doc .clerk {
+    top: -56px;
+    height: 60px;
+  }
+  .doc .sheetwrap {
+    top: calc(var(--bar) + 70px);
+  }
+  /* long pages of rows and settings: more columns, not longer lines */
+  .all > .card:has(.q, .rows > li + li + li) {
+    column-width: 34rem;
+    column-gap: 48px;
+    column-rule: 1px solid var(--line);
+  }
+  .all > .card > :is(h1, .chips, input[type="search"], .note, p.soft:first-of-type, .row.leave) {
+    column-span: all;
+  }
+  .all > .card :is(h2, h3) {
+    break-after: avoid;
+  }
+  .all > .card :is(li, .q, .switch, form, .it) {
+    break-inside: avoid;
+  }
+}
+.prose,
+.read {
+  max-width: 75ch;
+}
+
+/* ---------- the jobs list: more of it in view ---------- */
+.side header {
+  padding: 12px 12px 8px;
+  gap: 8px;
+}
+.side header .row.tight {
+  gap: 8px;
+}
+#sort {
+  width: auto;
+  flex: none;
+  padding-inline: 10px;
+}
+/* the two counts open the list: what passed every check, and everything found and still being checked */
+.tally {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.tally button {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  padding: 8px 12px 9px;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: var(--page);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.tally b {
+  font: 400 1.75rem/1 var(--display);
+}
+.tally span {
+  font-size: 0.875rem;
+  line-height: 1.2;
+}
+.tally [aria-selected="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--page);
+}
+.sweep {
+  margin: -2px 2px 0;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+.tiles li {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--wash);
+}
+.tiles b {
+  font: 400 1.6rem/1 var(--display);
+}
+.repairs {
+  display: grid;
+  gap: 8px;
+  padding-left: 1.2em;
+}
+.fitrow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.fitrow > .chips {
+  flex: 1;
+  min-width: 0;
+}
+.fitrow > .chip {
+  flex: none;
+  min-height: 34px;
+  padding: 4px 10px;
+  border: 1.5px solid var(--edge);
+  font-size: 0.9375rem;
+}
+.chips.one-line {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-inline: -4px;
+  padding-right: 28px;
+  /* the last chips fade out: there are more to the right */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 30px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 30px), transparent);
+}
+.chips.one-line .chip {
+  min-height: 34px;
+  padding: 4px 8px;
+  font-size: 0.9375rem;
+}
+.side .tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+/* with the chat open beside, the bar gives up its longer words */
+@media (min-width: 1180px) and (max-width: 1599px) {
+  body.asking #nav .where,
+  body.asking #nav .ask-open span {
+    display: none;
+  }
+  body.asking #nav a.to,
+  body.asking #nav button {
+    padding: 0 9px;
+  }
+  body.asking #nav .brand {
+    margin-right: 8px;
+  }
+  body.asking #nav .wrap {
+    gap: 0;
+  }
+}
+.side .job {
+  padding: 9px 14px;
+  gap: 2px 12px;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+}
+.side .job b.t {
+  font-size: 1rem;
+}
+.side .job .soft {
+  font-size: 0.9375rem;
+}
+.side .box {
+  width: 40px;
+  height: 34px;
+  font-size: 0.9rem;
+}
+.side .job .f {
+  font-size: 1.35rem;
+}
+.more-jobs {
+  padding: 12px 14px 18px;
+  text-align: center;
+}
+
+/* ---------- one job: a compact header with the actions, the facts in one row, then the people ---------- */
+.detail {
+  container-type: inline-size;
+}
+.label {
+  padding: 14px 22px 14px;
+}
+.label .head {
+  display: flex;
+  align-items: start;
+  gap: 18px;
+}
+.label .names {
+  flex: 1;
+  min-width: 0;
+}
+.label h1 {
+  font-size: clamp(1.35rem, 1.9vw, 1.85rem);
+  line-height: 1.1;
+  max-width: none;
+}
+.label p {
+  font-size: 1rem;
+  margin-top: 4px;
+}
+.label .big {
+  position: static;
+  flex: none;
+  margin: 0;
+  font: 400 2.4rem/0.9 var(--display);
+  text-align: right;
+}
+.label .big small {
+  margin-top: 4px;
+  font-size: 0.8125rem;
+}
+.label .acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.label .btn {
+  min-height: 40px;
+  padding: 6px 14px;
+  border-color: currentColor;
+  color: inherit;
+  background: transparent;
+}
+.label .btn:hover {
+  background: color-mix(in oklab, currentColor 14%, transparent);
+}
+.label .btn.go {
+  background: var(--t);
+  border-color: var(--t);
+  color: var(--c);
+}
+.label .btn[aria-pressed="true"] {
+  background: color-mix(in oklab, currentColor 22%, transparent);
+}
+.btn.busy {
+  opacity: 0.75;
+  cursor: default;
+}
+@media (min-width: 721px) {
+  .label {
+    position: sticky;
+    top: 0;
+    z-index: 6;
+  }
+  .label .tojobs {
+    display: none;
+  }
+}
+.body {
+  padding: 18px 22px 30px;
+  gap: 26px;
+}
+.facts {
+  gap: 14px 22px;
+}
+@container (min-width: 600px) {
+  .facts {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 1.3fr) minmax(0, 1.2fr);
+  }
+}
+.facts dd {
+  font-size: 1.0625rem;
+}
+.body section > h2 {
+  font-size: 1.35rem;
+  margin-bottom: 8px;
+}
+.people .rows {
+  border-top: 0;
+}
+.people li {
+  padding: 8px 0;
+  align-items: center;
+}
+@media (max-width: 720px) {
+  .label .acts.not-p,
+  #nav .ask-open span {
+    display: none;
+  }
+  .label {
+    padding: 10px 16px 16px;
+  }
+  .label .head {
+    gap: 12px;
+  }
+  .label .big {
+    display: block;
+    font-size: 2.2rem;
+  }
+  .label .tojobs {
+    margin: 0 0 4px -10px;
+  }
+  .detail .dock.only-p {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .detail .dock .btn {
+    min-height: 44px;
+    padding: 6px 8px;
+    font-size: 0.9375rem;
+  }
+  .detail .dock > b {
+    grid-column: 1 / -1;
+  }
+  .body {
+    padding: 16px 16px 24px;
+    gap: 24px;
+  }
+  .facts {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+/* the little remove buttons stay findable over glass */
+.drop {
+  opacity: 0.85;
+}

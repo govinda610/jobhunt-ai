@@ -243,6 +243,7 @@ async function watchSite() {
     }
     img.src = `data:image/jpeg;base64,${shot.picture}`;
     Site.info = shot;
+    paintBrowser(shot);
   } catch {
     /* the page is changing: the next picture will do */
   }

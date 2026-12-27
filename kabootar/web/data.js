@@ -28,6 +28,7 @@ function itemOf(event) {
     id: String(event.id),
     kind,
     what: event.kind,
+    target: event.target,
     state: event.state,
     who: card.who || card.to || "",
     about: event.summary || "",
@@ -76,6 +77,8 @@ function take(all) {
     docs: Object.fromEntries((all.docs || []).map((doc) => [doc.id, doc])),
     settings: all.settings || {},
     looks: all.looks || [],
+    chats: all.chats || [],
+    coverage: all.coverage || null,
     items,
   });
   D.resume = Object.values(D.docs).find((doc) => doc.id === "cv-main") || Object.values(D.docs).find((doc) => doc.kind === "resume" && !doc.event);

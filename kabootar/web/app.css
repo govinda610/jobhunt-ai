@@ -1391,116 +1391,6 @@ section > h2 {
   background: color-mix(in oklab, var(--page) 20%, transparent);
 }
 
-/* chat: across the road from the tea stall */
-.talk {
-  height: calc(100svh - var(--bar));
-  display: grid;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  color: var(--on-sky);
-}
-.says {
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
-.says .in,
-.say form {
-  width: min(760px, 100% - 48px);
-  margin-inline: auto;
-}
-.says .in {
-  min-height: 100%;
-  display: flex;
-  flex-direction: column;
-  justify-content: end;
-  gap: 14px;
-  padding: 26px 0;
-}
-.quiet .in {
-  padding-bottom: 0;
-}
-.hello {
-  position: relative;
-  margin: 0 0 -74px 168px;
-  background: var(--page);
-  color: var(--ink);
-  border: 2px solid var(--edge);
-  border-radius: 18px;
-  padding: 20px 22px;
-  z-index: 2;
-}
-.hello::before {
-  content: "";
-  position: absolute;
-  left: -12px;
-  bottom: 26px;
-  width: 20px;
-  height: 20px;
-  background: inherit;
-  border: solid var(--edge);
-  border-width: 0 0 2px 2px;
-  rotate: 45deg;
-}
-.hello h1 {
-  font-size: clamp(1.5rem, 2.5vw, 2.1rem);
-  margin-bottom: 14px;
-}
-.me,
-.bot {
-  padding: 13px 18px;
-  border-radius: 16px;
-  max-width: 82%;
-  white-space: pre-line;
-}
-.me {
-  align-self: end;
-  background: var(--ink);
-  color: var(--page);
-}
-.bot {
-  align-self: start;
-  background: var(--page);
-  color: var(--ink);
-  border: 2px solid var(--edge);
-}
-.asks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.asks .btn {
-  background: var(--page);
-  white-space: normal;
-  text-align: left;
-}
-.say {
-  padding-bottom: 22px;
-}
-.say form {
-  position: relative;
-  display: flex;
-  gap: 10px;
-  align-items: end;
-  background: var(--page);
-  color: var(--ink);
-  border: 2px solid var(--edge);
-  border-radius: 16px;
-  padding: 10px;
-  margin-top: 118px;
-}
-.say textarea {
-  border-color: transparent;
-  min-height: 46px;
-  max-height: 30vh;
-  background: transparent;
-  resize: none;
-}
-.say .mate {
-  position: absolute;
-  left: 10px;
-  bottom: calc(100% - 3px);
-  height: 132px;
-}
-
 /* sheet and toast */
 #sheet {
   margin: auto;
@@ -1934,14 +1824,6 @@ blockquote {
     height: calc(78px + 4.9rem);
     --h: 66px;
   }
-  .hello {
-    margin: 0 0 -58px 106px;
-    padding: 15px 14px;
-  }
-  .asks .btn {
-    padding-inline: 13px;
-    font-size: 1rem;
-  }
   .steps li:not(.now) {
     font-size: 0;
   }
@@ -1998,26 +1880,6 @@ blockquote {
   .verdict > .pg {
     left: -2px;
     height: 78px;
-  }
-  .talk {
-    height: calc(100svh - var(--bar) - 66px - env(safe-area-inset-bottom));
-  }
-  .say {
-    padding-bottom: 12px;
-  }
-  .say .mate {
-    height: 112px;
-  }
-  .say form,
-  .says .in {
-    width: calc(100% - 24px);
-  }
-  .say form {
-    margin-top: 100px;
-  }
-  .me,
-  .bot {
-    max-width: 90%;
   }
   #toast {
     bottom: calc(160px + env(safe-area-inset-bottom));
@@ -2277,64 +2139,6 @@ h1:focus {
 .blk {
   white-space: pre-line;
 }
-.conv {
-  display: grid;
-  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
-  min-height: 0;
-}
-.talk.with {
-  grid-template: 1fr / minmax(0, 1.15fr) minmax(0, 1fr);
-  gap: 26px;
-  width: min(1320px, 100% - 64px);
-  margin-inline: auto;
-  padding-bottom: 22px;
-}
-.talk.with .beside {
-  overflow-y: auto;
-  min-height: 0;
-  scrollbar-width: thin;
-}
-.talk.with .say {
-  padding-bottom: 0;
-}
-.talk.with .in,
-.talk.with .say form {
-  width: 100%;
-}
-.beside .panes {
-  padding: 0 14px 14px;
-}
-.beside .tools {
-  padding: 10px 14px 0;
-}
-.beside .panes[data-show="write"] .sheetwrap,
-.beside .panes[data-show="page"] .write {
-  display: none;
-}
-.beside .sheetwrap {
-  position: static;
-}
-.beside .only-s {
-  display: flex;
-}
-.beside .label .only-p {
-  display: none;
-}
-.say .field {
-  flex: 1;
-  min-width: 0;
-}
-.about {
-  display: flex;
-  gap: 12px;
-  padding: 2px 14px 0;
-  color: var(--soft);
-}
-.about span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 #city .regular {
   pointer-events: auto;
   cursor: pointer;
@@ -2503,8 +2307,5 @@ h1:focus {
   .doc > .tools h1 {
     flex: 1 1 55%;
     order: -2;
-  }
-  .doc > .tools [data-do="chatdoc"] {
-    order: -1;
   }
 }

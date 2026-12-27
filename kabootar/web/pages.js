@@ -11,8 +11,12 @@ const S = {
   seen: load("seen", {}),
   preparing: load("preparing", {}), // jobs the bot was asked to prepare, and when
   tab: load("tab", "form"),
-  about: null, // the job or document beside the chat
   fit: "all",
+  view: "checked", // jobs: checked, or found and still being checked
+  filter: { source: "", place: "", remote: false, company: "", posted: 0 },
+  sort: "fit",
+  more: 40, // how many jobs of the list are drawn
+  draftNow: "", // a request started from a job: its words are written at once
   kind: "all",
   q: "",
   sent: "",
@@ -103,16 +107,17 @@ const UNDER = { sent: "today", me: "", site: "" };
 function nav() {
   const page = location.hash.split("/")[1] || "today",
     on = UNDER[page] ?? page,
-    n = live().length;
+    n = live().length,
+    news = unreadCount();
   const badge = (k) =>
     k === "approve" && n
       ? `<span class="count num" aria-label="${n} waiting">${n}</span>`
-      : k === "chat" && Talk.unread
-        ? `<span class="count num" aria-label="${Talk.unread} new">${Talk.unread}</span>`
+      : k === "chat" && news
+        ? `<span class="count num" aria-label="${news} with news">${news}</span>`
         : "";
   $("#nav").innerHTML = `<div class="wrap"><a class="brand" href="#/today">Kabootar</a>
     <div class="tabs row">${NAV.map(([k, t]) => `<a class="to" href="#/${k}" ${on === k ? 'aria-current="page"' : ""}>${icon(k)}<span>${t}</span>${badge(k)}</a>`).join("")}</div>
-    <div class="end"><button data-do="find" aria-label="Search">${icon("search")}</button>
+    <div class="end"><button class="ask-open" data-do="ask" aria-expanded="${document.body.classList.contains("asking")}" aria-keyshortcuts="Control+J Meta+J" title="Ask me about what you see (Ctrl or Cmd + J)">${icon("chat")}<span>Ask</span></button><button data-do="find" aria-label="Search">${icon("search")}</button>
       <button data-do="places" aria-label="City: ${City.name}">${icon("place")}<span class="where">${City.name}</span></button>
       <button data-do="night" aria-label="${City.dark ? "Make it day" : "Make it night"}">${icon(City.dark ? "day" : "night")}</button>
       <a class="to" href="#/me" aria-label="You: settings and connections" ${page === "me" ? 'aria-current="page"' : ""}>${icon("me")}</a></div></div>`;
@@ -145,6 +150,15 @@ function elsewhere(job) {
   return places.length && !AT_HOME.test(job.where) && !places.some((place) => flat(job.where).includes(flat(place)));
 }
 const tooSenior = (job) => job.asksN && job.asksN >= 8 && job.asksN > (D.settings.max_years < 60 ? D.settings.max_years : 7);
+/* what to know before opening a job, on one line under its name */
+function tags(job, mark) {
+  const all = [
+    mark,
+    tooSenior(job) && `<span class="warn small">Asks for ${esc(job.asks)}</span>`,
+    elsewhere(job) && `<span class="soft small">Not one of your places</span>`,
+  ];
+  return all.some(Boolean) ? `<span class="tags">${all.filter(Boolean).join("")}</span>` : "";
+}
 function jobRow(job, on) {
   const mark = applied(job)
     ? `<span class="good small">Applied</span>`
@@ -152,11 +166,13 @@ function jobRow(job, on) {
       ? `<span class="soft small">Turned down</span>`
       : waitingFor(job)
         ? `<span class="good small">Ready for your yes</span>`
-        : S.seen[job.id]
-          ? ""
-          : `<span class="new small">New</span>`;
+        : unchecked(job)
+          ? `<span class="soft small">Found ${since(Date.parse(job.foundAt))}${job.sources?.length ? ` on ${esc(job.sources[0])}` : ""}${job.also?.length ? `, also ${plural(job.also.length, "more place")}` : ""}</span>`
+          : S.seen[job.id]
+            ? ""
+            : `<span class="new small">New</span>`;
   return `<li><a class="job" href="#/jobs/${job.id}" ${on === true ? 'aria-current="true"' : ""}><span class="box ${colour(job.company)}" aria-hidden="true">${esc(initials(job.company))}</span>
-    <span><b class="t">${esc(job.title)}</b><span class="soft">${esc(job.company)}, ${esc(job.where)}</span>${tooSenior(job) ? `<br><span class="warn small">Asks for ${esc(job.asks)}</span>` : ""}${elsewhere(job) ? `<br><span class="soft small">Not one of your places</span>` : ""}${mark ? `<br>${mark}` : ""}</span>
+    <span><b class="t">${esc(job.title)}</b><span class="soft">${esc(job.company)}, ${esc(job.where)}</span>${tags(job, mark)}</span>
     <span class="f" aria-label="Fit ${job.fit}">${job.fit}</span></a></li>`;
 }
 const tie = (x, brief) =>
@@ -378,40 +394,150 @@ const FITS = [
   ["people", "Know someone"],
   ["kept", "Saved"],
 ];
-function jobs(id) {
+/* a job found on a board and not checked yet (open? who is there? does it fit?) */
+const unchecked = (job) => job.ready === false && !!job.foundAt && !job.no && !job.saved && !applied(job);
+const newest = (job) => Date.parse(job.foundAt || job.seenAt || job.checked || 0) || 0;
+const townOf = (job) => cap(flat(job.where.split(/[,(]/)[0].trim()));
+const remoteOk = (job) => AT_HOME.test(job.where) || job.remote === true;
+function postedDays(job) {
+  if (job.postedAt) return (Date.now() - Date.parse(job.postedAt)) / 864e5;
+  const why = job.parts.find((p) => p.name === "recency")?.why || "";
+  if (/posted today/.test(why)) return 0;
+  const n = why.match(/posted (\d+) (day|week|month)/);
+  return n ? +n[1] * { day: 1, week: 7, month: 30 }[n[2]] : null;
+}
+const POSTED = [
+  [0, "Any time"],
+  [1, "Today"],
+  [3, "3 days"],
+  [7, "A week"],
+  [30, "A month"],
+];
+function jobPool() {
+  if (S.fit === "no") return D.jobs.filter((job) => job.no);
+  if (S.view === "found") return D.jobs.filter(unchecked);
+  return D.jobs.filter((job) => !job.no && !unchecked(job) && (job.ready || job.saved || applied(job)));
+}
+function jobList() {
   const words = S.q.toLowerCase().split(/\s+/).filter(Boolean),
+    f = S.filter,
     said = (job) => [job.title, job.company, job.where, job.text].join(" ").toLowerCase();
   const passes = {
     all: () => true,
     good: (job) => (job.rating || 0) >= 4,
     people: (job) => friends(job).length,
     kept: (job) => job.saved,
-    no: (job) => job.no,
+    no: () => true,
   }[S.fit];
-  const pool = D.jobs.filter((job) => (S.fit === "no" ? job.no : !job.no && (job.ready || job.saved || applied(job))));
-  const list = pool.filter((job) => passes(job) && words.every((w) => said(job).includes(w))),
+  const list = jobPool().filter(
+    (job) =>
+      passes(job) &&
+      words.every((w) => said(job).includes(w)) &&
+      (!f.source || (job.sources || []).includes(f.source)) &&
+      (!f.place || townOf(job) === f.place) &&
+      (!f.remote || remoteOk(job)) &&
+      (!f.company || job.company === f.company) &&
+      (!f.posted || (postedDays(job) ?? 99) <= f.posted),
+  );
+  return S.sort === "new" ? list.sort((a, b) => newest(b) - newest(a)) : list;
+}
+const filtersOn = () => Object.values(S.filter).filter(Boolean).length;
+const checkedJobs = () => D.jobs.filter((job) => !job.no && !unchecked(job) && (job.ready || job.saved || applied(job)));
+/* how many jobs there are, before anything else: the ones that passed every check, and everything found and still being checked */
+function tally(found) {
+  const c = D.coverage,
+    seen = c?.week?.found?.week,
+    fixing = c?.repairs?.length,
+    tile = (k, num, words) => `<button role="tab" data-view="${k}" aria-selected="${S.view === k}"><b>${num}</b><span>${words}</span></button>`;
+  return `<div class="tally" role="tablist" aria-label="Which jobs">${tile("checked", checkedJobs().length, "passed my checks")}${tile("found", found >= 500 ? "500+" : found, "found, still checking")}</div>
+    ${c ? `<p class="small sweep">${seen ? `${seen.toLocaleString("en-IN")} postings seen this week. ` : ""}${fixing ? `<span class="warn">Repairing ${fixing === 1 ? "one place" : `${fixing} places`}.</span> ` : ""}<button class="link" data-do="coverage">Where I look</button></p>` : ""}`;
+}
+const since = (t) => {
+  const hours = (Date.now() - t) / 36e5;
+  return hours < 1 ? "just now" : hours < 24 ? `${Math.round(hours)} h ago` : `${plural(Math.round(hours / 24), "day")} ago`;
+};
+/* the list carries the start of a posting; the rest is fetched when the job is opened, and kept */
+const POSTINGS = {};
+const postingOf = (job) => POSTINGS[job.id] ?? job.text;
+async function wholePosting(job) {
+  if (!job?.cut || POSTINGS[job.id] !== undefined) return;
+  try {
+    const { text } = await api("posting", { id: job.id });
+    POSTINGS[job.id] = job.text = text;
+    job.cut = false;
+    const box = $(`.detail .posting[data-id="${job.id}"]`);
+    if (box) box.textContent = text;
+    $("#more-posting")?.remove();
+  } catch {
+    $("#more-posting") && ($("#more-posting").textContent = "I couldn't fetch the rest just now. Open it on the site.");
+  }
+}
+function jobs(id) {
+  const found = D.jobs.filter(unchecked).length;
+  if (!found) S.view = "checked";
+  else if (!checkedJobs().length) S.view = "found";
+  const pool = jobPool(),
+    list = jobList(),
     job = D.jobs.find((x) => String(x.id) === id) || (SMALL() ? null : list[0]);
   if (id && !job) id = undefined; // it closed, or was never here: show the list
+  if (id && unchecked(job) && S.view !== "found") return ((S.view = "found"), jobs(id)); // the list it belongs to
   if (job && !S.seen[job.id]) {
     S.seen[job.id] = 1;
     save("seen", S.seen);
   }
-  const chips = [...FITS, ...(D.jobs.some((x) => x.no) ? [["no", "Turned down"]] : [])];
+  const chips = [...FITS, ...(D.jobs.some((x) => x.no) ? [["no", "Turned down"]] : [])],
+    words = S.q.trim();
   const empty = !pool.length
     ? S.fit === "no"
       ? "You haven't turned any down."
-      : "No jobs have passed my checks yet. I look every few hours, so come back later today."
-    : words.length
-      ? "Nothing matches that. Try fewer words, or pick All."
+      : S.view === "found"
+        ? "Nothing waits to be checked."
+        : "No jobs have passed my checks yet. I look every few hours, so come back later today."
+    : words || filtersOn()
+      ? "Nothing matches that. Try fewer words or filters."
       : {
           kept: "Nothing saved yet. Save a job and it waits here.",
           people: "You don't know anyone at these companies yet.",
           good: "None of these is rated 4 or higher.",
         }[S.fit] || "Nothing here.";
+  const rows = list
+      .slice(0, S.more)
+      .map((x) => jobRow(x, x === job))
+      .join(""),
+    more = moreRow(list);
   $("#main").innerHTML =
-    `<div class="wrap split ${id ? "has-one" : ""}"><section class="side card" aria-label="Jobs"><header><input type="search" id="q" placeholder="Title, company or posting" aria-label="Search jobs" value="${esc(S.q)}">
-    <div class="chips">${chips.map(([k, t]) => `<button class="chip" data-fit="${k}" aria-pressed="${S.fit === k}">${t}</button>`).join("")}</div></header><ul>${list.map((x) => jobRow(x, x === job)).join("") || `<li class="empty">${empty}</li>`}</ul></section>
+    `<div class="wrap split ${id ? "has-one" : ""}"><section class="side card" aria-label="Jobs"><header><div class="row tight"><input type="search" id="q" placeholder="Search jobs" aria-label="Search jobs by title, company or posting" value="${esc(S.q)}">
+      <select id="sort" aria-label="Order"><option value="fit" ${S.sort === "fit" ? "selected" : ""}>Best fit</option><option value="new" ${S.sort === "new" ? "selected" : ""}>Newest</option></select></div>${tally(found)}
+    <div class="fitrow"><div class="chips one-line">${chips.map(([k, t]) => `<button class="chip" data-fit="${k}" aria-pressed="${S.fit === k}">${t}</button>`).join("")}</div><button class="chip" data-do="filters" aria-pressed="${!!filtersOn()}">Filters${filtersOn() ? ` ${filtersOn()}` : ""}</button></div></header>
+    <ul>${rows || `<li class="empty">${empty}</li>`}${more}</ul></section>
     <section class="detail card" aria-label="Job">${job ? jobView(job) : ""}</section></div>`;
+  watchMore();
+  wholePosting(job);
+}
+/* long lists are drawn 40 at a time: the next ones when the end comes into view */
+const moreRow = (list) =>
+  list.length > S.more
+    ? `<li class="more-jobs"><button class="link" data-do="morejobs">Show ${Math.min(40, list.length - S.more)} more of ${list.length}</button></li>`
+    : "";
+function watchMore() {
+  const last = $(".more-jobs");
+  if (last && "IntersectionObserver" in window)
+    new IntersectionObserver((seen, watch) => seen[0].isIntersecting && (watch.disconnect(), moreJobs())).observe(last);
+}
+function moreJobs() {
+  const list = jobList(),
+    from = S.more,
+    on = location.hash.split("/")[2];
+  S.more += 40;
+  $(".more-jobs")?.remove();
+  $(".side ul").insertAdjacentHTML(
+    "beforeend",
+    list
+      .slice(from, S.more)
+      .map((x) => jobRow(x, String(x.id) === on))
+      .join("") + moreRow(list),
+  );
+  watchMore();
 }
 function hostOf(url) {
   try {
@@ -422,6 +548,7 @@ function hostOf(url) {
 }
 const webLink = (url) => (/^https?:\/\//.test(url || "") ? esc(url) : "#");
 function posted(job) {
+  if (job.postedAt) return `Posted ${since(Date.parse(job.postedAt))}`;
   const why = job.parts.find((p) => p.name === "recency")?.why || "";
   return /posted/.test(why) ? cap(why) : "They don't say when it was posted";
 }
@@ -446,14 +573,18 @@ function jobView(job) {
       )
       .join("<br>") ||
     job.rating ||
-    "No rating found";
-  return `<header class="label ${colour(job.company)}"><a class="btn bare only-p tojobs" href="#/jobs">${icon("back")}Jobs</a><button class="btn bare only-p keep" data-do="keep" data-id="${job.id}" aria-pressed="${job.saved}">${job.saved ? "Saved" : "Save"}</button>
-      <h1>${esc(job.title)}</h1><p>${esc(job.company)}, ${esc(job.where)}</p><div class="big">${job.fit}<small>fit out of 100</small></div></header>
-    <div class="body">${tooSenior(job) ? `<p class="note bad"><b>They ask for ${esc(job.asks)}.</b> That's more than you have.${job.expMissed ? " My score missed that, so read it as lower." : ""}</p>` : ""}
+    (unchecked(job) ? "Not looked up yet" : "No rating found");
+  return `<header class="label ${colour(job.company)}"><a class="btn bare only-p tojobs" href="#/jobs">${icon("back")}Jobs</a>
+      <div class="head"><div class="names"><h1>${esc(job.title)}</h1><p>${esc(job.company)}, ${esc(job.where)}${job.also?.length ? `, also ${esc(job.also.join(", "))}` : ""}${job.remote && !AT_HOME.test(job.where) ? ". Remote is fine" : ""}</p></div><p class="big" aria-label="Fit ${job.fit} out of 100">${job.fit}<small>fit of 100</small></p></div>
+      <div class="acts not-p">${jobButtons(job)}</div></header>
+    <div class="body">${unchecked(job) ? `<p class="note"><b>Found, not checked yet:</b> whether it's open, what employees say, how well it fits. You can save it, ask for a referral or have me prepare it now.</p>` : ""}
+    ${job.problem ? `<p class="note">I couldn't read its page: ${esc(job.problem)}.</p>` : ""}
+    ${tooSenior(job) ? `<p class="note bad"><b>They ask for ${esc(job.asks)}.</b> That's more than you have.${job.expMissed ? " My score missed that, so read it as lower." : ""}</p>` : ""}
     ${elsewhere(job) ? `<p class="note">This is in ${esc(job.where)}, which isn't one of your places (${esc(D.settings.places.join(", "))}).</p>` : ""}
     <dl class="facts"><div><dt>Pay</dt><dd>${esc(job.pay || "Not stated")}</dd></div><div><dt>Experience</dt><dd>${esc(job.asks || "Not stated")}</dd></div>
       <div><dt>Employees say</dt><dd>${ratings}</dd>${job.culture ? `<dd class="soft small">My reading: culture ${job.culture} of 5, outlook ${job.outlook} of 5</dd>` : ""}</div>
-      <div><dt>Still open</dt><dd>${job.checked ? `Yes, checked ${day(job.checked)}` : "Not checked"}</dd><dd class="soft small">${posted(job)}</dd><dd><a class="small" href="${webLink(job.url)}" target="_blank" rel="noreferrer">Open on ${esc(hostOf(job.url))}</a></dd></div></dl>
+      <div><dt>Still open</dt><dd>${job.checked ? `Yes, checked ${day(job.checked)}` : "Not checked"}</dd><dd class="soft small">${posted(job)}</dd>${job.sources?.length ? `<dd class="soft small">Found on ${esc(job.sources.join(", "))}</dd>` : ""}<dd><a class="small" href="${webLink(job.url)}" target="_blank" rel="noreferrer">Open on ${esc(hostOf(job.url))}</a></dd></div></dl>
+    ${whoToAsk(job)}
     ${
       job.intel
         ? `<section><h2>What I found about ${esc(job.company)}</h2><ul class="intel">${intelOf(job)
@@ -462,9 +593,15 @@ function jobView(job) {
         : ""
     }
     ${job.parts.length || job.note ? whyPicked(job, full, low) : ""}
-    ${job.people.length ? `<section class="people"><h2>People to ask</h2><ul class="rows">${job.people.map((p) => personRow(job, p)).join("")}</ul></section>` : ""}
-    <section><h2>The posting</h2><div class="prose">${esc(job.text) || "I don't have the text of this one."}</div></section></div>
-    <div class="dock">${jobButtons(job)}<button class="btn not-p" data-do="keep" data-id="${job.id}" aria-pressed="${job.saved}">${job.saved ? "Saved" : "Save"}</button><button class="btn bare" data-do="chatjob" data-id="${job.id}">Ask me</button></div>`;
+    <section><h2>The posting</h2><div class="prose posting" data-id="${job.id}">${esc(postingOf(job)) || "I don't have the text of this one."}</div>${job.cut && POSTINGS[job.id] === undefined ? `<p class="small soft" id="more-posting">Fetching the rest of it</p>` : ""}</section></div>
+    <div class="dock only-p">${jobButtons(job)}</div>`;
+}
+/* the people who could put in a word, the ones already connected first */
+function whoToAsk(job) {
+  const people = [...job.people].sort((a, b) => connected(b) - connected(a));
+  if (!people.length)
+    return `<section class="people"><h2>People to ask</h2><p class="soft">I don't know anyone at ${esc(job.company)} yet. <button class="link" data-do="findref" data-id="${job.id}">Find someone who could refer me</button></p></section>`;
+  return `<section class="people"><h2>People to ask</h2><ul class="rows">${people.map((p) => personRow(job, p)).join("")}</ul></section>`;
 }
 const whyPicked = (job, full, low) =>
   `<section><h2>Why I picked it</h2>${job.note ? `<p>${esc(job.note)}</p>` : ""}${
@@ -473,24 +610,153 @@ const whyPicked = (job, full, low) =>
       <table class="parts"><tbody>${job.parts.map((p) => `<tr><th scope="row">${esc(p.name)}</th><td class="num">${p.got} of ${p.of}</td><td class="soft">${esc(p.why)}</td></tr>`).join("")}</tbody></table>`
       : ""
   }</section>`;
+const askedAbout = (job) => everyItem().filter((x) => !isApp(x) && x.job?.id === job.id);
 function personRow(job, person) {
   const how = connected(person)
-    ? "You're connected"
+      ? "You're connected"
+      : person.connected === "pending"
+        ? "Request sent"
+        : person.kind.startsWith("recruiter")
+          ? "Recruiter"
+          : "Not connected",
+    asked = askedAbout(job).find((x) => x.who === person.name);
+  const button = asked
+    ? `<a class="btn" href="#/approve/${asked.id}">${asked.state === "proposed" ? "See the note" : stateOf(asked)}</a>`
     : person.connected === "pending"
-      ? "Request sent"
-      : person.kind.startsWith("recruiter")
-        ? "Recruiter"
-        : "Not connected";
-  return `<li><div><b>${esc(person.name)}</b><br>${esc(person.title)}</div><div class="ask"><span class="small">${how}</span>${person.connected === "pending" ? "" : `<button class="btn" data-do="askfor" data-id="${job.id}" data-person="${person.id}">${connected(person) ? "Ask for a referral" : "Connect"}</button>`}</div></li>`;
+      ? ""
+      : `<button class="btn" data-do="askfor" data-id="${job.id}" data-person="${person.id}">${connected(person) ? "Ask for a referral" : "Connect"}</button>`;
+  return `<li><div><b>${esc(person.name)}</b><br><span class="small">${esc(person.title)}</span></div><div class="ask"><span class="small">${how}</span>${button}</div></li>`;
 }
 function jobButtons(job) {
-  const mine = waitingFor(job);
+  const mine = waitingFor(job),
+    refer = `<button class="btn" data-do="referral" data-id="${job.id}">Ask for a referral</button>`,
+    save = `<button class="btn" data-do="keep" data-id="${job.id}" aria-pressed="${job.saved}">${job.saved ? "Saved" : "Save"}</button>`;
   if (applied(job))
-    return `<b class="good">Applied, ${ago(sentFor(job)?.at || Date.parse(job.stageAt)).toLowerCase()}</b><a class="btn" href="#/sent">Everything I carried</a>`;
+    return `<b class="good">Applied, ${ago(sentFor(job)?.at || Date.parse(job.stageAt)).toLowerCase()}</b>${refer}<a class="btn" href="#/sent">Everything I carried</a>`;
   if (job.no) return `<b>Turned down</b><button class="btn" data-do="unno" data-id="${job.id}">Put it back</button>`;
-  if (mine) return `<a class="btn go" href="#/approve/${mine.id}">Read the application</a>`;
-  if (isPreparing(job)) return `<b class="grow">I'm preparing this one. It lands in Approve.</b>`;
-  return `<button class="btn go" data-do="prepare" data-id="${job.id}"><span>Prepare<span class="not-p"> application</span></span></button><button class="btn" data-do="notme" data-id="${job.id}">Not for me</button>`;
+  const first = mine
+    ? `<a class="btn go" href="#/approve/${mine.id}">Read the application</a>`
+    : isPreparing(job)
+      ? `<span class="btn go busy" aria-disabled="true">Preparing it</span>`
+      : `<button class="btn go" data-do="prepare" data-id="${job.id}">Prepare application</button>`;
+  return `${first}${refer}<button class="btn" data-do="notme" data-id="${job.id}">Not for me</button>${save}`;
+}
+
+/* Ask for a referral: who is there (connected first), what was asked already, or both at once with the bot */
+function referralSheet(job) {
+  const people = [...job.people].sort((a, b) => connected(b) - connected(a)),
+    asked = [
+      ...new Map(
+        askedAbout(job)
+          .sort((a, b) => a.at - b.at)
+          .map((x) => [nameOf(x), x]),
+      ).values(),
+    ].reverse(), // the newest ask to each person
+    known = friends(job);
+  const askedRows = asked.map(
+    (x) =>
+      `<li class="it"><div><b><a href="#/approve/${x.id}">${esc(nameOf(x))}</a></b><p class="small soft">${kindName(x)}, ${x.state === "proposed" ? (textOf(x) ? "waiting for your yes" : "no words yet") : stateOf(x).toLowerCase()}, ${ago(x.at).toLowerCase()}</p></div></li>`,
+  );
+  const both =
+    known.length && !applied(job)
+      ? `<button class="btn go" data-do="both" data-id="${job.id}">Do both: referral first, application ready behind it</button>`
+      : "";
+  sheet(`<div class="stack"><h2 id="sheet-title">A referral at ${esc(job.company)}</h2>${both ? `<div class="row">${both}</div>` : ""}
+    ${people.length ? `<ul class="rows">${people.map((p) => personRow(job, p)).join("")}</ul>` : `<p>I don't know anyone at ${esc(job.company)} yet.</p>`}
+    ${asked.length ? `<h3>Already asked</h3><ul class="rows">${askedRows.join("")}</ul>` : ""}
+    <div class="row"><button class="btn ${known.length ? "" : "go"}" data-do="findref" data-id="${job.id}">${people.length ? "Find someone else" : "Find someone who could refer me"}</button><button class="btn bare" data-do="close">Close</button></div>
+    <p class="small soft">Nothing goes out without your yes.</p></div>`);
+}
+const bothWords = (job) =>
+  `Write to ${andList(
+    friends(job)
+      .slice(0, 2)
+      .map((p) => p.name),
+  )} for a referral for this job first. Then prepare the application, so it's ready behind it. I'll read and approve each one.`;
+
+/* the filters of the jobs list, in a sheet so the list keeps its room */
+function filterSheet() {
+  const pool = jobPool(),
+    f = S.filter,
+    by = (pick) =>
+      [
+        ...pool.reduce(
+          (n, job) =>
+            [pick(job)]
+              .flat()
+              .filter(Boolean)
+              .reduce((m, v) => m.set(v, (m.get(v) || 0) + 1), n),
+          new Map(),
+        ),
+      ].sort((a, b) => b[1] - a[1]),
+    options = (key, list, any) =>
+      `<select id="f-${key}" data-filter="${key}"><option value="">${any}</option>${list.map(([v, n]) => `<option value="${esc(v)}" ${f[key] === v ? "selected" : ""}>${esc(v)} (${n})</option>`).join("")}</select>`;
+  const sources = by((job) => job.sources || []);
+  sheet(`<div class="stack"><h2 id="sheet-title">Filters</h2>
+    ${sources.length ? `<div class="q"><label for="f-source">Where I found it</label>${options("source", sources, "Anywhere")}</div>` : ""}
+    <div class="q"><label for="f-place">Place</label>${options("place", by(townOf), "Any place")}</div>
+    <label class="switch"><input type="checkbox" data-filter="remote" ${f.remote ? "checked" : ""}><span><b>Remote only</b></span></label>
+    <div class="q"><label for="f-company">Company</label>${options(
+      "company",
+      by((job) => job.company),
+      "Any company",
+    )}</div>
+    <div><b>Posted</b><div class="chips">${POSTED.map(([n, t]) => `<button class="chip" data-posted="${n}" aria-pressed="${f.posted === n}">${t}</button>`).join("")}</div></div>
+    <div class="row"><button class="btn go" data-do="close">Show ${jobList().length} jobs</button><button class="btn bare" data-do="nofilters">Clear all</button></div></div>`);
+}
+function setFilter(key, value) {
+  S.filter[key] = value;
+  S.more = 40;
+  jobs(location.hash.split("/")[2]);
+  filterSheet();
+}
+/* where the bot looks for jobs, and how its last rounds went */
+function coverageSheet() {
+  const c = D.coverage || {},
+    w = c.week || {},
+    n = (x) => (x ?? 0).toLocaleString("en-IN"),
+    week = (k) => w[k]?.week ?? 0;
+  const said = w.found
+    ? `This week I ran ${n(week("asked"))} searches and saw ${n(week("found"))} postings, ${n(week("new"))} of them new. I read ${n(week("read"))} in full${week("unreadable") ? ` (${n(week("unreadable"))} pages wouldn't open)` : ""} and judged ${n(week("judged"))}, ${n(w.judged?.today)} of them today.${week("failed") ? ` ${n(week("failed"))} searches failed.` : ""}`
+    : "";
+  const tiles = Object.entries(c.counts || {})
+    .map(([k, v]) => `<li><b>${n(v)}</b><span>${esc(cap(k))}</span></li>`)
+    .join("");
+  const repairs = (c.repairs || [])
+    .map((r) => `<li>${esc(r.what)} <span class="soft small">Since ${esc(day(r.since))}${r.days ? `, ${plural(r.days, "day")}` : ""}</span></li>`)
+    .join("");
+  const rows = (c.sweeps || [])
+    .map(
+      (s) =>
+        `<tr><th scope="row">${esc(s.source)}</th><td class="num">${n(s.searches)}</td><td>${s.at ? esc(ago(Date.parse(s.at))) : "Never"}</td><td class="num">${n(s.found)}</td><td class="num">${n(s.new)}</td><td class="${s.error ? "warn" : "soft"}">${esc(s.error || (s.failing ? `${s.failing} failing` : "Fine"))}</td></tr>`,
+    )
+    .join("");
+  sheet(`<div class="stack"><h2 id="sheet-title">Where I look</h2>${said ? `<p>${said}</p>` : ""}
+    ${tiles ? `<ul class="tiles">${tiles}</ul>` : ""}
+    ${repairs ? `<h3>What I'm repairing</h3><ul class="repairs">${repairs}</ul>` : ""}
+    ${rows ? `<h3>Each place</h3><div class="scroll-x"><table class="parts"><thead><tr><th>Where</th><th>Searches</th><th>Last looked</th><th>Found</th><th>New</th><th>How it went</th></tr></thead><tbody>${rows}</tbody></table></div>` : "<p>I haven't kept a record of my rounds yet.</p>"}
+    <div class="row"><button class="btn" data-do="close">Close</button></div></div>`);
+}
+
+/* a request was replaced by a newer version while it was on screen: go to the new one, the earlier words kept */
+function followNewer(before) {
+  const newer = waiting().find((x) => x.id !== before.id && x.what === before.what && x.target && x.target === before.target);
+  if (!newer) return false;
+  if (isApp(before))
+    for (const field of before.form) {
+      const typed = S.form[`${before.id}:${field.id}`],
+        same = newer.form.find((other) => other.q === field.q);
+      if (typed !== undefined && same && !String(same.a ?? "").trim()) S.form[`${newer.id}:${same.id}`] = typed;
+    }
+  save("form", S.form);
+  const words = textOf(before);
+  if (words.trim() && words !== textOf(newer)) {
+    (S.was[newer.id] ??= []).push(words);
+    save("was", S.was);
+  }
+  go(`#/approve/${newer.id}`);
+  toast("I replaced this with a newer version. Your earlier words are under Earlier wording.", null, "", true);
+  return true;
 }
 
 /* ---------- approve ---------- */
@@ -512,6 +778,9 @@ function approve(id) {
   const queue = $(".queue");
   queue.scrollLeft = $(".queue [aria-current]").offsetLeft - queue.clientWidth / 2;
   if (isApp(m) && $("#embed")) mountDoc($("#embed").dataset.doc, $("#embed"));
+  if ($(".screen")) watchSite();
+  if (S.draftNow === m.id && !textOf(m)) draft(m);
+  S.draftNow = "";
 }
 const missing = () =>
   ($("#main").innerHTML =
@@ -652,14 +921,19 @@ function appView(app) {
     ["resume", "Resume", `app-${app.id}`],
     ["letter", "Cover letter", `letter-${app.id}`],
   ].filter(([, , id]) => D.docs[id]);
-  const tabs = [...(small ? [["form", "Form"]] : []), ...docs, ["posting", "Posting"]],
+  const tabs = [...(small ? [["form", "Form"]] : []), ...docs, ["posting", "Posting"], ["browser", "Browser"]],
     tab = tabs.some(([k]) => k === S.tab) ? S.tab : tabs[0][0];
   const beside =
     tab === "form"
       ? formView(app)
       : tab === "posting"
         ? `<div class="prose">${esc(job.text || "I don't have the text of this one.")}</div>`
-        : `${tab === "letter" ? `<div class="checkme"><p class="small soft">${CHECK_ME}</p>${oddIn(D.docs[`letter-${app.id}`].data.p.join(" "))}</div>` : ""}<div id="embed" data-doc="${docs.find(([k]) => k === tab)[2]}"></div>`;
+        : tab === "browser"
+          ? browserPane(
+              app.goesTo || job.url,
+              `Open the application form for request ${app.id} in my browser and fill in every answer as it stands now. Don't submit.`,
+            )
+          : `${tab === "letter" ? `<div class="checkme"><p class="small soft">${CHECK_ME}</p>${oddIn(D.docs[`letter-${app.id}`].data.p.join(" "))}</div>` : ""}<div id="embed" data-doc="${docs.find(([k]) => k === tab)[2]}"></div>`;
   const best = (job.parts || [])
     .filter((p) => p.got === p.of)
     .map((p) => p.name)
@@ -801,6 +1075,7 @@ function askFor(job, personId) {
     });
     save("asks", S.asks);
   }
+  S.draftNow = id; // its words are written at once
   go(`#/approve/${id}`);
 }
 async function sendOwn(x, yes) {

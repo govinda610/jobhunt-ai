@@ -42,7 +42,7 @@ def data(asked):
     """Everything the app shows, in one answer. `events`: the requests that wait, so their documents are listed too."""
     wanted = [int(job) for job in asked.get("jobs", []) if str(job).isdigit()]
     return {"jobs": workspace.jobs(HOME, wanted), "applied": workspace.applied(HOME), "docs": workspace.docs(HOME, asked.get("applications", [])),
-            "settings": workspace.get_settings(HOME), "looks": workspace.looks(HOME), "chats": workspace.chats(BOT_DIR)}
+            "settings": workspace.get_settings(HOME), "looks": workspace.looks(HOME), "chats": workspace.chats(BOT_DIR), "coverage": workspace.coverage(HOME)}
 
 
 def bot_status():
@@ -155,10 +155,16 @@ def site_status():
 
 
 def site(asked):
-    """The window on the person's browser: open a site, see it, click and type in it."""
+    """The window on the person's browser: open a site or a web address, switch tabs, see it, click and type in it."""
     act = asked.get("act")
     if act == "open":
-        with ws("/ui/api/signin", {"type": "open", "url": SITES[asked["site"]]}):
+        url = SITES[asked["site"]] if asked.get("site") else str(asked.get("url") or "")[:2000]
+        if not re.fullmatch(r"https?://[^\s/]+\S*", url):
+            raise UsageError("that isn't a web address")
+        with ws("/ui/api/signin", {"type": "open", "url": url}):
+            return {}
+    if act == "tab":
+        with ws("/ui/api/signin", {"type": "tab", "id": str(asked["id"])[:80]}):
             return {}
     if act == "check":
         done = subprocess.run(["ws", "setup", json.dumps({"action": "test", "source": f"chrome:{asked['site']}"})], capture_output=True, text=True, timeout=120, check=False)
@@ -172,7 +178,7 @@ def site(asked):
             content, info = answer.read(), json.loads(answer.headers["x-info"])
     except OSError:  # no picture while a page is loading: the app asks again
         return {"loading": True}
-    return {"picture": base64.b64encode(content).decode(), "width": info["width"], "height": info["height"], "url": info.get("url", "")}
+    return {"picture": base64.b64encode(content).decode(), "width": info["width"], "height": info["height"], **{key: info[key] for key in ("url", "title", "tab", "tabs") if key in info}}
 
 
 # ---------------------------------------------------------------- setting up
@@ -292,6 +298,7 @@ ROUTES = {
     "found": lambda asked: {"said": workspace.find_said(BOT_DIR, asked["words"])},
     "ask": lambda asked: {"text": words.ask(asked)}, "title": lambda asked: {"title": words.title(str(asked["text"])[:2000])},
     "roles": lambda asked: {"roles": words.suggest_roles(str(asked.get("want") or "")[:1000], str(asked.get("now") or "")[:400], cv_text())},
+    "posting": lambda asked: workspace.posting(HOME, int(asked["id"])),
     "job": lambda asked: workspace.mark_job(HOME, int(asked["id"]), asked["act"], str(asked.get("why") or "")[:200]),
     "settings": lambda asked: workspace.put_settings(HOME, asked["changes"]),
     "doc/save": lambda asked: workspace.save_doc(HOME, asked["id"], asked["data"], str(asked.get("why") or "You typed"), asked.get("rev")),

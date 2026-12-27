@@ -5,8 +5,10 @@ does what was approved without doing anything, and makes a place for whoever tak
 It prints a sign-in link for Asha, who has been here a while, and an invite for someone new."""
 
 import base64
+import html
 import json
 import os
+import random
 import re
 import shutil
 import socket
@@ -92,6 +94,8 @@ def make_place(person, unix_user):
         (skills / "onboarding").symlink_to(REPO / "skills" / "onboarding")
     log = sqlite3.connect(workspace.parent / "bot.sqlite")
     log.execute("CREATE TABLE IF NOT EXISTS gw_events (id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT, kind TEXT, at INTEGER, place TEXT, message TEXT, person TEXT, from_me INTEGER, text TEXT, raw TEXT)")
+    for table in ("bot_working (place TEXT)", "pi_tasks (id INTEGER PRIMARY KEY, conversation_id TEXT, status TEXT, kind TEXT)", "pi_entries (id INTEGER PRIMARY KEY, conversation_id TEXT, record TEXT)"):
+        log.execute(f"CREATE TABLE IF NOT EXISTS {table}")  # what Pots keeps about the work going on
     log.commit()
     log.close()
     (TOP / "desks" / unix_user).mkdir(parents=True, exist_ok=True)
@@ -102,16 +106,38 @@ def make_place(person, unix_user):
 
 
 class FakeBrowser(BaseHTTPRequestHandler):
-    """Stands in for the browser each person has on a server: one made-up sign-in page, drawn by Chrome."""
-    pages = {}  # person -> what is on their page
-    PAGE = """<!doctype html><html><head><style>body{{margin:0;font:18px Arial;background:#f3f2ee;display:grid;place-items:center;height:760px}}form{{background:#fff;border-radius:10px;padding:36px;width:340px}}
-      h1{{font-size:30px;margin:0 0 4px}}p{{color:#555}}div{{border:1px solid #777;border-radius:5px;height:50px;line-height:50px;padding:0 12px;margin:14px 0;color:#777}}.on{{outline:3px solid #0a66c2}}.full{{color:#111}}b{{display:block;background:#0a66c2;color:#fff;text-align:center;border-radius:28px;line-height:52px;margin-top:20px}}</style></head><body><form><h1>{title}</h1>{form}</form></body></html>"""
+    """Stands in for the browser each person has on a server: made-up pages drawn by Chrome, in tabs. A sign-in page, and an
+    employer's application form the bot can fill in. Nothing typed here goes anywhere."""
+    people = {}  # person -> {"tabs": [...], "at": the tab shown}
+    STYLE = ("body{margin:0;font:17px Arial;background:#f3f2ee;color:#222}.top{background:#fff;border-bottom:1px solid #ccc;padding:14px 28px;color:#555}"
+             "form{background:#fff;border-radius:10px;padding:26px 36px;width:620px;margin:22px auto}h1{font-size:26px;margin:0 0 6px}p{color:#555;margin:0 0 10px}"
+             ".row{height:62px}.row span{display:block;font-size:14px;color:#444;height:20px}.row div{border:1px solid #888;border-radius:5px;height:34px;line-height:34px;padding:0 10px;color:#999;overflow:hidden;white-space:nowrap}"
+             ".row div.full{color:#111}.row div.on{outline:3px solid #0a66c2}b{display:block;background:#0a66c2;color:#fff;text-align:center;border-radius:24px;line-height:46px;margin-top:8px}"
+             ".sign{display:grid;place-items:center;height:700px}.sign form{width:340px}.sign div{border:1px solid #777;border-radius:5px;height:50px;line-height:50px;padding:0 12px;margin:14px 0;color:#777}")
+
+    def page(self):
+        return self.people.setdefault(self.person(), {"tabs": [{"id": "t1", "url": "about:blank", "title": "New tab", "kind": "blank"}], "at": "t1"})
+
+    def tab(self):
+        page = self.page()
+        return next((tab for tab in page["tabs"] if tab["id"] == page["at"]), page["tabs"][-1])
+
+    def html(self, tab):
+        if tab["kind"] == "blank":
+            return f"<div class=top>{html.escape(tab['url'])}</div><form><h1>{html.escape(tab['title'])}</h1><p>A made-up page.</p></form>"
+        if tab["kind"] == "signin":
+            shown = [text or hint for text, hint in zip(tab["fields"], ("Email or phone", "Password"), strict=True)]
+            shown[1] = "•" * len(tab["fields"][1]) if tab["fields"][1] else shown[1]
+            inner = "<p>You are signed in. This page is made up.</p>" if tab.get("in") else "<p>This page is made up: nothing you type here goes anywhere.</p>" + "".join(
+                f"<div class='{'on ' * (tab['focus'] == n)}{'full' * bool(tab['fields'][n])}'>{html.escape(text)}</div>" for n, text in enumerate(shown)) + "<b>Sign in</b>"
+            return f"<div class=sign><form><h1>{html.escape(tab['title'])}</h1>{inner}</form></div>"
+        rows = "".join(f"<div class=row><span>{html.escape(q)}</span><div class='{'on ' * (tab['focus'] == n)}{'full' * bool(a)}'>{html.escape(a) or 'Required'}</div></div>"
+                       for n, (q, a) in enumerate(tab["fields"]))
+        done = "<p><b style='background:#1a7f37'>Sent. (Made up: nothing went anywhere.)</b></p>" if tab.get("sent") else f"{rows}<b>Submit application</b>"
+        return f"<div class=top>{html.escape(tab['url'])}</div><form><h1>{html.escape(tab['title'])}</h1><p>A made-up employer's form.</p>{done}</form>"
 
     def do_GET(self):
-        page = self.pages.setdefault(self.person(), {"site": "a made-up site", "fields": ["", ""], "at": 0, "in": False})
-        shown = [text or hint for text, hint in zip(page["fields"], ("Email or phone", "Password"), strict=True)]
-        shown[1] = "•" * len(page["fields"][1]) if page["fields"][1] else shown[1]
-        form = "<p>You are signed in. This page is made up.</p>" if page["in"] else f"<p>This page is made up: nothing you type here goes anywhere.</p>{''.join(f'<div class={chr(34)}{'on ' * (page['at'] == n)}{'full' * bool(page['fields'][n])}{chr(34)}>{text}</div>' for n, text in enumerate(shown))}<b>Sign in</b>"
+        tab, page = self.tab(), self.page()
         from jh import cdp
         with urllib.request.urlopen(f"http://127.0.0.1:{CDP}/json/version") as answer:
             address = json.load(answer)["webSocketDebuggerUrl"]
@@ -120,37 +146,55 @@ class FakeBrowser(BaseHTTPRequestHandler):
             session = chrome.call("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
             frame = chrome.call("Page.getFrameTree", session=session)["frameTree"]["frame"]["id"]
             chrome.call("Emulation.setDeviceMetricsOverride", session=session, width=1280, height=760, deviceScaleFactor=1, mobile=False)
-            chrome.call("Page.setDocumentContent", session=session, frameId=frame, html=self.PAGE.format(title=page["site"], form=form))
+            chrome.call("Page.setDocumentContent", session=session, frameId=frame, html=f"<!doctype html><html><head><style>{self.STYLE}</style></head><body>{self.html(tab)}</body></html>")
+            found = chrome.call("Runtime.evaluate", session=session, returnByValue=True, expression="JSON.stringify([...document.querySelectorAll('.row div, .sign form div, b')].map(e => [e.tagName, e.getBoundingClientRect().top, e.getBoundingClientRect().bottom]))")
+            tab["boxes"] = json.loads(found["result"]["value"])  # where each box is, for clicks
             picture = base64.b64decode(chrome.call("Page.captureScreenshot", session=session, format="jpeg", quality=70)["data"])
             chrome.call("Target.closeTarget", targetId=target)
-        self.reply(picture, "image/jpeg")
+        info = {"width": 1280, "height": 760, "url": tab["url"], "title": tab["title"], "tab": tab["id"], "tabs": [{"id": t["id"], "title": t["title"]} for t in page["tabs"]]}
+        self.reply(picture, "image/jpeg", json.dumps(info))
 
     def do_POST(self):
         asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        page = self.pages.setdefault(self.person(), {"site": "", "fields": ["", ""], "at": 0, "in": False})
-        if asked["type"] == "open":
-            page |= {"site": asked["url"].split("/")[2].removeprefix("www."), "fields": ["", ""], "at": 0, "in": False}
-        elif asked["type"] == "text":
-            page["fields"][page["at"]] += asked["text"]
-        elif asked["type"] == "key" and asked["key"] == "Backspace":
-            page["fields"][page["at"]] = page["fields"][page["at"]][:-1]
-        elif asked["type"] == "key" and asked["key"] == "Tab":
-            page["at"] = 1 - page["at"]
-        elif asked["type"] == "click" and asked["y"] < 452:
-            page["at"] = int(asked["y"] > 388)
-        elif all(page["fields"]):
-            page["in"] = True
-            with (TOP / "people" / self.person() / "signed-in").open("a") as file:
-                file.write(f"chrome:{next(site for site in ('linkedin', 'naukri', 'indeed', 'glassdoor') if site in page['site'])} ")
+        page, kind = self.page(), asked["type"]
+        tab = self.tab()
+        if kind == "open":
+            open_tab(page, asked["url"])
+        elif kind == "tab":
+            page["at"] = asked["id"] if any(t["id"] == asked["id"] for t in page["tabs"]) else page["at"]
+        elif kind == "text" and tab.get("fields") is not None:
+            field = tab["fields"][tab["focus"]]
+            tab["fields"][tab["focus"]] = field + asked["text"] if tab["kind"] == "signin" else (field[0], field[1] + asked["text"])
+        elif kind == "key" and tab.get("fields") is not None and asked["key"] == "Tab":
+            tab["focus"] = (tab["focus"] + 1) % len(tab["fields"])
+        elif kind == "key" and tab.get("fields") is not None and asked["key"] == "Backspace":
+            field = tab["fields"][tab["focus"]]
+            tab["fields"][tab["focus"]] = field[:-1] if tab["kind"] == "signin" else (field[0], field[1][:-1])
+        elif kind == "click":
+            self.click(tab, asked["y"])
         self.reply(b'{"ok": true}', "application/json")
+
+    def click(self, tab, y):
+        boxes = tab.get("boxes") or []
+        hit = next((n for n, (name, top, bottom) in enumerate(boxes) if top <= y <= bottom), None)
+        if hit is None:
+            return
+        if boxes[hit][0] == "DIV":
+            tab["focus"] = hit
+        elif tab["kind"] == "signin" and all(tab["fields"]):
+            tab["in"] = True
+            with (TOP / "people" / self.person() / "signed-in").open("a") as file:
+                file.write(f"chrome:{next(site for site in ('linkedin', 'naukri', 'indeed', 'glassdoor') if site in tab['title'])} ")
+        elif tab["kind"] == "form":
+            tab["sent"] = True  # only ever by the person's own click: the bot here never clicks
 
     def person(self):
         return self.headers["Authorization"].removeprefix("Bearer ")
 
-    def reply(self, body, kind):
+    def reply(self, body, kind, info='{"width": 1280, "height": 760}'):
         self.send_response(200)
         self.send_header("Content-Type", kind)
-        self.send_header("x-info", '{"width": 1280, "height": 760}')
+        self.send_header("x-info", info)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -159,23 +203,58 @@ class FakeBrowser(BaseHTTPRequestHandler):
         pass
 
 
+def open_tab(page, url, fields=None, title=None):
+    """A new tab in a made-up browser, shown at once."""
+    host = url.split("/")[2].removeprefix("www.") if "//" in url else url
+    number = f"t{max(int(t['id'][1:]) for t in page['tabs']) + 1}"
+    if fields is not None:
+        tab = {"kind": "form", "title": title or "Apply", "fields": fields, "focus": 0}
+    elif any(site in host for site in ("linkedin", "naukri", "indeed", "glassdoor")):
+        tab = {"kind": "signin", "title": host, "fields": ["", ""], "focus": 0}
+    else:
+        tab = {"kind": "blank", "title": host}
+    page["tabs"] = [t for t in page["tabs"] if t["kind"] != "blank"][-3:] + [{**tab, "id": number, "url": url}]
+    page["at"] = number
+
+
 class Bot:
-    """Plays the career bot: answers what is typed, and pretends to do what it is woken for."""
+    """Plays the career bot: answers what is typed in the chat it was typed in, shows what it is doing meanwhile, and pretends
+    to do what it is woken for. Some words get a scripted answer, so every state of the app can be seen."""
 
     def __init__(self, person, home, folder):
         self.person, self.home, self.workspace = person, home, folder
         self.typed = folder.parent / "terminal" / "platform.jsonl"
+        self.busy = False
+        BOTS[person] = self
 
-    def log(self, text, me):
-        with sqlite3.connect(self.workspace.parent / "bot.sqlite") as conn:
-            conn.execute("INSERT INTO gw_events (channel, kind, at, place, message, person, from_me, text) VALUES ('terminal', 'message', ?, 'terminal:#dm', ?, '', ?, ?)",
-                         (int(time.time() * 1000), f"m{time.time_ns()}", int(me), text))
+    def db(self):
+        return sqlite3.connect(self.workspace.parent / "bot.sqlite")
+
+    def log(self, text, me, place=None, files=None, channel="terminal", at=None):
+        with self.db() as conn:
+            conn.execute("INSERT INTO gw_events (channel, kind, at, place, message, person, from_me, text, raw) VALUES (?, 'message', ?, ?, ?, '', ?, ?, ?)",
+                         (channel, at or int(time.time() * 1000), place or f"dm-{self.person}", f"m{time.time_ns()}", int(me), text, json.dumps({"files": files}) if files else None))
+
+    def work(self, place, steps):
+        """What Pots' own tables show while the bot works: where, and its last tool call."""
+        self.busy = True
+        with self.db() as conn:
+            conn.execute("INSERT INTO bot_working VALUES (?)", (place,))
+            conn.execute("INSERT INTO pi_tasks (conversation_id, status, kind) VALUES ('demo', 'running', 'pi.tool')")
+        for command, seconds in steps:
+            record = {"model": [{"role": "assistant", "content": [{"type": "toolCall", "name": "bash", "arguments": {"command": command}}]}]}
+            with self.db() as conn:
+                conn.execute("INSERT INTO pi_entries (conversation_id, record) VALUES ('demo', ?)", (json.dumps(record),))
+            time.sleep(seconds)
+        with self.db() as conn:
+            conn.execute("DELETE FROM bot_working WHERE place = ?", (place,))
+            conn.execute("UPDATE pi_tasks SET status = 'terminal'")
+        self.busy = False
 
     def status(self):
         """What Pots says about a bot that is awake."""
         path = self.workspace.parent / "control.sock"
         path.unlink(missing_ok=True)
-        body = json.dumps({"ok": True, "result": {"busy": False, "children": 0}}).encode()
         with socket.socket(socket.AF_UNIX) as door:
             door.bind(str(path))
             door.listen()
@@ -183,7 +262,7 @@ class Bot:
                 link, _ = door.accept()
                 with link:
                     link.recv(4096)
-                    link.sendall(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n" + body)
+                    link.sendall(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n" + json.dumps({"ok": True, "result": {"busy": self.busy, "children": 0}}).encode())
 
     def run(self):
         threading.Thread(target=self.status, daemon=True).start()
@@ -194,23 +273,86 @@ class Bot:
                 typed = self.typed.read_text().splitlines() if self.typed.exists() else []
                 for line in map(json.loads, typed[lines:]):
                     if line["person"] == APP:
-                        self.woken(line["text"])
+                        threading.Thread(target=self.woken, args=(line["text"],), daemon=True).start()
                     else:
-                        self.log(line["text"], False)
-                        self.log(self.answer(line["text"]), True)
+                        self.log(line["text"], False, line["place"], [file["name"] for file in line.get("files") or []] or None)
+                        threading.Thread(target=self.reply, args=(line["text"], line["place"]), daemon=True).start()
                 lines = len(typed)
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
 
+    def reply(self, said, place, channel="terminal"):
+        try:
+            steps, answer = self.answer(said)
+            self.work(f"{channel}:{place}", steps)
+            self.log(answer(), True, place, channel=channel)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+
     def answer(self, said):
+        """(the steps it takes, then what it does and says)."""
+        asked = said.split("\n\n(I'm looking at")[0].lower()
+        job = re.search(r"\bjob (\d+)", said)
+        if "stop" in asked:
+            return [("jh list", 1)], lambda: "Stopped. I had only read the posting again; nothing went out."
+        if "referral" in asked and "prepare" in asked and job:
+            return [("jh contact list", 2), ("jh resume render", 3), ("jh act propose --kind referral_ask", 2)], lambda: self.both(int(job[1]))
+        if "browser" in asked or "fill" in asked:
+            return [("ws browse open", 2), ("ws browse form", 4)], lambda: self.fill(said)
+        if any(word in asked for word in ("resume", "summary", "weakest", "shorter", "cv")):
+            return [("jh resume show", 2), ("jh claims check", 2)], self.tighten
+        if "brief" in asked:
+            return [("jh list", 2), ("gws gmail list", 2)], self.brief
+        return [("jh list", 2), ("ws jobs search", 2)], lambda: self.talk(said)
+
+    def talk(self, said):
         with db.connect(self.workspace / "jh.db") as conn:
             jobs = "\n".join(f"{row['title']} at {row['name']}, {row['location']}, fit {row['fit']}" for row in conn.execute("SELECT j.*, c.name FROM jobs j JOIN companies c ON c.id = j.company_id ORDER BY fit DESC LIMIT 8"))
-        waiting = HUB.waiting(self.person)
         try:
             return words.model("You are Kabootar, a dry, warm messenger pigeon who works as a career agent. Answer in at most 70 plain words. No bird noises, no emoji. Use only the facts given.",
-                               f"Jobs that passed the checks:\n{jobs or 'none yet'}\nWaiting for a yes: {waiting}\n\nThe person says: {said}")
+                               f"Jobs that passed the checks:\n{jobs or 'none yet'}\nWaiting for a yes: {HUB.waiting(self.person)}\n\nThe person says: {said}")
         except words.NoWords as error:
             return str(error)
+
+    def both(self, job_id):
+        """A referral note first, the application ready behind it."""
+        with db.connect(self.workspace / "jh.db") as conn:
+            job = job_card(conn, job_id)
+            friend = conn.execute("SELECT c.*, o.name AS company FROM contacts c JOIN companies o ON o.id = c.company_id WHERE o.name = ? AND c.connected = 'yes'", (job["company"],)).fetchone()
+        if not friend:
+            return f"I don't know anyone at {job['company']} who is connected to you. I'll look for someone."
+        first = friend["name"].split()[0]
+        note = propose(self.person, self.workspace, "referral_ask", f"contact:{friend['id']}", f"Ask {first} for a referral at {job['company']}",
+                       f"Hi {first}, I'm applying for the {job['title']} role at {job['company']}. Would you be willing to refer me? Happy to send my resume and a two-line summary.",
+                       f"{friend['name']} works at {job['company']} and you're connected. A referral gets read first.",
+                       {"contact": friend["id"], "who": friend["name"], "title": friend["title"], "company": job["company"], "url": friend["profile_url"], "connected": "yes", "role": friend["kind"], "job": job})
+        application(self.person, self.workspace, job_id)
+        app = next(event["id"] for event in ledger.list(self.person, state="proposed")["events"] if event["kind"] == "apply" and event["target"] == f"job:{job_id}")
+        return f"I wrote to {first} for a referral first: [Read the note](#/approve/{note}). The application is ready behind it, so it can go once {first} has answered: [The application](#/approve/{app})."
+
+    def fill(self, said):
+        """The application form, open in the person's browser with the answers in. It is never submitted here."""
+        apply = next((event for event in ledger.list(self.person, state="proposed")["events"] if event["kind"] == "apply"), None)
+        if not apply:
+            return "There's no application waiting, so there's no form to fill in."
+        form = json.loads(apply["body"])
+        page = FakeBrowser.people.setdefault(self.person, {"tabs": [{"id": "t1", "url": "about:blank", "title": "New tab", "kind": "blank"}], "at": "t1"})
+        open_tab(page, form["url"], [(field["q"], field.get("a") or "") for field in form["fields"]], f"Apply: {apply['card']['job']['title']}")
+        empty = [field["q"] for field in form["fields"] if not field.get("a") and not field.get("optional")]
+        return (f"The form is open in your browser with your answers in. {'Still empty: ' + '; '.join(q.rstrip('?') for q in empty) + '. ' if empty else ''}"
+                f"I haven't submitted anything: that's yours. [See your browser](#/browser)")
+
+    def tighten(self):
+        path = self.workspace / "profile" / "resume" / "main.json"
+        content = json.loads(path.read_text())
+        content["basics"]["summary"] = "Machine learning engineer, 7 years: **production ML and LLM systems** for payments, retail and logistics, from data pipelines to monitored services."
+        path.write_text(json.dumps(content, indent=1))
+        return "I tightened your summary to one sentence and kept every fact. [See it](#/docs/cv-main)"
+
+    def brief(self):
+        waiting = [event for event in ledger.list(self.person, state="proposed")["events"]][:3]
+        links = ", ".join(f"[{event['card'].get('who') or event['card'].get('job', {}).get('company') or 'one'}](#/approve/{event['id']})" for event in waiting)
+        return f"Since yesterday: two new jobs passed my checks, and Leela hasn't answered yet. Waiting for your yes: {links}. Nothing went out without you."
 
     def woken(self, wake):
         time.sleep(2)
@@ -225,12 +367,49 @@ class Bot:
             fill(self.workspace, some=4)
         elif "prepare an application for job" in wake:
             job = int(re.search(r"for job (\d+)", wake)[1])
+            self.work(f"terminal:dm-{self.person}", [("jh resume render", 3), ("jh act propose --kind apply", 2)])
             application(self.person, self.workspace, job)
         else:
             again = re.search(r"asked for request (\d+)", wake)
             if again:
                 old = ledger.get(self.person, int(again[1]))
                 HUB.act(self.person, "propose", {"kind": old["kind"], "target": old["target"], "summary": old["summary"], "body": old["body"], "reason": old["reason"], "card": json.dumps(old["card"])})
+
+
+class DemoTelegram:
+    """The person's Telegram chat, made up: what the app writes there reaches the bot, and the bot answers there."""
+    name, token = "kabootar_demo_bot", "0:demo"
+
+    def chat(self, person):
+        return 4242
+
+    def from_app(self, person, chat, text):
+        bot = BOTS[person]
+        bot.log(text, False, "telegram:4242", channel="telegram")
+        threading.Thread(target=bot.reply, args=(text, "telegram:4242", "telegram"), daemon=True).start()
+
+    def __getattr__(self, name):  # asking, settling, refreshing messages: there is no Telegram to show them in
+        return lambda *args, **more: None
+
+
+def seed_chats(person):
+    """Some talk from before: the bot's own notes, Telegram, and an older chat of the app."""
+    bot, day = BOTS[person], 86_400_000
+    now = int(time.time() * 1000)
+    lines = [
+        ("Good morning. I went through 41 new postings overnight; three passed my checks. The best is Senior Data Analyst at Lotus Logistics.", True, f"dm-{person}", "terminal", now - 2 * day),
+        ("Anything new today?", False, "telegram:4242", "telegram", now - day - 3_600_000),
+        ("Two jobs, and a note for Leela that waits for your yes. They're in the app.", True, "telegram:4242", "telegram", now - day - 3_500_000),
+        ("ok, later", False, "telegram:4242", "telegram", now - day - 3_400_000),
+        ("Should I ask Farah before I apply to Lotus?", False, f"dm-{person}--lotusfarah1", "terminal", now - day),
+        ("Yes. You worked with Farah, and a referral gets your application read first. Say the word and I write the note.", True, f"dm-{person}--lotusfarah1", "terminal", now - day + 60_000),
+        ("Leela accepted your connection request. I'll wait two days before I ask her anything.", True, f"dm-{person}", "terminal", now - 5 * 3_600_000),
+    ]
+    for text, me, place, channel, at in lines:
+        bot.log(text, me, place, channel=channel, at=at)
+    store.put_state(person, "chats", {"lotusfarah1": {"t": "Farah before Lotus"}})
+    HUB.telegram_link(person)
+    store.run("UPDATE telegram_links SET chat = 4242 WHERE person = ?", person)
 
 
 def fill(workspace, some=99):
@@ -256,6 +435,35 @@ def fill(workspace, some=99):
         text = settings.read_text()
         settings.write_text(text.replace("roles = []", 'roles = ["Data Analyst", "Business Analyst", "Analytics Engineer"]').replace("locations = []", 'locations = ["Pune", "Mumbai"]').replace("skills = []", 'skills = ["SQL", "Power BI", "Excel", "Python"]')
                             .replace("max_years = 99", "max_years = 7") if "roles = []" in text else text)
+
+
+def fill_found(workspace, many=180):
+    """What the bot's rounds found and hasn't checked yet, the record of those rounds, and one thing it is repairing."""
+    rng = random.Random(7)
+    titles = ["Data Analyst", "Business Analyst", "Analytics Engineer", "Product Analyst", "BI Developer", "Senior Data Analyst", "Marketing Analyst", "Data Engineer"]
+    firms = ["Cobalt Pay", "Ginger Rail", "Saffron Labs", "Kite Grocers", "Neem Health", "Indigo Freight", "Mango Learning", "Teak Insurance", "Lantern Media", "Basil Travel", "Pepper Retail", "Jute Finance"]
+    places = ["Pune", "Mumbai", "Bengaluru", "Hyderabad", "Remote, India", "Gurugram", "Chennai"]
+    boards = ["linkedin_guest", "naukri", "hirist", "iimjobs", "company-site", "linkedin-posts"]
+    with db.connect(workspace / "jh.db") as conn:
+        for n in range(many):
+            firm, title, place = rng.choice(firms), rng.choice(titles), rng.choice(places)
+            conn.execute("INSERT OR IGNORE INTO companies (name, created_at, updated_at) VALUES (?, ?, ?)", (firm, stamp(days=9), stamp(days=9)))
+            company = conn.execute("SELECT id FROM companies WHERE name = ?", (firm,)).fetchone()[0]
+            seen, slug = stamp(hours=rng.randint(1, 140)), re.sub(r"\W+", "-", title.lower())
+            text = POSTING.format(title=title, company=firm, team=place.split(",")[0], years=rng.randint(1, 8)) + MORE if n % 9 else ""
+            conn.execute("""INSERT INTO jobs (company_id, canonical_url, title, location, country, description, posted_at, first_seen, last_seen, fit, sources, remote, vet_problem)
+                            VALUES (?, ?, ?, ?, 'IN', ?, ?, ?, ?, ?, ?, ?, ?)""",
+                         (company, f"https://jobs.example.com/{n}-{slug}", title, place, text, seen, seen, stamp(hours=1), rng.randint(55, 92),
+                          ",".join(rng.sample(boards, rng.randint(1, 2))), int(place.startswith("Remote")), None if text else "The page asked to sign in"))
+        for lane, searches, found, new, fails, error in (("linkedin_guest", 14, 380, 61, 0, None), ("naukri", 9, 240, 44, 0, None), ("hirist", 4, 52, 9, 0, None),
+                                                         ("iimjobs", 3, 0, 0, 3, "The site changed its page; I can't read the results"), ("company-12", 1, 6, 1, 0, None), ("company-31", 1, 3, 0, 0, None)):
+            for k in range(searches):
+                conn.execute("INSERT OR REPLACE INTO searches (name, lane, last_at, found, fits, new, fails, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                             (f"{lane}:{k}", lane, stamp(hours=k + 1), found // searches, found // searches // 3, new // searches, fails, error))
+        week = {"asked": {"today": 31, "week": 212}, "found": {"today": 140, "week": 1180}, "new": {"today": 22, "week": 236}, "failed": {"today": 3, "week": 19},
+                "read": {"today": 48, "week": 301}, "unreadable": {"today": 2, "week": 17}, "judged": {"today": 12, "week": 64}}
+        repairs = [{"what": "iimjobs stopped returning results: its page changed. I'm reading it another way.", "since": stamp(days=2), "days": 2}]
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('doctor', ?)", (json.dumps({"ok": False, "findings": repairs, "stages": week, "at": stamp(hours=1)}),))
 
 
 def propose(person, workspace, kind, target, summary, body, reason, card, hours=46):
@@ -290,6 +498,7 @@ def application(person, workspace, job_id):
 def settle_asha(workspace):
     """Someone who has been here a while: a resume, jobs, requests of every kind, some of them asleep."""
     fill(workspace)
+    fill_found(workspace)
     folder = workspace / "profile" / "resume"
     folder.mkdir(exist_ok=True)
     content = json.loads((REPO / "jh" / "resume_templates" / "sample.json").read_text())
@@ -331,8 +540,10 @@ def main():
         subprocess.Popen([CHROME, "--headless=new", f"--remote-debugging-port={CDP}", f"--user-data-dir={TOP / 'chrome'}", "--no-first-run", "--mute-audio", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", FAKE_BROWSER), FakeBrowser).serve_forever, daemon=True).start()
     threading.Thread(target=HUB.release, daemon=True).start()
+    HUB.telegram = DemoTelegram()
     store.add_person("asha", "Asha Verma", "kb-asha", owner=True, state="ready")
     settle_asha(make_place("asha", "kb-asha"))
+    seed_chats("asha")
     web.serve(HUB, PORT, os.environ.get("KABOOTAR_ADDRESS", "127.0.0.1"))
     print(f"Asha, who has been here a while: {HUB.invite('asha')}\nSomeone new:                     {HUB.invite(name='')}", flush=True)
     requests = TOP / "home" / "requests"
@@ -347,5 +558,6 @@ def main():
 
 
 HUB = Hub(URL)
+BOTS = {}  # person -> the stand-in bot
 if __name__ == "__main__":
     main()

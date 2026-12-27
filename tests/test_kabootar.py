@@ -6,6 +6,7 @@ import hmac
 import http.client
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -472,6 +473,16 @@ class SignInTests(Base):
         for path in ("/../store.py", "/%2e%2e/store.py", "/app.html", "/img/../../web.py", "/etc/passwd"):
             self.assertEqual(self.http("GET", path)[0], 404, path)
 
+    def test_every_file_the_page_asks_for_is_served(self):
+        page = (REPO / "kabootar" / "web" / "app.html").read_text()
+        boot = (REPO / "kabootar" / "web" / "boot.js").read_text()
+        names = re.findall(r'(?:href|src)="/([\w-]+\.(?:css|js))"', page)
+        names += [f"{name}.js" for name in re.findall(r'"(\w+)"', boot.split("APP_FILES = [")[1].split("]")[0])]
+        self.assertIn("ask.js", names)
+        self.assertIn("space.css", names)
+        for name in names:
+            self.assertEqual(self.http("GET", f"/{name}")[0], 200, name)
+
     def test_google_answers_only_the_browser_that_asked(self):
         (TOP / "home" / "google.json").write_text('{"client_id": "c", "client_secret": "s"}')
         self.addCleanup((TOP / "home" / "google.json").unlink)
@@ -555,6 +566,45 @@ class DeskTests(Base):
         self.post("say", {"text": "hello there"})
         line = json.loads((self.workspace.parent / "terminal" / "platform.jsonl").read_text().splitlines()[-1])
         self.assertEqual((line["text"], line["place"]), ("hello there", f"dm-{TOP.name.lower()}"))
+
+
+    def test_the_browser_window_opens_web_addresses_and_switches_tabs(self):
+        heard = []
+
+        class Browser(BaseHTTPRequestHandler):
+            def do_POST(self):
+                heard.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def do_GET(self):
+                info = {"width": 10, "height": 10, "url": "https://jobs.example.com/apply", "title": "Apply", "tab": "t2", "tabs": [{"id": "t1", "title": "Home"}, {"id": "t2", "title": "Apply"}]}
+                self.send_response(200)
+                self.send_header("x-info", json.dumps(info))
+                self.send_header("Content-Length", "3")
+                self.end_headers()
+                self.wfile.write(b"jpg")
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Browser)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        with mock.patch.dict(os.environ, {"JH_HOME": str(self.workspace), "MCP_AUTH_TOKEN": "t"}):
+            from kabootar import desk
+            from jh.shared import UsageError
+            with mock.patch.object(desk, "WS", f"http://127.0.0.1:{server.server_address[1]}"):
+                for bad in ("javascript:alert(1)", "file:///etc/passwd", "jobs.example.com", ""):
+                    with self.assertRaises(UsageError):
+                        desk.site({"act": "open", "url": bad})
+                desk.site({"act": "open", "url": "https://jobs.example.com/apply"})
+                desk.site({"act": "tab", "id": "t1"})
+                shown = desk.site({})
+        self.assertEqual(heard, [{"type": "open", "url": "https://jobs.example.com/apply"}, {"type": "tab", "id": "t1"}])
+        self.assertEqual((shown["title"], shown["tab"], [tab["id"] for tab in shown["tabs"]]), ("Apply", "t2", ["t1", "t2"]))
 
 
 class SmallTests(unittest.TestCase):
