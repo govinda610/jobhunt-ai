@@ -346,10 +346,14 @@ summarise; they never hold urgent things back.
 `preferences.toml` sets a mode per action kind: `apply`, `email_send`, `message`, `connect`, `proposal`,
 `follow_up`, `profile_edit`, `negotiate`. Each is `ask` (default) or `auto`.
 
-- **One approval system: `jh act`.** The bot prepares everything (filled form, PDF, Gmail draft, message text),
-  runs `jh act propose`, and sends a Telegram message with Approve / Edit / Skip buttons whose `callback_data` is
-  `jh:<id>:<choice>`; a batch or a multi-field choice uses a Pots page. `jh act approve` accepts only the person's
-  allowlisted Telegram id, and an approval expires after 48 h (an expired one re-verifies instead of acting).
+- **One approval system, kept by a service the bot cannot write to** (`kabootar/`, since 2026-12-27). The bot runs
+  `jh act propose`; the request, its exact words and its reason go to the service over a Unix socket (`JH_GATE`), which knows the
+  caller from the kernel. The service shows it in the app and in Telegram, and only the person can answer: in the app after
+  signing in, or with a tap on the message the service itself sent. It holds the real Telegram token, so a bot can neither see
+  taps nor write over a request. A yes can be called back for 30 seconds; then the bot is told, `jh act start` hands out the
+  approved words once, and `jh act done` closes it. A request expires after 48 h and is then checked and asked anew, never sent late.
+  What may go without asking is the person's setting in the app; the first words to anyone always ask. Without `JH_GATE` (tests, a laptop)
+  the ledger is `jh.db` itself, as before.
 - **Audit after the fact, not a second gate in the browser** (decided 2026-12-21). A per-click pass was rejected: the
   browser's consequential-word test is both too broad (search forms' "Submit", "Apply filters") and too narrow (no
   "Connect"), and asking twice hung work. The server runs `BROWSER_CONFIRM=never`, but logs each action it would have
@@ -637,11 +641,15 @@ page**: the bot sends a link that opens a web page on any phone, tablet or deskt
 plus custom pages the agent writes for one-off needs (a relocation comparison, a salary chart). Answers on a page
 (approve, choose, comment) wake the bot immediately.
 
-**Later (P9): a PWA** over `jh.db` and the page templates, installable on phone, tablet and desktop, once the
-workflows are proven. What it adds that Telegram can't: a persistent dashboard you can search and filter;
-drag-and-drop boards; bulk editing; one place for users who don't use Telegram (WhatsApp is more common in India;
-Pots has a WhatsApp preview channel too); offline viewing; and a product identity for people beyond the family.
-It does not replace the chat: talking to the agent stays the main way to use it.
+**Now also: the app, Kabootar** (`kabootar/`, 2026-12-27). A pigeon carries your letters, and nothing flies without your yes. Installable
+on phone, tablet and laptop. Pages: Today, Jobs, Approve, Documents, Chat (the same conversation as Telegram), settings. Everything the bot
+wrote can be corrected where it is shown. Sign-in: email and password, Google, Telegram; people come in by invite, and their account, browser
+and bot are made by `deploy/person.sh` in under a minute. The first visit is six questions, saved as they are answered.
+- `kabootar/` runs as its own Unix user: `web.py` (pages, API), `ledger.py` (approvals), `gate.py` (the bots' socket), `telegram.py`,
+  `signin.py`, `push.py`, `hub.py`. `desk.py` runs once per person, as that person: it reads and writes their workspace.
+- Standard library only, like `jh`. The page is plain JavaScript without a build step.
+- `python3 -m kabootar.demo` runs all of it on a laptop with made-up people: use it for every change and every review. Deployment: `deploy/README.md`.
+- Not built yet: the optional view two people share, and letting two bots talk.
 
 ## 18. What makes it better than what exists
 

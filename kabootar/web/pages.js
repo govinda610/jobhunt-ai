@@ -75,7 +75,7 @@ function nameOf(x) {
   return x.job?.company || cap(host.split(".")[0]);
 }
 const titleOf = (x) => (isApp(x) ? [x.job?.title, x.job?.company].filter(Boolean).join(", ") || x.about : nameOf(x));
-const orgOf = (x) => (x.person?.company && !/^unknown/i.test(x.person.company) ? x.person.company.replace(/ \(.*/, "") : "");
+const orgOf = (x) => (x.person?.company && !/^(unknown|unspecified)/i.test(x.person.company) ? x.person.company.replace(/ \(.*/, "") : "");
 
 /* ---------- the bar ---------- */
 const NAV = [
