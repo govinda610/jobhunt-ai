@@ -23,7 +23,7 @@ PAGES = Path(__file__).parent / "web"
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; "
        "manifest-src 'self'; worker-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 LARGEST = 17_000_000
-REMEMBERED = ("text", "form", "subject", "was", "asks", "seen", "tab", "city", "sky", "setup", "kept")  # what may be kept in `state`
+REMEMBERED = ("text", "form", "subject", "was", "asks", "seen", "tab", "city", "sky", "setup", "preparing")  # what may be kept in `state`
 LARGEST_STATE = 400_000
 PAST_DAYS = 45
 DECISIONS = ("approved", "done", "rejected")

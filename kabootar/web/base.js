@@ -1,0 +1,95 @@
+"use strict";
+/* Small helpers every other file uses: finding elements, talking to the server, remembering things. */
+const $ = (selector, el = document) => el.querySelector(selector);
+const $$ = (selector, el = document) => [...el.querySelectorAll(selector)];
+const esc = (text) => String(text ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const cap = (word) => (word ? word[0].toUpperCase() + word.slice(1) : "");
+const day = (when) => new Date(when).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+const clock = (when) => new Date(when).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+const CALM = matchMedia("(prefers-reduced-motion: reduce)");
+const SMALL = () => innerWidth <= 720;
+
+/* ---------- the server ---------- */
+async function api(path, body) {
+  const options =
+    body === undefined
+      ? {}
+      : { method: "POST", headers: { "Content-Type": "application/json", "X-Kabootar": KB.me?.csrf || "" }, body: JSON.stringify(body) };
+  let answer;
+  try {
+    answer = await fetch(`/api/${path}`, options);
+  } catch {
+    throw new Error("I can't reach home. Are you online?");
+  }
+  if (answer.status === 401 && KB.me) return (location.replace("/in"), new Promise(() => {}));
+  const result = await answer.json().catch(() => ({ error: "Something broke on my side." }));
+  if (!answer.ok) throw Object.assign(new Error(result.error), { status: answer.status });
+  return result;
+}
+
+/* ---------- what is remembered between devices (wording being edited, saved places), a moment after it changed ---------- */
+const pending = new Map();
+const load = (key, otherwise) => KB.state?.[key] ?? local(key) ?? otherwise;
+function local(key) {
+  try {
+    return JSON.parse(localStorage.getItem(`kb.${key}`));
+  } catch {
+    return null;
+  }
+}
+function save(key, value) {
+  if (["city", "sky"].includes(key)) {
+    try {
+      localStorage.setItem(`kb.${key}`, JSON.stringify(value)); // the sign-in page wants these before it knows who you are
+    } catch {
+      /* private mode: keep going */
+    }
+  }
+  if (!KB.me) return;
+  KB.state[key] = value;
+  clearTimeout(pending.get(key));
+  pending.set(
+    key,
+    setTimeout(() => keepNow(key), 700),
+  );
+}
+function keepNow(key) {
+  clearTimeout(pending.get(key));
+  if (!pending.delete(key)) return;
+  api("state", { key, value: KB.state[key] }).catch((error) => toast(`I couldn't save that: ${error.message}`));
+}
+addEventListener("pagehide", () => {
+  for (const key of pending.keys()) {
+    const body = JSON.stringify({ key, value: KB.state[key] });
+    fetch("/api/state", {
+      method: "POST",
+      keepalive: body.length < 60000,
+      headers: { "Content-Type": "application/json", "X-Kabootar": KB.me.csrf },
+      body,
+    });
+  }
+});
+
+/* ---------- icons (one stroke) ---------- */
+const I = {
+  today: '<path d="M4 6h16M4 12h10M4 18h7"/><path d="m16 17 2 2 4-4"/>',
+  jobs: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/>',
+  approve: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+  docs: '<path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+  look: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/>',
+  back: '<path d="m14 6-6 6 6 6"/>',
+  me: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>',
+  undo: '<path d="M8 5 4 9l4 4"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="m16 16 5 5"/>',
+};
+const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+
+Object.assign(I, {
+  place: '<path d="M12 21s7-6.3 7-11.5A7 7 0 0 0 5 9.500C5 14.700 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.500"/>',
+  night: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.500 10.500z"/>',
+  day: '<circle cx="12" cy="12" r="4.500"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500 19 19M5 19l1.500-1.500M17.500 6.500 19 5"/>',
+  tick: '<path d="m5 13 4 4L19 7"/>',
+  clip: '<path d="m20 11-8.500 8.500a5 5 0 0 1-7-7L13 4a3.300 3.300 0 0 1 4.700 4.700l-8.500 8.500a1.700 1.700 0 0 1-2.400-2.400L14 7.500"/>',
+});

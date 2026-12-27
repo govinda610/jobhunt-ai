@@ -69,6 +69,18 @@ class FakeTelegram(BaseHTTPRequestHandler):
         pass
 
 
+class FakeModel(FakeTelegram):
+    says = ""
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        data = json.dumps({"choices": [{"message": {"content": self.says}}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
 def wait_for(check, seconds=6):
     until = time.time() + seconds
     while time.time() < until:
@@ -498,6 +510,25 @@ class DeskTests(Base):
         self.assertEqual(self.post("doc/undo", {"id": "cv-main"}, who)[1]["data"], first["data"])
         for bad in ("cv-../../../secret", "app-x", "nothing"):
             self.assertIn(self.post("doc/undo", {"id": bad}, who)[0], (400, 404))
+
+    def test_a_cv_becomes_a_resume_that_can_be_copied(self):
+        answer = {"resume": {"basics": {"name": "Meera", "label": "Agent"}, "work": [{"name": "X", "highlights": ["Cut calls by 18%"]}]}, "years": 5, "roles": ["Analyst"], "city": "Lucknow"}
+        server = ThreadingHTTPServer(("127.0.0.1", 0), type("Model", (FakeModel,), {"says": json.dumps(answer)}))
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        with mock.patch.dict(os.environ, {"JH_HOME": str(self.workspace)}):
+            from kabootar import desk
+            import base64
+            with mock.patch.object(words, "ZAI", f"http://127.0.0.1:{server.server_address[1]}"), mock.patch.object(words, "model_key", return_value="k"):
+                read = desk.upload({"name": "../my cv.txt", "content": base64.b64encode(b"Meera, 5 years. Cut calls by 18%. " * 20).decode(), "first": True})
+        self.assertEqual((read["doc"], read["years"], read["unsure"]), ("cv-main", 5, []))
+        self.assertIn("Cut calls by 18%", (self.workspace / "profile" / "master_cv.md").read_text())
+        self.assertTrue((self.workspace / "profile" / "sources" / "my cv.txt").exists())
+        who = self.signed_in()
+        copied = self.post("doc/copy", {"id": "cv-main", "name": "For banks"}, who)[1]["id"]
+        self.assertEqual(copied, "cv-for-banks")
+        self.assertIn("For banks", [doc["name"] for doc in self.http("GET", "/api/all", cookies=who[0])[1]["docs"]])
+        self.assertEqual(self.post("doc/word", {"id": copied}, who)[0], 200)
 
     def test_settings_keep_the_files_comments(self):
         path = self.workspace / "profile" / "preferences.toml"

@@ -45,12 +45,21 @@ def model(system, prompt, longest=1500, want_json=False):
             return over_pi(system, prompt)
 
 
+def model_key():
+    """The Z.ai key from pi's login, which holds the key itself, or "!COMMAND" that prints it."""
+    if os.environ.get("KABOOTAR_MODEL_KEY"):
+        return os.environ["KABOOTAR_MODEL_KEY"]
+    key = json.loads((Path.home() / ".pi" / "agent" / "auth.json").read_text())["zai"]["key"]
+    if key.startswith("!"):
+        key = subprocess.run(key[1:], shell=True, capture_output=True, text=True, timeout=20, check=False).stdout.strip()
+    return key
+
+
 def over_http(system, prompt, longest, want_json):
-    keys = json.loads((Path.home() / ".pi" / "agent" / "auth.json").read_text())
     body = {"model": MODEL, "max_tokens": longest, "temperature": 0.4, "thinking": {"type": "disabled"},
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
             **({"response_format": {"type": "json_object"}} if want_json else {})}
-    ask = urllib.request.Request(ZAI, json.dumps(body).encode(), {"Content-Type": "application/json", "Authorization": f"Bearer {keys['zai']['key']}"})
+    ask = urllib.request.Request(ZAI, json.dumps(body).encode(), {"Content-Type": "application/json", "Authorization": f"Bearer {model_key()}"})
     with urllib.request.urlopen(ask, timeout=120) as answer:
         text = json.load(answer)["choices"][0]["message"]["content"].strip()
     if not text:

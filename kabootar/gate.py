@@ -26,7 +26,7 @@ class Ask(socketserver.StreamRequestHandler):
 
     def handle(self):
         try:
-            person = store.one("SELECT id FROM people WHERE unix_user = ?", peer_user(self.request))
+            person = self.server.only or store.one("SELECT id FROM people WHERE unix_user = ?", peer_user(self.request))
             if person is None:
                 return self.answer({"refused": "this account has no person in Kabootar"})
             asked = json.loads(self.rfile.readline(2_000_000))
@@ -45,8 +45,9 @@ class Ask(socketserver.StreamRequestHandler):
 class Gate(socketserver.ThreadingUnixStreamServer):
     daemon_threads = True
 
-    def __init__(self, path, act):
+    def __init__(self, path, act, only=None):
         self.act = act  # (person, op, fields) -> result
+        self.only = only  # the demo: one account plays several people, so each gets a socket of their own
         if os.path.exists(path):
             os.unlink(path)
         super().__init__(str(path), Ask)

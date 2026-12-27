@@ -1,0 +1,406 @@
+/* the city behind every page */
+:root {
+  --sky-top: #ffb80f;
+  --sky-low: #ffc734;
+}
+html {
+  background: var(--sky-low);
+}
+#city {
+  position: fixed;
+  inset: 0;
+  height: 100lvh;
+  z-index: -1;
+  overflow: clip;
+  background: linear-gradient(var(--sky-top), var(--sky-low) 72%);
+  view-transition-name: city;
+  contain: strict;
+}
+#city .layer {
+  position: absolute;
+  left: var(--left);
+  bottom: 0;
+  width: var(--W);
+  height: var(--H);
+}
+@media (max-width: 720px) {
+  #city .layer {
+    bottom: calc(60px + env(safe-area-inset-bottom));
+  }
+}
+#city.pan .layer {
+  transition: transform 1.2s cubic-bezier(0.3, 0.1, 0.1, 1);
+}
+.art {
+  position: absolute;
+  inset: 0;
+}
+.art > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#city .n {
+  opacity: var(--night);
+}
+.piece {
+  position: absolute;
+  display: block;
+}
+.piece img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.palm {
+  animation: palm 5.2s ease-in-out var(--d) infinite;
+}
+.cloth {
+  animation: cloth 3.4s ease-in-out var(--d) infinite;
+}
+.tree {
+  animation: tree 6.5s ease-in-out var(--d) infinite;
+}
+.garland {
+  animation: garland 4.6s ease-in-out var(--d) infinite;
+}
+@keyframes palm {
+  0%,
+  100% {
+    transform: rotate(-1.5deg);
+  }
+  45% {
+    transform: rotate(1.7deg) skewX(0.8deg);
+  }
+  70% {
+    transform: rotate(0.3deg);
+  }
+}
+@keyframes cloth {
+  0%,
+  100% {
+    transform: skewX(-4deg);
+  }
+  40% {
+    transform: skewX(6deg) scaleY(0.98);
+  }
+  65% {
+    transform: skewX(1deg);
+  }
+}
+@keyframes tree {
+  50% {
+    transform: skewX(0.7deg) translateX(1px);
+  }
+}
+@keyframes garland {
+  0%,
+  100% {
+    transform: skewX(-1.4deg);
+  }
+  50% {
+    transform: skewX(1.6deg);
+  }
+}
+/* somebody turns a light off, and on again */
+.win {
+  position: absolute;
+  background: #22315f;
+  opacity: 0;
+  animation: lights var(--t) steps(1) var(--d) infinite;
+  display: none;
+}
+[data-dark] .win {
+  display: block;
+}
+@keyframes lights {
+  0%,
+  58% {
+    opacity: 0;
+  }
+  62%,
+  96% {
+    opacity: 0.93;
+  }
+}
+
+.sun,
+.moon {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: clamp(74px, 9vw, 132px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  margin: calc(clamp(74px, 9vw, 132px) / -2);
+}
+.sun {
+  background: #ffe184;
+  box-shadow:
+    0 0 0 14px rgb(255 225 132 / 0.32),
+    0 0 0 32px rgb(255 225 132 / 0.16);
+}
+.moon {
+  fill: #fff1c9;
+  width: clamp(56px, 7vw, 104px);
+  height: auto;
+  margin: calc(clamp(56px, 7vw, 104px) / -2);
+  transition: opacity 0.6s;
+}
+.stars {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: var(--night);
+  fill: #fff3cf;
+}
+.tw {
+  animation: twinkle 4s ease-in-out var(--d) infinite;
+}
+@keyframes twinkle {
+  50% {
+    opacity: 0.15;
+  }
+}
+.cloud {
+  position: absolute;
+  width: clamp(120px, 15vw, 230px);
+  fill: color-mix(in oklab, #ffdc79, #173a86 calc(var(--night) * 100%));
+  opacity: 0.7;
+  animation: drift var(--s) linear infinite alternate;
+}
+@keyframes drift {
+  to {
+    transform: translateX(34vw);
+  }
+}
+.kite {
+  position: absolute;
+  width: 1.9%;
+  min-width: 20px;
+  opacity: calc(1 - var(--night) * 1.4);
+  animation: kite 7s ease-in-out var(--d) infinite;
+  transform-origin: 50% 300%;
+}
+@keyframes kite {
+  0%,
+  100% {
+    transform: rotate(-7deg) translateY(0);
+  }
+  30% {
+    transform: rotate(5deg) translateY(-18px);
+  }
+  60% {
+    transform: rotate(11deg) translateY(9px);
+  }
+}
+.flock {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.flock svg {
+  position: absolute;
+  width: 20px;
+  fill: none;
+  stroke: #14264d;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  animation: vee 0.5s ease-in-out var(--d) infinite alternate;
+}
+@keyframes vee {
+  to {
+    transform: scaleY(-0.35);
+  }
+}
+.plane {
+  display: block;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #ff6f5c;
+  box-shadow: 16px 1px 0 #fff3cf;
+  animation: blink 1.3s steps(1) infinite;
+}
+@keyframes blink {
+  60% {
+    opacity: 0.15;
+  }
+}
+.steam {
+  position: absolute;
+  width: 1.1%;
+  height: 7%;
+  translate: -50% -100%;
+  overflow: visible;
+}
+.steam path {
+  fill: none;
+  stroke: #fff6dc;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-dasharray: 26 40;
+  animation: steam 2.6s linear infinite;
+}
+.steam path + path {
+  animation-delay: -1.3s;
+}
+@keyframes steam {
+  from {
+    stroke-dashoffset: 66;
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.9;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+@media (max-width: 720px) {
+  .kite:first-child {
+    display: none;
+  }
+}
+.cat {
+  position: absolute;
+  left: 0;
+  width: calc(var(--H) * 0.062);
+  height: calc(var(--H) * 0.05);
+  translate: 0 -100%;
+  opacity: 0;
+}
+.cat.out {
+  background: url(img/life/cat.webp) 50% 100% / contain no-repeat;
+  animation: step 0.5s steps(2) infinite;
+}
+.cat.back {
+  scale: -1 1;
+}
+
+/* shop signs carry the app's own words */
+.sign {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  text-decoration: none;
+  color: #fff3cf;
+  font-family: var(--display);
+  line-height: 1;
+  text-align: center;
+  white-space: nowrap;
+  border-radius: 4px;
+}
+.sign:hover {
+  color: #ffffff;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+}
+[data-dark] .sign {
+  color: #ffe3a1;
+}
+.del-sign {
+  color: var(--ink);
+}
+.life {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.mover {
+  position: absolute;
+  left: 0;
+  display: block;
+}
+.mover b {
+  position: absolute;
+  inset: 0;
+  background: 50% 100% / contain no-repeat;
+  transition: filter 0.8s;
+}
+.mover.back b {
+  scale: -1 1;
+}
+[data-dark] .mover b,
+[data-dark] .cat {
+  filter: brightness(0.62) saturate(0.9);
+}
+.rolls b {
+  animation: rattle 0.34s steps(2) infinite;
+}
+.walks b {
+  animation: step 0.62s ease-in-out infinite;
+  transform-origin: 50% 100%;
+}
+.cow b {
+  animation-duration: 1.5s;
+}
+.dog b {
+  animation-duration: 0.36s;
+}
+@keyframes rattle {
+  50% {
+    transform: translateY(-1.2px);
+  }
+}
+@keyframes step {
+  0%,
+  100% {
+    transform: rotate(-1.6deg);
+  }
+  25%,
+  75% {
+    transform: translateY(-2px);
+  }
+  50% {
+    transform: rotate(1.8deg);
+  }
+}
+.mover u {
+  display: none;
+}
+[data-dark] .rolls:not(.cycle, .rick) u {
+  display: block;
+  position: absolute;
+  left: 94%;
+  bottom: 8%;
+  width: 95%;
+  height: 46%;
+  background: linear-gradient(90deg, rgb(255 214 92 / 0.5), transparent);
+  clip-path: polygon(0 42%, 100% 0, 100% 100%, 0 62%);
+}
+[data-dark] .rolls.back u {
+  left: auto;
+  right: 94%;
+  scale: -1 1;
+}
+
+#nap {
+  position: absolute;
+}
+/* on the pages where you work, the city steps back */
+.veil {
+  position: absolute;
+  inset: 0;
+  background: var(--sky-low);
+  opacity: 0;
+  transition: opacity 0.9s;
+}
+.veil.work {
+  opacity: 0.16;
+}
+[data-dark] .veil {
+  background: var(--sky-top);
+}
+[data-dark] .veil.work {
+  opacity: 0.2;
+}
+@media (prefers-reduced-motion: reduce) {
+  .win {
+    display: none !important;
+  }
+}

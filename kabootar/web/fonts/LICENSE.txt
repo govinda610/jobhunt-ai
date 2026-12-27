@@ -1,0 +1,3 @@
+Onest (c) The Onest Project Authors, https://github.com/simpals/onest
+Gasoek One (c) The Gasoek Project Authors, https://github.com/JAMO-TYPEFACE/Gasoek
+Both are licensed under the SIL Open Font License, Version 1.1: https://openfontlicense.org

@@ -59,7 +59,8 @@ def bot_status():
 
 
 def chat(asked):
-    return {"said": workspace.talk(BOT_DIR, int(asked.get("after") or 0)), **bot_status()}
+    """What is new: lines of the conversation, what the bot is doing, and `jobs`, which changes when the jobs do."""
+    return {"said": workspace.talk(BOT_DIR, int(asked.get("after") or 0)), **bot_status(), "jobs": workspace.jobs_stamp(HOME)}
 
 
 def say(asked):
@@ -282,7 +283,7 @@ class Answer(BaseHTTPRequestHandler):
             self.reply(409, {"error": "This changed somewhere else a moment ago. I've loaded the newest version."})
         except (workspace.NotFound, LookupError) as error:
             self.reply(404, {"error": str(error)})
-        except (UsageError, words.NoWords, remote.GateError, ValueError, TypeError) as error:
+        except (UsageError, words.NoWords, remote.GateError) as error:
             self.reply(400, {"error": str(error)})
         except Exception as error:  # noqa: BLE001 - the app shows a sentence, the journal keeps the rest
             traceback.print_exc()

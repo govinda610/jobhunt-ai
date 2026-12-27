@@ -1,0 +1,267 @@
+"use strict";
+/* You: what the bot goes by, what it may do alone, and what it is connected to. */
+const SITES = { linkedin: "LinkedIn", naukri: "Naukri", indeed: "Indeed", glassdoor: "Glassdoor" };
+const SITE_USE = {
+  linkedin: "Find people, read their posts, send what you approve",
+  naukri: "See your matches and apply",
+  indeed: "Apply with your profile",
+  glassdoor: "Read what employees say",
+};
+const ALONE = [
+  ["apply", "Send applications", "Only to jobs that passed every check, at most a few a day."],
+  ["message", "Answer people I've already written to", "The first words to anyone always come to you."],
+  ["email_send", "Send follow-up emails", "Only in a conversation you already approved."],
+  ["profile_refresh", "Refresh my Naukri profile daily", "It changes no words. Recruiters see fresh profiles first."],
+];
+const FIELDS = [
+  [
+    "What I look for",
+    [
+      ["roles", "Jobs", "list", "Data Analyst, Business Analyst"],
+      ["places", "Places, best first", "list", "Pune, Bengaluru"],
+      ["remote", "Remote is fine too", "switch"],
+      ["pay", "Lowest pay worth your time, a year", "money"],
+      ["skills", "What you're good at", "list", "SQL, Excel, forecasting"],
+      ["avoid", "Rank these last", "list", "Night shifts"],
+    ],
+  ],
+  [
+    "Answers I may use on forms",
+    [
+      ["notice", "Notice period", "text", "60 days"],
+      ["current_pay", "Current pay, as you'd say it", "text", ""],
+      ["expected_pay", "Expected pay, as you'd say it", "text", ""],
+      ["authorised", "Where you may work", "text", "Indian citizen"],
+      ["relocation", "Would you move?", "text", "Yes, within India"],
+    ],
+  ],
+  ["How I write as you", [["voice", "Your voice", "long", "Plain and direct. One specific detail. No flattery."]]],
+];
+const lakhs = (value, currency) =>
+  currency && currency !== "INR" ? `${currency} ${Number(value).toLocaleString("en-US")}` : `${+(value / 1e5).toFixed(1)} lakh`;
+
+function field([key, label, kind, hint]) {
+  const value = D.settings[key],
+    id = `p-${key}`;
+  if (kind === "switch")
+    return `<label class="switch"><input type="checkbox" data-set="${key}" ${value ? "checked" : ""}><span><b>${label}</b></span></label>`;
+  if (kind === "long")
+    return `<div class="q"><label for="${id}">${label}</label><textarea id="${id}" data-set="${key}" placeholder="${esc(hint)}">${esc(value)}</textarea></div>`;
+  if (kind === "money") {
+    const rupees = (D.settings.currency || "INR") === "INR";
+    return `<div class="q"><label for="${id}">${label}</label><div class="unit"><input type="text" inputmode="decimal" id="${id}" data-set="${key}" data-money="${rupees ? 1e5 : 1}" value="${value ? +(value / (rupees ? 1e5 : 1)).toFixed(1) : ""}"><span>${rupees ? "lakh" : esc(D.settings.currency)}</span></div></div>`;
+  }
+  const shown = Array.isArray(value) ? value.join(", ") : (value ?? "");
+  return `<div class="q"><label for="${id}">${label}</label><textarea class="one" rows="1" id="${id}" data-set="${key}" ${kind === "list" ? 'data-list="1"' : ""} placeholder="${esc(hint || "I'll ask each time until you fill this in")}">${esc(shown)}</textarea></div>`;
+}
+
+function meView(said) {
+  const me = KB.me,
+    notes = {
+      "google-yes": "Google is connected.",
+      "google-part": `Google is connected, but some boxes were left empty, so I can't ${andList(KB.state.google?.missing || ["do everything"])}.`,
+      "google-no": "Google didn't give me permission. Nothing changed.",
+    };
+  $("#main").innerHTML =
+    `<div class="wrap all"><section class="card"><h1>What I go by</h1><p class="soft">Change anything here and I'll use it from the next job on. Saved as you type.</p>
+    ${notes[said] ? `<p class="note">${esc(notes[said])}</p>` : ""}
+    ${FIELDS.map(([title, fields]) => `<h2>${title}</h2>${fields.map(field).join("")}`).join("")}
+    <h2 id="connections">What I'm connected to</h2><ul class="rows" id="links">${connections()}</ul>
+    <h2>What I may do without asking</h2><p class="soft">Everything is off until you turn it on. Money, posts and first messages always ask.</p>
+    ${ALONE.map(([kind, label, why]) => `<label class="switch"><input type="checkbox" data-mode="${kind}" ${me.policy.modes[kind] === "auto" ? "checked" : ""}><span><b>${label}</b><br><span class="small soft">${why}</span></span></label>`).join("")}
+    ${signingIn(me)}${me.owner ? peopleView() : ""}
+    <div class="row leave"><button class="btn" data-do="signout">Sign out</button></div></section></div>`;
+  if (!KB.status) checkStatus();
+  if (said) $("#connections").scrollIntoView({ block: "center" });
+}
+
+/* ---------- connections ---------- */
+function connections() {
+  const status = KB.status,
+    row = (name, use, state, button) => `<li class="it"><div><b>${name}</b> ${state}<p class="small soft">${use}</p></div>${button}</li>`,
+    on = '<span class="good small">Connected</span>',
+    wait = '<span class="soft small">Checking</span>';
+  const google = !KB.ways.google
+    ? row("Google", "Gmail, Calendar and Drive", '<span class="soft small">Not set up on this server yet</span>', "")
+    : row(
+        "Google",
+        "Read recruiter emails, see interviews, find old resumes",
+        !status ? wait : status.google ? on : '<span class="warn small">Not connected</span>',
+        `<a class="btn" href="/google/connect?back=me">${status?.google ? "Connect again" : "Connect"}</a>`,
+      );
+  const sites = Object.entries(SITES).map(([site, name]) =>
+    row(
+      name,
+      SITE_USE[site],
+      !status ? wait : status.sites[site] ? on : "",
+      `<a class="btn" href="#/site/${site}">${status?.sites[site] ? "Open" : "Sign in"}</a>`,
+    ),
+  );
+  const telegram = KB.ways.telegram
+    ? row(
+        "Telegram",
+        "I ask there too, and you can answer with a tap",
+        KB.me.telegram ? on : "",
+        `<button class="btn" data-do="telegram">${KB.me.telegram ? "Change" : "Connect"}</button>`,
+      )
+    : "";
+  return (
+    google +
+    sites.join("") +
+    telegram +
+    row(
+      "Notifications on this device",
+      Push.why(),
+      Push.on ? '<span class="good small">On</span>' : "",
+      Push.possible() ? `<button class="btn" data-do="push">${Push.on ? "Turn off" : "Turn on"}</button>` : "",
+    )
+  );
+}
+async function checkStatus(fresh) {
+  try {
+    KB.status = await api(`status${fresh ? "?fresh=1" : ""}`);
+  } catch {
+    return;
+  }
+  if ($("#links")) $("#links").innerHTML = connections();
+}
+async function connectTelegram() {
+  try {
+    const { link } = await api("telegram/link", {});
+    sheet(
+      `<div class="stack"><h2 id="sheet-title">Connect Telegram</h2><p>Telegram opens with my chat. Press <b>Start</b> there, then come back.</p><div class="row"><a class="btn go" href="${esc(link)}" target="_blank" rel="noreferrer" data-do="telegram-wait">Open Telegram</a><button class="btn" data-do="close">Not now</button></div><p class="small soft" id="tg" role="status"></p></div>`,
+    );
+  } catch (error) {
+    toast(error.message);
+  }
+}
+async function waitForTelegram() {
+  if ($("#tg")) $("#tg").textContent = "Waiting for you to press Start";
+  for (let i = 0; i < 100 && $("#sheet").open; i++) {
+    await new Promise((done) => setTimeout(done, 3000));
+    if (document.hidden) continue;
+    await refresh();
+    if (KB.me.telegram) {
+      close();
+      toast("Telegram is connected.");
+      return route();
+    }
+  }
+}
+
+/* ---------- notifications ---------- */
+const Push = {
+  on: false,
+  possible: () => "serviceWorker" in navigator && "PushManager" in window && Notification.permission !== "denied",
+  why() {
+    if (this.possible()) return "I ring when something needs you";
+    if (/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone)
+      return "On an iPhone, first add me to your Home Screen: tap Share, then Add to Home Screen";
+    return Notification?.permission === "denied" ? "You turned them off for this site in the browser's settings" : "This browser can't ring";
+  },
+  async look() {
+    if (!("serviceWorker" in navigator)) return;
+    const worker = await navigator.serviceWorker.register("/worker.js");
+    if (Notification.permission === "granted") this.on = !!(await worker.pushManager.getSubscription());
+  },
+  async turn() {
+    const worker = await navigator.serviceWorker.ready,
+      now = await worker.pushManager.getSubscription();
+    if (now) {
+      await api("push/off", { endpoint: now.endpoint });
+      await now.unsubscribe();
+    } else {
+      if ((await Notification.requestPermission()) !== "granted") throw new Error("Your browser said no to notifications.");
+      const made = await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: KB.push });
+      await api("push", { endpoint: made.endpoint });
+    }
+    this.on = !now;
+  },
+};
+Push.look().catch(() => {});
+
+/* ---------- signing in, and the others on this server ---------- */
+function signingIn(me) {
+  const names = { password: "Email and password", google: "Google", telegram: "Telegram" },
+    mail = me.logins.find((login) => login.kind === "password")?.label || KB.state.google?.email || "";
+  return `<h2>How you sign in</h2><ul class="rows">${me.logins.map((login) => `<li class="it"><div><b>${names[login.kind]}</b> <span class="soft">${esc(login.label || "")}</span></div></li>`).join("")}</ul>
+    <form id="password" class="q"><label for="pw-mail">${me.logins.some((login) => login.kind === "password") ? "Change your email or password" : "Add an email and password"}</label><input type="email" id="pw-mail" autocomplete="username" value="${esc(mail)}" placeholder="Email"><input type="password" id="pw-new" autocomplete="new-password" placeholder="New password, 10 characters or more" aria-label="New password"><div class="row"><button class="btn">Save</button><button type="button" class="btn bare" data-do="signout-others">Sign out everywhere else</button></div></form>`;
+}
+const STATES = { new: "their place is being made", setup: "answering the first questions", ready: "all set" };
+const peopleView =
+  () => `<h2>Who else lives here</h2><p class="soft">Everyone has their own bird, files and approvals. You can't see theirs, and they can't see yours.</p><ul class="rows">
+  ${(KB.people || []).map((p) => `<li class="it"><div><b>${esc(p.name)}</b> <span class="soft">${STATES[p.state]}</span></div><button class="btn" data-do="relink" data-id="${p.id}">New sign-in link</button></li>`).join("")}</ul>
+  <form id="invite" class="q"><label for="who">Invite someone</label><div class="row tight"><input type="text" id="who" placeholder="Their first name" autocomplete="off"><button class="btn">Make a link</button></div></form>`;
+async function invite(body, name) {
+  try {
+    const { link } = await api("invite", body);
+    sheet(
+      `<div class="stack"><h2 id="sheet-title">A link for ${esc(name)}</h2><p>Send it to them. It works once, for 7 days, and lets them ${body.person ? "sign in" : "set up their own place"}.</p><input type="text" readonly id="link" value="${esc(link)}" aria-label="Link"><div class="row"><button class="btn go" data-do="copy">Copy</button>${navigator.share ? '<button class="btn" data-do="share">Send</button>' : ""}<button class="btn bare" data-do="close">Done</button></div></div>`,
+    );
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+/* ---------- a window on their own browser, to sign in to a site ---------- */
+const Site = { name: "", timer: 0, info: null, big: false };
+function siteView(name) {
+  if (!SITES[name]) return go("#/me");
+  const back = KB.me.state === "setup" ? "#/setup" : "#/me";
+  Object.assign(Site, { name, info: null, big: SMALL() });
+  $("#main").innerHTML =
+    `<div class="wrap site"><section class="card"><div class="between"><h1>Sign in to ${SITES[name]}</h1><a class="btn" href="${back}">Cancel</a></div>
+      <p class="soft">This is your own browser on my side, and only I use it. Tap a box in the picture, type below, then sign in as you always do. I never see or keep your password.</p>
+      <form id="typing" class="row tight"><input type="text" id="keys" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Tap a box in the picture, then type here" aria-label="Text to type"><button class="btn">Type</button></form>
+      <div class="row small keys"><button class="btn" data-key="Tab">Next box</button><button class="btn" data-key="Enter">Enter</button><button class="btn" data-key="Backspace">Delete</button><button class="btn" data-site="scroll">Scroll</button><button class="btn" data-site="big" aria-pressed="${Site.big}">Bigger</button><button class="btn" data-site="hide" aria-pressed="false">Hide typing</button></div>
+      <div class="screen ${Site.big ? "big" : ""}"><p class="empty">Opening ${SITES[name]}</p></div>
+      <div class="row after"><button class="btn go" data-do="sitedone">I'm signed in</button><span class="soft small" id="sitesay" role="status"></span></div></section></div>`;
+  api("site", { act: "open", site: name }).then(watchSite, (error) => ($(".screen").innerHTML = `<p class="empty">${esc(error.message)}</p>`));
+}
+async function watchSite() {
+  clearTimeout(Site.timer);
+  const screen = $(".screen");
+  if (!screen) return;
+  try {
+    const shot = await api("site", { act: "look" });
+    if (!shot.picture) throw new Error(shot.error || "no picture");
+    let img = $("img", screen);
+    if (!img) {
+      screen.innerHTML = `<img alt="What your browser shows. Tap to click.">`;
+      img = $("img", screen);
+      img.onload = () => {
+        if (Site.big && !Site.centred) screen.scrollLeft = (img.clientWidth - screen.clientWidth) / 2;
+        Site.centred = true;
+      };
+      Site.centred = false;
+    }
+    img.src = `data:image/jpeg;base64,${shot.picture}`;
+    Site.info = shot;
+  } catch {
+    /* the page is changing: the next picture will do */
+  }
+  Site.timer = setTimeout(watchSite, document.hidden ? 5000 : 900);
+}
+async function siteAct(body) {
+  try {
+    await api("site", body);
+    watchSite();
+  } catch (error) {
+    $("#sitesay").textContent = error.message;
+  }
+}
+async function siteDone(button) {
+  button.disabled = true;
+  $("#sitesay").textContent = "Checking";
+  try {
+    const { in: signedIn } = await api("site", { act: "check", site: Site.name });
+    if (!signedIn) throw new Error(`${SITES[Site.name]} doesn't look signed in yet. Finish in the picture, then try again.`);
+    KB.status = null;
+    if (KB.state.setup) (KB.state.setup.sites ??= {})[Site.name] = true;
+    toast(`${SITES[Site.name]} is connected.`, null, "", true);
+    go(KB.me.state === "setup" ? "#/setup" : "#/me");
+  } catch (error) {
+    button.disabled = false;
+    $("#sitesay").textContent = error.message;
+  }
+}

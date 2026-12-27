@@ -20,7 +20,7 @@ from jh.timeutil import iso, utc_now
 YEARS = re.compile(r"(\d+)\s*(?:\+|(?:-|–|to)\s*(\d+))?\s*(?:\+\s*)?(?:years|yrs)", re.IGNORECASE)
 PART = re.compile(r"(\w+) (\d+)/(\d+): (.*)")
 MOST_JOBS, MOST_PEOPLE, MOST_TEXT = 60, 8, 12_000
-DOC = re.compile(r"(cv|app|letter)-([\w.-]{1,80})")
+DOC = re.compile(r"(cv)-([\w.-]{1,80})|(app|letter)-(\d{1,9})")
 KEEP_VERSIONS = 30
 SAME_EDIT = 20  # seconds: typing is one change, not one per pause
 LETTER = """<!doctype html><html><head><meta charset="utf-8"><style>@page{{size:{page};margin:.8in .9in}}
@@ -60,6 +60,11 @@ def jobs(home, wanted):
         more = [vetting.job_with_company(conn, job_id) for job_id in sorted({*wanted, *asked_for} - {job["id"] for job in ready}) if exists(conn, job_id)]
         ready_ids = {job["id"] for job in ready}
         return [one_job(conn, home, job, job["id"] in ready_ids) for job in [*ready, *more]]
+
+
+def jobs_stamp(home):
+    with open_db(home) as conn:
+        return "/".join(str(value) for value in conn.execute("SELECT (SELECT MAX(judged_at) FROM jobs), (SELECT COUNT(*) FROM jobs WHERE judged_at IS NOT NULL), (SELECT MAX(updated_at) FROM applications)").fetchone())
 
 
 def exists(conn, job_id):
@@ -128,7 +133,7 @@ def doc_file(home, doc):
     match = DOC.fullmatch(doc)
     if not match:
         raise NotFound("no such document")
-    kind, name = match[1], match[2]
+    kind, name = match[1] or match[3], match[2] or match[4]
     if kind == "cv":
         path = home / "profile" / "resume" / f"{name}.json"
         about = library(home).get(name, {})
@@ -157,11 +162,11 @@ def library(home):
     return json.loads(path.read_text()) if path.exists() else {}
 
 
-def describe_doc(home, name, **about):
+def describe_doc(home, stem, **about):
     path = home / "profile" / "resume" / "library.json"
     path.parent.mkdir(exist_ok=True)
     known = library(home)
-    known[name] = {**known.get(name, {}), **about}
+    known[stem] = {**known.get(stem, {}), **about}
     path.write_text(json.dumps(known, indent=1, ensure_ascii=False))
 
 
@@ -447,9 +452,12 @@ def put_settings(home, changes):
         if name == "voice":
             (home / "profile" / "voice.md").write_text(str(value)[:8000])
             continue
-        if name not in SETTINGS:
+        if name.startswith("answer:") and 3 < len(name) < 300:  # a question some form asked, in the form's own words
+            file, table, key = "answers.toml", "questions", toml_value(name.removeprefix("answer:"))
+        elif name in SETTINGS:
+            file, table, key = SETTINGS[name]
+        else:
             raise UsageError(f"no setting {name!r}")
-        file, table, key = SETTINGS[name]
         path = home / "profile" / file
         text = path.read_text() if path.exists() else "# Standing answers for application forms. A question not listed here is asked, never guessed.\n"
         path.write_text(set_toml(text, table, key, value))
@@ -479,7 +487,7 @@ def set_toml(text, table, key, value):
             begin = len(lines) - 1
             heads.append(begin)
         start, end = begin + 1, next((number for number in heads if number > begin), len(lines))
-    new = f"{key} = {toml_value(value)}"
+    new = f"{key} = {toml_value(value)}"  # `key` is written as it is: a quoted one stays quoted
     at = next((number for number in range(start, end) if re.match(rf"\s*{re.escape(key)}\s*=", lines[number])), None)
     if at is None:
         while end > start and not lines[end - 1].strip():
