@@ -65,12 +65,12 @@ The person's own connections come first; new people come after them. Being conne
    tailored PDF path (from the tailor skill), the three-line "why I fit" blurb, and the referral-form fields.
 9. **Propose.** Write the exact text to a payload file, then
    `jh act propose --kind KIND --target contact:ID --summary "One line: who, what" --why "REASON" --payload PATH --json`.
-   `--payload` holds only the words that will be sent. `--why` is for the person, in one or two plain sentences: why this
+   `--payload` is a plain text file with only the words that will be sent (no JSON, no notes). `--why` is for the person, in one or two plain sentences: why this
    person, what we want from it, which job (with its id). Both are saved with the request and shown in it. Changed words
    make a new request with a new id: send new buttons, and mark the old message as replaced.
    Follow the approval flow in AGENTS.md. The Telegram message shows the exact text.
-10. **After approval, send it yourself** (AGENTS rule 2): `jh act check ID --json` returns `body`, the approved words; send
-    exactly those: a LinkedIn message, or a Gmail draft sent by `gws gmail users drafts send`; check its
+10. **After approval, send it yourself** (AGENTS rule 2): `jh act start ID --json` returns `body`, the approved words, once;
+    send exactly those: a LinkedIn message, or a Gmail draft sent by `gws gmail users drafts send`; check its
     `--help` for the body shape). Then `jh act done ID`, then `jh contact touch CONTACT_ID`, then tell the person.
 11. **People who post openings** (from the discover skill's LinkedIn posts step) hire again. Connect with a note
     that names their post (or, if already connected, write to them about it), thank them after any reply, and keep them in the keep-in-touch list (`jh contact touch ID`

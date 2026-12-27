@@ -121,7 +121,7 @@ daily Naukri refresh only on a yes.
 - Each kind of action (apply, email, message, connect, proposal, follow-up, profile edit) stays on `ask` unless they say
   `auto`. Keep the default caps in `[caps]`?
 - Test: one proposal (`jh act propose --kind profile_edit --target "test:buttons" --summary "Button test: nothing is changed
-  or sent"`), the inline buttons from AGENTS rule 2, and a tap. Then `jh act approve ID --by WHO` and `jh act done ID`.
+  or sent"`), the inline buttons from AGENTS rule 2, and a tap. Then `jh act approve ID --by WHO`, `jh act start ID` and `jh act done ID`.
 
 ## 17. Strategy
 Want a strategy session now, to choose the targets? If yes, the strategy skill. If no, `skipped: reason`.

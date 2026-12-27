@@ -13,15 +13,21 @@ from urllib.parse import urlsplit
 from jh.shared import UsageError, open_db
 from jh.timeutil import iso
 
+# What an approval covers: a Connect click needs an approved connection, a post an approved post, and so on. Anything else
+# outward (Send, Submit) is covered by any started approval except a profile refresh, which sends nothing.
+ONLY_BY = ((re.compile(r"\b(connect|invite)\b", re.IGNORECASE), ("connect",)),
+           (re.compile(r"\b(post|publish)\b", re.IGNORECASE), ("public_post", "profile_edit", "proposal")),
+           (re.compile(r"\b(pay|purchase|buy|checkout|transfer)\b", re.IGNORECASE), ("paid_action",)))
 OUTWARD = re.compile(r"\b(send|submit|post|publish|pay|purchase|buy|checkout|transfer|connect|invite)\b", re.IGNORECASE)
 NOT_OUTWARD = re.compile(r"\b(search|filters?|sort|show results|log ?in|sign ?in)\b", re.IGNORECASE)
 CONNECT = re.compile(r"^\s*(connect|invite)\b", re.IGNORECASE)  # LinkedIn's Connect is no word the browser flags
 DONE_GRACE = timedelta(minutes=15)  # an action finishes a little after `jh act done` is recorded
 EARLY_GRACE = timedelta(minutes=2)  # clocks of two programs
+LONGEST_ACTION = timedelta(hours=2)  # started and never marked done: a long form, or a crash
 
 
-def run(home, settings, ttl_hours, now):
-    """Check the lines added to the action log since the last run. The first run only starts watching."""
+def run(home, settings, now):
+    """Check the lines added to the action log since the last `mark_read`. The first run only starts watching."""
     if not settings.get("action_log"):
         return {"off": "no [audit] action_log in preferences.toml"}
     log = Path(settings["action_log"])
@@ -37,27 +43,38 @@ def run(home, settings, ttl_hours, now):
             offset = size
         else:
             offset = int(saved[0]) if int(saved[0]) <= size else 0  # a smaller file was rotated: read all of it
-        rows = read_rows(log, offset)
+        rows, end = read_rows(log, offset)
         outward = [row for row in rows if row.get("client") == settings["client"] and is_outward(row)]
         uncovered = [{"time": row["time"], "site": urlsplit(row.get("url", "")).hostname or "",
-                      "what": row.get("action") or row.get("name", "")}
-                     for row in outward if not covered(conn, datetime.fromisoformat(row["time"]), ttl_hours)]
-        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('audit_offset', ?)", (str(size),))
+                      "what": what(row)}
+                     for row in outward if not covered(conn, datetime.fromisoformat(row["time"]), what(row))]
     return {"log": str(log), "started": started, "checked": len(rows), "outward": len(outward),
-            "uncovered": uncovered, "at": iso(now)}
+            "uncovered": uncovered, "at": iso(now), "read_to": end}
+
+
+def mark_read(home, result):
+    """These lines are dealt with. Only after the person or the bot was told, so a failed alert is tried again."""
+    if "read_to" in result:
+        with open_db(home) as conn:
+            conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('audit_offset', ?)", (str(result["read_to"]),))
+
+
+def what(row):
+    return row.get("action") or row.get("name", "")
 
 
 def read_rows(log, offset):
     with log.open("rb") as file:
         file.seek(offset)
-        lines = file.read().decode("utf-8", errors="replace").splitlines()
+        data = file.read()
+    data = data[:data.rfind(b"\n") + 1]  # a line still being written is read next time
     rows = []
-    for line in lines:
+    for line in data.decode("utf-8", errors="replace").splitlines():
         try:
             rows.append(json.loads(line))
         except json.JSONDecodeError:
-            continue  # a line being written as we read
-    return rows
+            continue
+    return rows, offset + len(data)
 
 
 def is_outward(row):
@@ -70,13 +87,15 @@ def is_outward(row):
     return row.get("tool") == "browser_click" and row.get("outcome") == "ok" and bool(CONNECT.match(row.get("name", "")))
 
 
-def covered(conn, moment, ttl_hours):
-    """An approval was given before the action and its work was not finished long before it."""
-    row = conn.execute(
-        """SELECT 1 FROM events WHERE approved_at IS NOT NULL AND state IN ('approved', 'done')
-           AND approved_at <= ? AND approved_at >= ? AND (done_at IS NULL OR done_at >= ?) LIMIT 1""",
-        (iso(moment + EARLY_GRACE), iso(moment - timedelta(hours=ttl_hours)), iso(moment - DONE_GRACE))).fetchone()
-    return row is not None
+def covered(conn, moment, action):
+    """An approval of the right kind was started (`jh act start`) just before the action and not finished long before it."""
+    described = re.split(r": ['\"]", action, maxsplit=1)[0]  # without the text that was typed
+    kinds = next((kinds for words, kinds in ONLY_BY if words.search(described)), None)
+    rows = conn.execute(
+        """SELECT kind FROM events WHERE state IN ('approved', 'done') AND started_at <= ?
+           AND COALESCE(done_at, ?) >= ? AND started_at >= ?""",
+        (iso(moment + EARLY_GRACE), iso(moment), iso(moment - DONE_GRACE), iso(moment - LONGEST_ACTION))).fetchall()
+    return any(row["kind"] in kinds if kinds else row["kind"] != "profile_refresh" for row in rows)
 
 
 def summary(result):

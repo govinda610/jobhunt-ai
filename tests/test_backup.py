@@ -107,6 +107,15 @@ class BackupTests(unittest.TestCase):
         self.assertIn("./AGENTS.md", names)
         self.assertFalse(any("bot.sqlite" in name or "workspace" in name for name in names))
 
+    def test_an_unreadable_key_file_uploads_nothing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "jh-20260101T000000Z.db").write_text("x")
+            script = Path(__file__).resolve().parent.parent / "scripts" / "backup_drive.sh"
+            run = subprocess.run(["sh", str(script), folder], capture_output=True, text=True,
+                                 env={**os.environ, "JH_BACKUP_KEY_FILE": f"{folder}/none", "PATH": f"{folder}:/usr/bin:/bin"})
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("cannot read the key file", run.stderr)
+
     def test_backups_are_private(self):
         self.assertEqual(run_backup(self.home, self.dest).returncode, 0)
         for path in self.dest.iterdir():

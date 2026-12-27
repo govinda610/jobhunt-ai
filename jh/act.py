@@ -1,5 +1,6 @@
 """The approvals ledger (PLAN §8): outbound actions are proposed, then approved, refused, or done."""
 
+import json
 import sqlite3
 from contextlib import closing
 from datetime import timedelta
@@ -45,14 +46,21 @@ def require_press(prefs, row, by):
     if not log.exists():
         raise Refused(f"cannot check the button press: no message log at {log}")
     since_ms = int(parse(row["created_at"]).timestamp() * 1000)
+    try:
+        pressed = has_press(log, by, since_ms, row["id"])
+    except sqlite3.Error as error:
+        raise Refused(f"cannot check the button press in {log}: {error}") from None
+    if not pressed:
+        raise Refused(f"no Approve press from {by} for event {row['id']} in the message log")
+
+
+def has_press(log, by, since_ms, event_id):
     with closing(sqlite3.connect(f"file:{log}?mode=ro", uri=True)) as chat:
-        pressed = chat.execute(
+        return chat.execute(
             """SELECT 1 FROM gw_events WHERE kind = 'interaction' AND from_me = 0 AND person = ? AND at >= ?
                AND json_extract(raw, '$.data') = ? LIMIT 1""",
-            (by, since_ms, f"jh:{row['id']}:a"),
-        ).fetchone()
-    if pressed is None:
-        raise Refused(f"no Approve press from {by} for event {row['id']} in the message log")
+            (by, since_ms, f"jh:{event_id}:a"),
+        ).fetchone() is not None
 
 
 def insert_event(conn, fields):
@@ -62,9 +70,13 @@ def insert_event(conn, fields):
     return cursor.lastrowid
 
 
-def update_event(conn, event_id, fields):
+def move(conn, event_id, from_state, fields, extra=""):
+    """Change an event only if it is still in `from_state`: of two taps at the same moment, the first one counts."""
     assignments = ", ".join(f"{column} = ?" for column in fields)
-    conn.execute(f"UPDATE events SET {assignments} WHERE id = ?", (*fields.values(), event_id))
+    changed = conn.execute(f"UPDATE events SET {assignments} WHERE id = ? AND state = ? {extra}",
+                           (*fields.values(), event_id, from_state)).rowcount
+    if changed != 1:
+        raise Refused(f"event {event_id} is {get_event(conn, event_id)['state']} now: something else changed it first")
 
 
 def approved_today(conn, kind, now):
@@ -76,13 +88,27 @@ def approved_today(conn, kind, now):
     return row[0]
 
 
-def auto_approves(conn, prefs, kind, now):
+def auto_approves(conn, prefs, kind, target, now):
     if prefs["modes"].get(kind, "ask") != "auto":
         return False
-    if kind in prefs["never_auto"]:
+    if kind in prefs["never_auto"] or refused_on(conn, kind, target) or is_first_word_to_a_friend(conn, kind, target):
         return False
     cap = prefs["caps"].get(kind)
     return cap is None or approved_today(conn, kind, now) < cap
+
+
+def refused_on(conn, kind, target):
+    """When the person last said no to this same action, or None."""
+    return conn.execute("SELECT MAX(created_at) FROM events WHERE kind = ? AND target = ? AND state = 'rejected'",
+                        (kind, target)).fetchone()[0]
+
+
+def is_first_word_to_a_friend(conn, kind, target):
+    """A first message to someone the person knows always asks, whatever kind the bot called it."""
+    contact = profiles.contact_for(conn, target) if kind in WORDED else None
+    if contact is None or (contact["connected"] != "yes" and contact["kind"] not in ("ex-colleague", "alumni", "first-degree")):
+        return False
+    return conn.execute("SELECT 1 FROM events WHERE target = ? AND direction = 'out' AND state = 'done'", (target,)).fetchone() is None
 
 
 def is_stale(row, now):
@@ -111,18 +137,25 @@ def require_no_cooldown(conn, job_id, now):
 
 
 def read_words(kind, payload_path, reason):
-    """The exact text of a message, kept in the ledger: drafts live in temporary files and vanish."""
-    if kind not in WORDED:
-        return None
+    """The exact text of a message, or the filled form, kept in the ledger: drafts live in files that change and vanish."""
     try:
         words = Path(payload_path).read_text(encoding="utf-8").strip() if payload_path else ""
     except (OSError, UnicodeDecodeError) as error:
         raise Refused(f"cannot read the text in --payload {payload_path}: {error}") from None
-    if not words:
+    if kind in WORDED and not words:
         raise Refused(f"{kind} needs --payload FILE with the exact text that will be sent")
-    if not (reason or "").strip():
+    if kind in WORDED and is_json(words):
+        raise Refused("--payload must be the plain text itself, not JSON: its contents are sent as they are")
+    if kind in WORDED and not (reason or "").strip():
         raise Refused(f"{kind} needs --why: one sentence for the person, why this person and what we want from it")
-    return words
+    return words or None
+
+
+def is_json(text):
+    try:
+        return isinstance(json.loads(text), (dict, list))
+    except json.JSONDecodeError:
+        return False
 
 
 def require_connectable(contact, now):
@@ -167,17 +200,17 @@ def propose_event(conn, prefs, kind, target, summary, payload_path, now, body=No
     live = ("proposed", "approved", "done")
     is_live = existing is not None and existing["state"] in live and not is_stale(existing, now)
     new_words = existing is not None and body is not None and body != existing["body"]
-    if is_live and not new_words:
+    if is_live and (not new_words or (kind == "apply" and existing["state"] == "done")):  # an application goes once
         return proposal_result(existing, existing=True)
     if is_live and existing["state"] == "approved":
         raise Refused(f"event {existing['id']} is approved with other words: send those, or jh act withdraw {existing['id']} first")
-    if new_words:
-        # A new request with its own button: a tap on the old message must never approve text it did not show.
+    if existing is not None:
+        # A new request gets its own row and its own button: a tap on the old message must never approve text it did not
+        # show, and a "no" stays on record.
         conn.execute("UPDATE events SET idem_key = ?, state = CASE state WHEN 'proposed' THEN 'expired' ELSE state END WHERE id = ?",
                      (f"{key}#{existing['id']}", existing["id"]))
-        existing = None
 
-    auto = auto_approves(conn, prefs, kind, now)
+    auto = auto_approves(conn, prefs, kind, target, now)
     fields = {
         "created_at": iso(now),
         "direction": "out",
@@ -190,18 +223,18 @@ def propose_event(conn, prefs, kind, target, summary, payload_path, now, body=No
         "reason": reason,
         "approved_by": "auto" if auto else None,
         "approved_at": iso(now) if auto else None,
-        "done_at": None,
         "expires_at": iso(now + timedelta(hours=prefs["approval_ttl_hours"])),
+        "idem_key": key,
     }
-    if existing is None:
-        try:
-            event_id = insert_event(conn, {**fields, "idem_key": key})
-        except sqlite3.IntegrityError:  # another process proposed the same action a moment ago: return theirs
-            return proposal_result(conn.execute("SELECT * FROM events WHERE idem_key = ?", (key,)).fetchone(), existing=True)
-    else:
-        event_id = existing["id"]
-        update_event(conn, event_id, fields)
-    return proposal_result(get_event(conn, event_id), existing=False)
+    try:
+        event_id = insert_event(conn, fields)
+    except sqlite3.IntegrityError:  # another process proposed the same action a moment ago: return theirs
+        return proposal_result(conn.execute("SELECT * FROM events WHERE idem_key = ?", (key,)).fetchone(), existing=True)
+    result = proposal_result(get_event(conn, event_id), existing=False)
+    refused = refused_on(conn, kind, target)
+    if refused:
+        result["rejected_before"] = refused
+    return result
 
 
 def proposal_result(row, existing):
@@ -222,40 +255,56 @@ def approve(conn, prefs, event_id, by):
     require_press(prefs, row, by)
     now = utc_now()
     if now > parse(row["expires_at"]):
-        conn.execute("UPDATE events SET state = 'expired' WHERE id = ?", (event_id,))
+        move(conn, event_id, "proposed", {"state": "expired"})
         conn.commit()
         raise Refused(f"event {event_id} expired before approval")
-    conn.execute(
-        "UPDATE events SET state = 'approved', approved_by = ?, approved_at = ? WHERE id = ?",
-        (by, iso(now), event_id),
-    )
+    move(conn, event_id, "proposed", {"state": "approved", "approved_by": by, "approved_at": iso(now)})
     return {"id": event_id, "state": "approved"}
 
 
 def reject(conn, prefs, event_id, by):
     require_approver(prefs, by)
     require_state(get_event(conn, event_id), "proposed")
-    conn.execute("UPDATE events SET state = 'rejected' WHERE id = ?", (event_id,))
+    move(conn, event_id, "proposed", {"state": "rejected"})
     return {"id": event_id, "state": "rejected"}
+
+
+def check(conn, event_id):
+    """Is it approved, and does it still make sense? Changes nothing. `start` is what allows the action."""
+    row = get_event(conn, event_id)
+    require_state(row, "approved")
+    require_still_connectable(conn, row)
+    return {"id": event_id, "state": "approved", "target": row["target"], "body": row["body"]}
+
+
+def start(conn, prefs, event_id, not_sent=None):
+    """The moment before acting: gives the exact approved text, once. A second start means a crash or a double tap, and
+    the first may have gone out, so it is refused until someone looked and says it did not (`not_sent`: what they saw)."""
+    row = get_event(conn, event_id)
+    result = check(conn, event_id)
+    now = utc_now()
+    if now > parse(row["approved_at"]) + timedelta(hours=prefs["approval_ttl_hours"]):
+        move(conn, event_id, "approved", {"state": "expired"})
+        conn.commit()
+        raise Refused(f"the approval of event {event_id} is too old ({row['approved_at'][:10]}): propose it again")
+    if row["started_at"] and not not_sent:
+        raise Refused(f"event {event_id} was already started at {row['started_at']}: look whether it went out (the thread, the sent "
+                      f"folder, the application page). Sent: jh act done {event_id}. Not sent: jh act start {event_id} --not-sent \"WHAT YOU SAW\"")
+    move(conn, event_id, "approved", {"started_at": iso(now)}, "" if not_sent else "AND started_at IS NULL")
+    return {**result, "started_at": iso(now)}
 
 
 def done(conn, event_id):
     row = get_event(conn, event_id)
     require_state(row, "approved")
+    if not row["started_at"]:
+        raise Refused(f"event {event_id} was never started: run jh act start {event_id} right before the action, then done after it")
     contact = profiles.contact_for(conn, row["target"] or "") if row["kind"] == "connect" else None
     if contact is not None:
         conn.execute("UPDATE contacts SET connected = 'pending', connected_as_of = ? WHERE id = ? AND connected IS NOT 'yes'",
                      (iso(utc_now())[:10], contact["id"]))
-    conn.execute("UPDATE events SET state = 'done', done_at = ? WHERE id = ?", (iso(utc_now()), event_id))
+    move(conn, event_id, "approved", {"state": "done", "done_at": iso(utc_now())})
     return {"id": event_id, "state": "done"}
-
-
-def check(conn, event_id):
-    """The last look before acting: still approved, still sensible, and the exact text to send."""
-    row = get_event(conn, event_id)
-    require_state(row, "approved")
-    require_still_connectable(conn, row)
-    return {"id": event_id, "state": "approved", "target": row["target"], "body": row["body"]}
 
 
 def withdraw(conn, event_id):
@@ -263,7 +312,7 @@ def withdraw(conn, event_id):
     row = get_event(conn, event_id)
     if row["state"] not in ("proposed", "approved"):
         raise Refused(f"event {event_id} is {row['state']}: nothing to withdraw")
-    conn.execute("UPDATE events SET state = 'expired' WHERE id = ?", (event_id,))
+    move(conn, event_id, row["state"], {"state": "expired"})
     return {"id": event_id, "state": "expired"}
 
 

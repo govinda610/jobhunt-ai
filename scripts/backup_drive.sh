@@ -1,7 +1,7 @@
 #!/bin/sh
 # Upload the newest backup snapshot from DEST_DIR to a private Google Drive folder via gws, keeping KEEP snapshots.
 # Usage: scripts/backup_drive.sh DEST_DIR [FOLDER_NAME] [KEEP]
-# If JH_BACKUP_KEY_FILE points to a readable passphrase file, encrypts the bundle with AES-256 GPG before upload.
+# If JH_BACKUP_KEY_FILE is set, encrypts the bundle with AES-256 GPG before upload; an unreadable key file is an error.
 set -eu
 umask 077
 
@@ -38,7 +38,11 @@ upload_path=$archive
 upload_name="jobhuntai-$stamp.tar.gz"
 mime="application/gzip"
 
-if [ -n "${JH_BACKUP_KEY_FILE:-}" ] && [ -r "$JH_BACKUP_KEY_FILE" ]; then
+if [ -n "${JH_BACKUP_KEY_FILE:-}" ]; then
+    if [ ! -r "$JH_BACKUP_KEY_FILE" ]; then
+        echo "backup_drive: cannot read the key file $JH_BACKUP_KEY_FILE; nothing uploaded unencrypted" >&2
+        exit 1
+    fi
     gpg --batch --yes --symmetric --cipher-algo AES256 --passphrase-file "$JH_BACKUP_KEY_FILE" \
         -o "$archive.gpg" "$archive"
     upload_path="$archive.gpg"

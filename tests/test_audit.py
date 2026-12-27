@@ -49,16 +49,19 @@ class AuditTests(unittest.TestCase):
             for row in rows:
                 file.write(json.dumps(row) + "\n")
 
-    def approval(self, approved_minutes, done_minutes=None, kind="message"):
+    def approval(self, approved_minutes, done_minutes=None, kind="message", started_minutes=None):
+        started_minutes = approved_minutes if started_minutes is None else started_minutes
         with closing(sqlite3.connect(self.home / db.DB_FILENAME)) as conn, conn:
             conn.execute("""INSERT INTO events (created_at, direction, kind, target, state, approved_by, approved_at,
-                            done_at, expires_at) VALUES (?, 'out', ?, 'contact:1', ?, 'telegram:1', ?, ?, ?)""",
+                            done_at, expires_at, started_at) VALUES (?, 'out', ?, 'contact:1', ?, 'telegram:1', ?, ?, ?, ?)""",
                          (at(approved_minutes - 5), kind, "done" if done_minutes is not None else "approved",
                           at(approved_minutes), None if done_minutes is None else at(done_minutes),
-                          at(approved_minutes + 48 * 60)))
+                          at(approved_minutes + 48 * 60), at(started_minutes) if started_minutes is not False else None))
 
     def run_audit(self):
-        return audit.run(self.home, self.settings, 48, now=NOW + timedelta(hours=1))
+        result = audit.run(self.home, self.settings, now=NOW + timedelta(hours=1))
+        audit.mark_read(self.home, result)
+        return result
 
     def test_the_first_run_only_starts_watching(self):
         self.write(unasked(-30, 'click [5] button "Send"'))
@@ -85,6 +88,43 @@ class AuditTests(unittest.TestCase):
         self.approval(0)
         self.write(unasked(5, 'click [9] button "Submit application"'))
         self.assertEqual(self.run_audit()["uncovered"], [])
+
+    def test_an_approval_that_was_not_started_covers_nothing(self):
+        self.run_audit()
+        self.approval(0, started_minutes=False)
+        self.write(unasked(5, 'click [9] button "Send"'))
+        self.assertEqual(len(self.run_audit()["uncovered"]), 1)
+
+    def test_an_approval_covers_only_its_kind_of_action(self):
+        self.run_audit()
+        self.approval(0, kind="profile_refresh")
+        self.approval(0, kind="message")
+        self.write(unasked(5, 'click [9] button "Post"'), click(6, "Connect"), unasked(7, 'click [2] button "Pay now"'),
+                   unasked(8, 'click [9] button "Send"'))
+        self.assertEqual([item["what"] for item in self.run_audit()["uncovered"]],
+                         ['click [9] button "Post"', "Connect", 'click [2] button "Pay now"'])
+
+    def test_a_refresh_covers_no_message(self):
+        self.run_audit()
+        self.approval(0, kind="profile_refresh")
+        self.write(unasked(5, 'click [9] button "Send"'))
+        self.assertEqual(len(self.run_audit()["uncovered"]), 1)
+
+    def test_a_line_still_being_written_is_read_next_time(self):
+        self.run_audit()
+        line = json.dumps(unasked(5, 'click [5] button "Send"')) + "\n"
+        with self.log.open("a") as file:
+            file.write(line[:40])
+        self.assertEqual(self.run_audit()["checked"], 0)
+        with self.log.open("a") as file:
+            file.write(line[40:])
+        self.assertEqual(len(self.run_audit()["uncovered"]), 1)
+
+    def test_what_nobody_was_told_is_reported_again(self):
+        self.run_audit()
+        self.write(unasked(5, 'click [5] button "Send"'))
+        for _ in range(2):
+            self.assertEqual(len(audit.run(self.home, self.settings, now=NOW)["uncovered"]), 1)
 
     def test_an_approval_long_done_covers_nothing_later(self):
         self.run_audit()
@@ -134,7 +174,7 @@ class AuditTests(unittest.TestCase):
             self.run_audit()
 
     def test_off_when_no_log_is_configured(self):
-        result = audit.run(self.home, {"action_log": "", "client": "career"}, 48, now=NOW)
+        result = audit.run(self.home, {"action_log": "", "client": "career"}, now=NOW)
         self.assertEqual(result, {"off": "no [audit] action_log in preferences.toml"})
 
 

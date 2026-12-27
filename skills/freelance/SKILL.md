@@ -60,7 +60,7 @@ Onboarding asks the questions; this section is what it sets up.
    Follow the approval flow in AGENTS.md.
 7. **Submit on approve.** `jh act approve EVENT_ID --by WHO`. Re-check the posting is still open (`ws jobs --url "URL"`).
    `ws browse open "URL"`, `ws browse state`, fill the proposal fields with `ws browse type REF "TEXT"`, `ws browse shot` the form,
-   then `ws browse click REF` on submit. The browser gate passes because the approval is recorded. After a clean submit
+   then `jh act start EVENT_ID` and `ws browse click REF` on submit. The browser gate passes because the approval is recorded. After a clean submit
    on a platform, save the open-and-fill steps as a procedure (AGENTS rule 14) and replay them next time; keep the
    submit click out of it. Then
    `jh act done EVENT_ID` and `jh gig set ID status=proposed`.
@@ -74,7 +74,7 @@ Onboarding asks the questions; this section is what it sets up.
     Render: `jh print out/gig-ID/invoice.html --out out/gig-ID/invoice.pdf --json`.
     Check: `jh pdfcheck out/gig-ID/invoice.pdf --json --max-pages 2`, and `grep -c '{{' out/gig-ID/invoice.html` must print 0.
     Propose the send: `jh act propose --kind email_send --target gig:ID --summary "Invoice INV-NO to CLIENT, AMOUNT CURRENCY" --why "REASON" --payload out/gig-ID/invoice-email.txt --json`.
-12. **Send, then record.** On approve: `gws gmail +send --to CLIENT_EMAIL --subject "Invoice INV-NO" --body "$(cat out/gig-ID/invoice-email.txt)" -a out/gig-ID/invoice.pdf`.
+12. **Send, then record.** On approve: `jh act start EVENT_ID`, then `gws gmail +send --to CLIENT_EMAIL --subject "Invoice INV-NO" --body "$(cat out/gig-ID/invoice-email.txt)" -a out/gig-ID/invoice.pdf`.
     Then `jh gig invoice ID --no INV-NO --amount AMOUNT --currency CUR --due YYYY-MM-DD --json` (this sets status `invoiced`),
     then `jh act done EVENT_ID`, then tell the person.
 13. **Paid.** When the money lands: `jh gig paid ID`. Note the route and its fees in the reply to the person (Wise, Payoneer, PayPal).

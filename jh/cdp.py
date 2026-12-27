@@ -7,6 +7,7 @@ The server's Chrome runs as another user and cannot read the bot's files, so the
 import base64
 import json
 import os
+import re
 import socket
 import struct
 import urllib.error
@@ -18,6 +19,18 @@ from jh.shared import UsageError
 DEFAULT_ENDPOINT = "http://127.0.0.1:9333"
 TIMEOUT = 60
 PAGE_SIZES = {"A4": (8.27, 11.69), "Letter": (8.5, 11.0)}  # inches
+
+
+# A document may only use what it carries itself. Without this, a page address in a template would be printed into the PDF.
+SELF_CONTAINED = ("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; "
+                  "font-src data:; img-src data:\">")
+
+
+def sealed(html):
+    """`html` with the rule above as the first thing in its head."""
+    head = re.search(r"<head[^>]*>", html, re.IGNORECASE) or re.match(r"\s*<!doctype[^>]*>", html, re.IGNORECASE)
+    at = head.end() if head else 0
+    return html[:at] + SELF_CONTAINED + html[at:]
 
 
 def print_pdf(html, page_size=None, scale=1.0):
@@ -33,7 +46,7 @@ def print_pdf(html, page_size=None, scale=1.0):
         try:
             session = chrome.call("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
             frame = chrome.call("Page.getFrameTree", session=session)["frameTree"]["frame"]["id"]
-            chrome.call("Page.setDocumentContent", session=session, frameId=frame, html=html)
+            chrome.call("Page.setDocumentContent", session=session, frameId=frame, html=sealed(html))
             chrome.call("Runtime.evaluate", session=session, awaitPromise=True,
                         expression="document.fonts.ready.then(() => new Promise(r => setTimeout(r, 300)))")
             options = {"printBackground": True, "scale": scale, "preferCSSPageSize": page_size is None}

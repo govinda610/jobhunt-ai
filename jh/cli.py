@@ -106,6 +106,12 @@ def cmd_act_check(args):
         return act.check(conn, args.id)
 
 
+def cmd_act_start(args):
+    home = require_workspace(args)
+    with open_db(home) as conn:
+        return act.start(conn, prefs.load(home), args.id, args.not_sent)
+
+
 def cmd_act_withdraw(args):
     with open_db(require_workspace(args)) as conn:
         return act.withdraw(conn, args.id)
@@ -124,8 +130,9 @@ def cmd_act_log(args):
 def cmd_act_audit(args):
     home = require_workspace(args)
     settings = prefs.load(home)
-    result = audit.run(home, settings["audit"], settings["approval_ttl_hours"], utc_now())
+    result = audit.run(home, settings["audit"], utc_now())
     if not result.get("uncovered"):
+        audit.mark_read(home, result)
         return result
     text = audit.summary(result)
     if args.wake:
@@ -134,8 +141,12 @@ def cmd_act_audit(args):
                 result["told"] = audit.telegram_alert(settings["audit"]["telegram_secrets"], settings["approvers"], text)
             except OSError as error:
                 result["told_error"] = str(error)
+        if result.get("told"):
+            audit.mark_read(home, result)
         send_wake(text)
+        audit.mark_read(home, result)
         return result
+    audit.mark_read(home, result)
     print_and_exit(result, args.json, code=2)
 
 
@@ -173,6 +184,11 @@ def build_parser():
         event_step = actions.add_parser(verb, parents=[common])
         event_step.add_argument("id", type=int)
         event_step.set_defaults(handler=handler)
+
+    starter = actions.add_parser("start", parents=[common], help="right before the action: the approved text, given once")
+    starter.add_argument("id", type=int)
+    starter.add_argument("--not-sent", metavar="WHAT_YOU_SAW", help="after a crash: you looked, and it did not go out")
+    starter.set_defaults(handler=cmd_act_start)
 
     listing = actions.add_parser("list", parents=[common])
     listing.add_argument("--state", choices=act.STATES)

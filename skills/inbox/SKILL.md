@@ -51,8 +51,8 @@ to start"), and tell the person.
 9. **Propose.** `jh act propose --kind email_send --target thread:THREAD_ID --summary "Reply to RECRUITER at COMPANY: ONE LINE" --why "REASON" --payload out/inbox/FILE --json`.
    Then follow the approval flow in AGENTS.md. The Telegram message shows the exact text.
 10. **On approve**: `jh act approve EVENT_ID --by WHO`. Re-check the thread: if the last message is ours, or the
-    thread has changed since the draft, stop and tell the person. Otherwise send the same file on the same thread:
-    `gws gmail +reply --message-id MSG_ID --body "$(cat FILE)"`. Then `jh act done EVENT_ID`, then tell the person.
+    thread has changed since the draft, stop and tell the person. Otherwise `jh act start EVENT_ID --json`, and send the `body` it returns on the
+    same thread: `gws gmail +reply --message-id MSG_ID --body "BODY"`. Then `jh act done EVENT_ID`, then tell the person.
 11. **Follow-ups from `jh due --json`.** Each `follow_ups` entry is an application whose `next_action_at` has passed. Send one
     follow-up (`templates/reply-drafts.md`, follow-up shape) through steps 8-10 with kind `follow_up`. After it goes out,
     move `next_action_at` out with `jh app set APP_ID next_action_at=YYYY-MM-DD` so no second nudge is due.

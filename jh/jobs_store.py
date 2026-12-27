@@ -28,9 +28,10 @@ PROTECTED_JOB_COLUMNS = {"id", "canonical_url", "company_id", "content_hash", "f
 def normalize_url(url):
     parts = urlsplit(url)
     path = parts.path if parts.path == "/" else parts.path.rstrip("/")
+    page = parts.fragment if parts.fragment.startswith(("/", "!")) else ""  # careers sites that keep the job after the #
     params = [(name, value) for name, value in parse_qsl(parts.query, keep_blank_values=True)
               if not is_tracking(name)]
-    return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), path, urlencode(sorted(params)), ""))
+    return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), path, urlencode(sorted(params)), page))
 
 
 def is_tracking(name):
@@ -180,7 +181,7 @@ def upsert_company(conn, name):
 
 def upsert_job(conn, url, title=None, company=None, source=None, **fields):
     """Insert a job, or merge it into the job it duplicates (same canonical URL, or same content hash from
-    another source). Returns (job_id, created). Empty columns are filled from `fields`; others are kept."""
+    another source, unless that one has closed: then it was opened again). Returns (job_id, created). Empty columns are filled from `fields`; others are kept."""
     fields = {name: value for name, value in fields.items() if value is not None}
     check_job_fields(conn, fields)
     now = iso(utc_now())
@@ -191,7 +192,7 @@ def upsert_job(conn, url, title=None, company=None, source=None, **fields):
         if not title:
             raise UsageError("a new job needs a title (--title)")
         digest = content_hash(title, company, fields.get("location"))
-        existing = conn.execute("SELECT * FROM jobs WHERE content_hash = ?", (digest,)).fetchone()
+        existing = conn.execute("SELECT * FROM jobs WHERE content_hash = ? AND COALESCE(freshness, '') != 'closed'", (digest,)).fetchone()
     if existing is not None:
         merge_job(conn, existing, source, fields, now)
         return existing["id"], False

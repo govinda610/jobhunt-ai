@@ -231,6 +231,7 @@ INSERT INTO company_ratings (company_id, source, rating, reviews, fetched_at)
     FROM companies WHERE rating IS NOT NULL;
 """,
     one_row_per_person,
+    "ALTER TABLE events ADD COLUMN started_at TEXT;  -- the bot began the approved action: set once, so it never acts twice",
 ]
 
 

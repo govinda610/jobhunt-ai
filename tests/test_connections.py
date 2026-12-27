@@ -141,6 +141,7 @@ class ConnectionTests(unittest.TestCase):
         ravi = self.stranger()
         event_id = self.propose(f"contact:{ravi}")["id"]
         self.jh("act", "approve", str(event_id), "--by", APPROVER)
+        self.jh("act", "start", str(event_id))
         self.jh("act", "done", str(event_id))
         self.assertEqual(self.jh("contact", "show", str(ravi))["contact"]["connected"], "pending")
         self.note.write_text("Another try")
@@ -155,6 +156,7 @@ class ConnectionTests(unittest.TestCase):
         self.jh("act", "approve", event_id, "--by", APPROVER)
         self.jh("contact", "set", str(ravi), "connected=yes")
         self.assertIn("already connected", self.jh("act", "check", event_id, expect=2)["error"])
+        self.assertIn("already connected", self.jh("act", "start", event_id, expect=2)["error"])
 
     def test_a_message_needs_its_words_and_its_reason_and_both_are_kept(self):
         target = f"contact:{self.connected_asha()}"
@@ -172,6 +174,8 @@ class ConnectionTests(unittest.TestCase):
         target = f"contact:{self.connected_asha()}"
         self.note.write_text("  \n")
         self.propose(target, "message", expect=2)
+        self.note.write_text('{"draft": "Hi"}')
+        self.assertIn("not JSON", self.propose(target, "message", expect=2)["error"])
         self.note.unlink()
         self.propose(target, "message", expect=2)
 
@@ -194,6 +198,12 @@ class ConnectionTests(unittest.TestCase):
         self.note.write_text("New words")
         self.assertNotEqual(self.propose(target, "message")["id"], first)
         self.jh("act", "approve", str(first), "--by", APPROVER, expect=2)
+
+    def test_auto_never_writes_first_to_someone_the_person_knows(self):
+        settings = self.home / "profile" / "preferences.toml"
+        settings.write_text(settings.read_text().replace('message = "ask"', 'message = "auto"').replace('connect = "ask"', 'connect = "auto"'))
+        self.assertEqual(self.propose(f"contact:{self.connected_asha()}", "message")["state"], "proposed")
+        self.assertEqual(self.propose(f"contact:{self.stranger()}", "message")["state"], "approved")
 
     def test_the_bot_can_withdraw_its_own_request(self):
         event_id = str(self.propose(f"contact:{self.connected_asha()}", "message")["id"])

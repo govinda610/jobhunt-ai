@@ -124,7 +124,7 @@ Work through these in order. Each item is done when its saved answers are in the
 
 16. **Modes, caps and buttons.** Ask for the Telegram approver id; never guess it. Save `approvers = ["telegram:ID"]`.
     Keep `[modes]` on `ask` unless they name an action to automate. Then one test approval (guide, item 16): a proposal
-    with `--target "test:buttons"`, the buttons from AGENTS rule 2, a tap, `jh act approve ID --by WHO`, `jh act done ID`.
+    with `--target "test:buttons"`, the buttons from AGENTS rule 2, a tap, `jh act approve ID --by WHO`, `jh act start ID`, `jh act done ID`.
     Done when one tap has worked.
 
 17. **Strategy.** Offer the strategy session. If they want it, load the strategy skill. Otherwise `skipped: reason`.

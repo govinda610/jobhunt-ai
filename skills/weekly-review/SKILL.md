@@ -46,7 +46,7 @@ change only through an approved proposal.
 8. **Changes are proposals.** For any change to searches, weights, caps or modes, write `out/weekly/change-DATE.md` with the
    current value, the proposed value and the evidence (block and numbers). Then
    `jh act propose --kind profile_edit --target prefs:search --summary "ONE LINE CHANGE" --payload out/weekly/change-DATE.md --json`.
-   Follow the approval flow in AGENTS.md. After approval, edit `profile/preferences.toml` and record `jh act done EVENT_ID`.
+   Follow the approval flow in AGENTS.md. After approval, `jh act start EVENT_ID`, edit `profile/preferences.toml` and record `jh act done EVENT_ID`.
 9. **Write the review** from `templates/review-outline.md` to `out/weekly/review-DATE.md`, then send the decision-first summary to the person.
 
 ## Approvals

@@ -18,6 +18,10 @@ class NormalizeUrlTests(unittest.TestCase):
         url = "https://x.com/job/1?utm_source=a&ref=b&gh_src=c&lipi=d&utm_medium=e&id=5&eBP=f#apply"
         self.assertEqual(normalize_url(url), "https://x.com/job/1?id=5")
 
+    def test_keeps_a_fragment_that_is_the_page_address(self):
+        self.assertEqual(normalize_url("https://careers.x.com/#/job/101?utm_source=a"), "https://careers.x.com/#/job/101?utm_source=a")
+        self.assertNotEqual(normalize_url("https://careers.x.com/#!/job/1"), normalize_url("https://careers.x.com/#!/job/2"))
+
     def test_sorts_remaining_params(self):
         self.assertEqual(normalize_url("https://x.com/j?b=2&a=1"), "https://x.com/j?a=1&b=2")
 
@@ -33,6 +37,14 @@ class UpsertJobGuardTests(unittest.TestCase):
         self.conn = db.connect(Path(tmp.name) / "jh.db")
         self.addCleanup(self.conn.close)
         db.migrate(self.conn)
+
+    def test_a_role_reposted_after_it_closed_is_a_new_job(self):
+        first, _ = upsert_job(self.conn, "https://boards.x/acme/1", title="Data Engineer", company="Acme", location="Pune")
+        self.assertEqual(upsert_job(self.conn, "https://other.x/9", title="Data Engineer", company="Acme", location="Pune"), (first, False))
+        self.conn.execute("UPDATE jobs SET freshness = 'closed' WHERE id = ?", (first,))
+        again, created = upsert_job(self.conn, "https://boards.x/acme/2", title="Data Engineer", company="Acme", location="Pune")
+        self.assertTrue(created)
+        self.assertNotEqual(again, first)
 
     def test_unknown_job_field_is_a_usage_error(self):
         with self.assertRaises(UsageError):

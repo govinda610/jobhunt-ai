@@ -251,6 +251,7 @@ jh resume templates|render|check         resumes: content (JSON Resume, **bold**
 jh print HTML --out PDF                  any self-contained HTML (invoices) to PDF with the same Chrome
 jh act propose|approve|done|list         approvals: modes, never-auto, caps, cooldowns, 48 h expiry, idempotency,
                                          exact words + reason for messages, no connect to a connection
+jh act start|check|withdraw ID           start: the approved words, once, right before acting; no start, no done
 jh act audit [--wake]                    outward browser actions (send, submit, post, pay, connect) no approval covers
 ```
 

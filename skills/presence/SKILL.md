@@ -35,7 +35,7 @@ description: "Makes the person findable and attractive to recruiters and clients
 6. **Propose.** `jh act propose --kind profile_edit --target "profile:<surface>:<field>" --summary "<surface> <field>:
    <new text, short>" --payload profile/presence/<surface>-<field>.diff.md --json`. If the result says
    `needs_approval`, follow the approval flow in AGENTS.md; the Telegram message shows the exact new text.
-7. **Apply after approval.** `jh act check ID --json` must show the proposal as approved. Then `ws browse open URL`,
+7. **Apply after approval.** `jh act start ID --json` must succeed; use its `body`. Then `ws browse open URL`,
    `ws browse state --find WORD` for the field's [number], `ws browse type REF "TEXT"`, then the Save control's
    [number] with `ws browse click REF`. If the browser refuses a click, stop and tell the person; never use `--force`.
    Re-read the page to confirm the new text is live, then `jh act done ID`. Report only after `done`. The same edit
@@ -49,7 +49,7 @@ description: "Makes the person findable and attractive to recruiters and clients
    URL (signed in), re-save one section with its text unchanged (the headline, or the resume headline) so the profile
    shows an update today, then `ws browse read` to confirm. Propose it: `jh act propose --kind profile_refresh --target
    "profile:naukri:refresh" --summary "Naukri daily refresh, no content change" --json`. The mode is auto by default, so it
-   is approved when proposed; still record `jh act done ID`. Add the routine once, if `pots routine list` does not show it:
+   is approved when proposed; still run `jh act start ID` before and `jh act done ID` after. Add the routine once, if `pots routine list` does not show it:
    `pots routine add naukri-refresh --cron "15 9 * * *" --note "Naukri daily refresh (presence skill)."`. A refresh never
    changes the text. The steps are the same every day: record them once as a procedure, `naukri-refresh` (AGENTS rule
    14), and replay each day; when a replay stops partway, finish by hand and save again under the same name.

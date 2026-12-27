@@ -9,6 +9,9 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest import mock
+
+from jh import act, db, prefs
 
 REPO = Path(__file__).resolve().parent.parent
 PREFERENCES = Path("profile") / "preferences.toml"
@@ -102,6 +105,7 @@ class ActTests(unittest.TestCase):
     def test_done_after_approval(self):
         event_id = self.propose()["id"]
         self.act("approve", event_id, "--by", APPROVER)
+        self.act("start", event_id)
         code, _ = self.act("done", event_id)
         self.assertEqual(code, 0)
         row = self.event(event_id)
@@ -122,14 +126,75 @@ class ActTests(unittest.TestCase):
         self.assertIn("expired", data["error"])
         self.assertEqual(self.event(event_id)["state"], "expired")
 
-    def test_reject_then_repropose_reuses_same_id(self):
+    def test_a_no_is_kept_and_asking_again_is_a_new_request(self):
         event_id = self.propose()["id"]
-        code, _ = self.act("reject", event_id, "--by", APPROVER)
-        self.assertEqual(code, 0)
-        self.assertEqual(self.event(event_id)["state"], "rejected")
+        self.act("reject", event_id, "--by", APPROVER)
         again = self.propose()
-        self.assertEqual(again["id"], event_id)
-        self.assertEqual(again["state"], "proposed")
+        self.assertNotEqual(again["id"], event_id)
+        self.assertEqual((again["state"], self.event(event_id)["state"]), ("proposed", "rejected"))
+        self.assertRegex(again["rejected_before"], r"^\d{4}-\d{2}-\d{2}")
+
+    def test_auto_never_approves_what_the_person_refused(self):
+        event_id = self.propose(kind="proposal", target="gig:1")["id"]
+        self.act("reject", event_id, "--by", APPROVER)
+        self.configure('proposal = "ask"', 'proposal = "auto"')
+        self.assertEqual(self.propose(kind="proposal", target="gig:1")["state"], "proposed")
+        self.assertEqual(self.propose(kind="proposal", target="gig:2")["state"], "approved")
+
+    def approved(self, **kwargs):
+        event_id = self.propose(**kwargs)["id"]
+        self.act("approve", event_id, "--by", APPROVER)
+        return event_id
+
+    def test_an_approval_starts_once(self):
+        event_id = self.approved()
+        self.assertEqual(self.act("start", event_id)[0], 0)
+        code, data = self.act("start", event_id)
+        self.assertEqual(code, 2)
+        self.assertIn("already started", data["error"])  # a crash in between must not send twice
+        self.assertEqual(self.act("start", event_id, "--not-sent", "the thread has no message from us")[0], 0)
+        self.assertEqual(self.act("done", event_id)[0], 0)
+        self.assertEqual(self.act("start", event_id, "--not-sent", "x")[0], 2)
+
+    def test_done_needs_a_start(self):
+        event_id = self.approved()
+        code, data = self.act("done", event_id)
+        self.assertEqual(code, 2)
+        self.assertIn("jh act start", data["error"])
+
+    def test_an_old_approval_does_not_start(self):
+        event_id = self.approved()
+        with closing(sqlite3.connect(self.home / "jh.db")) as conn:
+            conn.execute("UPDATE events SET approved_at = '2026-01-01T00:00:00Z'")
+            conn.commit()
+        code, data = self.act("start", event_id)
+        self.assertEqual((code, self.event(event_id)["state"]), (2, "expired"))
+        self.assertIn("too old", data["error"])
+
+    def test_a_no_that_lands_during_an_approval_wins(self):
+        event_id = self.propose()["id"]
+        with closing(db.connect(self.home / "jh.db")) as conn:
+            settings = prefs.load(self.home)
+            def skip_meanwhile(*_):
+                self.act("reject", event_id, "--by", APPROVER)
+            with mock.patch("jh.act.require_press", skip_meanwhile), self.assertRaisesRegex(act.Refused, "rejected"):
+                act.approve(conn, settings, event_id, APPROVER)
+        self.assertEqual(self.event(event_id)["state"], "rejected")
+
+    def test_a_changed_form_is_a_new_request_and_an_application_goes_once(self):
+        form = Path(self.tmp.name) / "answers.json"
+        form.write_text('{"notice": "30 days"}')
+        ask = lambda: run_json(self.home, "act", "propose", "--kind", "apply", "--target", "job:9", "--payload", str(form))
+        first = ask()[1]["id"]
+        form.write_text('{"notice": "60 days"}')
+        second = ask()[1]["id"]
+        self.assertNotEqual(first, second)
+        self.assertEqual(self.act("approve", first, "--by", APPROVER)[0], 2)
+        self.act("approve", second, "--by", APPROVER)
+        self.assertEqual(json.loads(self.act("start", second)[1]["body"]), {"notice": "60 days"})
+        self.act("done", second)
+        form.write_text('{"notice": "90 days"}')
+        self.assertEqual((ask()[1]["id"], ask()[1]["state"]), (second, "done"))
 
     def test_check_exits_0_only_when_approved(self):
         event_id = self.propose()["id"]
@@ -177,8 +242,8 @@ class ActTests(unittest.TestCase):
         data = self.propose()
         self.assertFalse(data["existing"])
         self.assertEqual(data["state"], "proposed")
-        self.assertEqual(data["id"], event_id)
-        self.assertNotEqual(self.event(event_id)["expires_at"], "2000-01-01T00:00:00Z")
+        self.assertNotEqual(data["id"], event_id)  # the old message's button stays dead
+        self.assertEqual(self.event(event_id)["state"], "expired")
 
     def test_missing_never_auto_falls_back_to_safe_defaults(self):
         text = self.prefs_path.read_text()
