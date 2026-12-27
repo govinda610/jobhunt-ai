@@ -231,6 +231,10 @@ jh scan [--wake-if N]                    one pass over every active source in pr
                                          watchers, target-company boards, job-alert emails via gws, agent-written
                                          readers): discover -> dedupe -> verify -> score; `pots wake` only if N+
                                          clear the bar
+jh sweep [--minutes N] [--lane BOARD]    every role x place x board that serves it, all pages, and whole career sites (section 11b)
+jh vet --due N | ID                      read postings, check they are open; ratings and the company's own posting for good ones
+jh doctor [--wake]                       is every board searched and every stage moving? findings with evidence (section 11b)
+jh network                               who to write to next: connections at hiring companies, posters, people gone quiet
 jh source add|test|list|health|retire    the source registry (section 11a)
 jh add URL                               one job found by browsing anywhere
 jh verify [--due | --sample 10]          freshness at the employer (ATS API, validThrough, closed-text)
@@ -321,8 +325,14 @@ cheap model (`--model`), the main bot on a strong one. Times are converted to th
 
 | Routine | When | How | Wakes the bot when |
 |---|---|---|---|
-| scan | every 4 h | `--run "jh scan --wake-if 1" --timeout 20m` | a new job clears the bar; one pass per posting: discover -> verify at the employer -> score (fit, ghost, hiring signal) -> wake only for jobs above the bar |
-| recheck | daily 07:00 | `--run "jh verify --due"` | a shortlisted or applied job closed since it was found |
+| sweep | hourly, 45 min | `--run "jh sweep"` | never; each search has its own rhythm (6-24 h), a run does what is due, eight boards at a time |
+| scan | every 4 h | `--run "jh scan --no-verify"` | never; the person's extra sources: alert emails, readers the bot wrote |
+| vet | hourly | `--run "jh vet --due 400"` | never; reads postings (quick line) and looks up employers (slow line) side by side |
+| judge | hourly | `--run scripts/judge.py --tell 82` | a job judged now is strong (a small model call per job, strict, from posting, reviews and news) |
+| doctor | 07:15, 13:15, 19:15 | `--run "jh doctor --wake"` | something is broken, dried up, stuck or missing: it repairs it (sources skill, Repair) |
+| linkedin-posts | 4 times a day | `--run scripts/posts.py` | never; the feed, post searches, connections' own posts: jobs and their posters recorded |
+| network | 09:30, 16:30 | `--child` (people skill, network routine) | something needs the person beyond their yes |
+| recheck | daily 05:00 | `--run "jh verify --due"` | a shortlisted or applied job closed since it was found |
 | inbox | every 30 min | `--run` gws check for unread job mail | job mail arrives |
 | due | daily 09:30 | `--run "jh due --wake"` | follow-ups, assessments, offer deadlines |
 | morning-brief | daily 08:30 | `--note` | always: 5 jobs worth acting on (each with its people path; count set in preferences), people actions, approvals, today's interviews |
@@ -469,6 +479,25 @@ change itself, so sources never go stale:
   (new selector, new endpoint, a different route) and only reported if the repair fails. Unused sources are
   retired; sources useful to everyone are proposed upstream to `ws`.
 - **`jh source add|test|list|health|retire`** manages the registry; the `sources` skill holds the method.
+
+## 11b. The sweep and the doctor (since 28 Dec 2026)
+
+**What went wrong before.** In ten days the agent found 1,756 jobs, read 156 and showed about 30, and nothing said so. The causes, each now a
+test: five unreadable pages sat at the top of the reading queue and were retried every two hours, so nothing behind them was ever read; India was searched
+with one Naukri and one Hirist query, first page only, and never on LinkedIn (the setup said to leave it out until the sign-in was
+confirmed, and nothing ever switched it on); two career sites were read, 20 jobs of each; LinkedIn postings were opened in the person's
+account under a daily limit; long answers of `ws` were read only to the first 6,000 characters; job-alert mail stopped when Google's
+permission ended. Every routine reported success throughout, and "healthy" meant "returned something".
+
+- **Coverage is computed, not typed.** `jh/searches.py` turns `[search]` (roles, cities, countries, remote) into searches on every board that serves the
+  place, and reads the whole career site of every `target` and `watching` company and of the employers in `jh/known_boards.txt`. A new role or
+  city is one change in the preferences. A title is kept when it has the telling words of a wanted role (`fits_a_role`).
+- **LinkedIn is read signed out** (search and postings). The person's account is for their feed, posts, profiles and messages.
+- **Nothing blocks a queue.** A page that fails waits 1, 3, 7, then 14 days; every lane, stage and board counts what it did (`tallies`).
+- **The doctor judges results:** a board that finds under 15% of its best without an error, one that never found anything, a must-have board that is not
+  searched, a stage with work waiting and nothing done, a source failing for a day. A finding wakes the bot once a day with the days it
+  has lasted; the bot repairs by finding another way in, proves it with real results and writes it in `profile/repairs.md`.
+- **The person's own find is a finding:** a job they saw and we did not have is traced to the gap it came through.
 
 ## 12. Company intel and pay
 
