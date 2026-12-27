@@ -22,7 +22,10 @@ RECRUITS = re.compile(r"\b(recruit\w*|talent|hiring|sourc\w+|human resources|hr)
 
 
 def cmd_network(args):
-    home = require_workspace(args)
+    return who_next(require_workspace(args), args.limit, args.find)
+
+
+def who_next(home, many=10, find=5):
     now = utc_now()
     bar = preferences.load(home)["search"]["fit_bar"]
     jobs = sorted((job for job in vetting.jobs_with_gaps(home, now) if job["status"] in ("new", "shortlisted") and (job["fit"] or 0) >= bar and job["company_id"]), key=lambda job: (bool(job["missing"]), -job["fit"]))
@@ -33,10 +36,9 @@ def cmd_network(args):
         posters = who_posted(conn, now, busy, bar)
         quiet = gone_quiet(conn, now, busy)
     open_now = sum(event["state"] == "proposed" and event["kind"] != "apply" and (event["expires_at"] or "9") > iso(now) for event in requests)
-    many = args.limit
     plan = [*asks[:max(1, many // 2)], *posters[:max(1, many // 3)]]
     plan += [*asks[many // 2:], *posters[many // 3:], *quiet][:max(0, many - len(plan) - 2)]
-    return {"waiting_for_a_yes": open_now, "write_to": plan[:many], "nobody_known": unknown[:args.find],
+    return {"waiting_for_a_yes": open_now, "write_to": plan[:many], "nobody_known": unknown[:find],
             "totals": {"connections_at_hiring_companies": len(asks), "posters": len(posters), "gone_quiet": len(quiet), "companies_with_nobody": len(unknown)}}
 
 

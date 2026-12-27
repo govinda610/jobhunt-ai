@@ -10,7 +10,7 @@ from datetime import timedelta
 from jh import jobs_store as store
 from jh import prefs as preferences
 from jh import score, tally
-from jh.cmd_scan import send_wake
+from jh.cmd_scan import acquire_scan_lock, send_wake
 from jh.shared import UsageError, open_db, require_workspace
 from jh.timeutil import iso, parse, utc_now
 from jh.vetting import (
@@ -44,6 +44,9 @@ def cmd_vet(args):
         with open_db(home) as conn:
             store.get_row(conn, "jobs", args.job_id, "job")
         return vet_job(home, args.job_id, now)
+    lock = acquire_scan_lock(home, "vet.lock")
+    if lock is None:
+        return {"skipped": "another run is reading already"}
     until = time.monotonic() + args.minutes * 60
 
     def line(work, job_ids, workers):

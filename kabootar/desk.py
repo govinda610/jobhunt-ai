@@ -298,7 +298,7 @@ ROUTES = {
     "found": lambda asked: {"said": workspace.find_said(BOT_DIR, asked["words"])},
     "ask": lambda asked: {"text": words.ask(asked)}, "title": lambda asked: {"title": words.title(str(asked["text"])[:2000])},
     "roles": lambda asked: {"roles": words.suggest_roles(str(asked.get("want") or "")[:1000], str(asked.get("now") or "")[:400], cv_text())},
-    "posting": lambda asked: workspace.posting(HOME, int(asked["id"])),
+    "network": lambda asked: workspace.network(HOME), "posting": lambda asked: workspace.posting(HOME, int(asked["id"])),
     "job": lambda asked: workspace.mark_job(HOME, int(asked["id"]), asked["act"], str(asked.get("why") or "")[:200]),
     "settings": lambda asked: workspace.put_settings(HOME, asked["changes"]),
     "doc/save": lambda asked: workspace.save_doc(HOME, asked["id"], asked["data"], str(asked.get("why") or "You typed"), asked.get("rev")),

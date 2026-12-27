@@ -9,10 +9,11 @@ import subprocess
 import time
 import tomllib
 import zipfile
+from datetime import timedelta
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from jh import cdp, cmd_people, prefs, remote, resume, templating, vetting
+from jh import cdp, cmd_network, cmd_people, prefs, remote, resume, templating, vetting
 from jh import jobs_store as jobs_store
 from jh.shared import UsageError, open_db
 from jh.timeutil import iso, utc_now
@@ -95,6 +96,22 @@ class People:
         rows = sorted(rows, key=lambda row: cmd_people.referral_key(row, company_id))[:MOST_PEOPLE]
         return [{"id": row["id"], "name": row["name"], "title": row["title"] or "", "kind": row["kind"] or "", "company": row["company"],
                  "connected": row["connected"], "asOf": row["connected_as_of"], "url": row["profile_url"]} for row in rows]
+
+
+def network(home):
+    """The People page: who to write to next and why (jh network), and what people posted: the post, its writer, the opening in it."""
+    since = iso(utc_now() - timedelta(days=cmd_network.POST_DAYS))
+    with open_db(home) as conn:
+        found = conn.execute("""SELECT j.id, j.title, j.fit, j.location, j.description, j.canonical_url, j.first_seen, c.name AS company FROM jobs j LEFT JOIN companies c ON c.id = j.company_id
+                                WHERE j.sources LIKE '%linkedin-post%' AND j.first_seen > ? AND j.label IS NOT -1 ORDER BY j.first_seen DESC LIMIT 80""", (since,)).fetchall()
+        posts = []
+        for job in found:
+            text, _, writer = (job["description"] or "").partition("\n\nPosted by ")
+            name, _, about = writer.split(". Asks for")[0].rstrip(".").partition(", ")
+            contact = conn.execute("SELECT id, title, connected, profile_url FROM contacts WHERE name = ? ORDER BY created_at DESC", (name,)).fetchone() if name else None
+            posts.append({"job": job["id"], "title": job["title"], "company": job["company"], "where": job["location"], "fit": job["fit"], "text": text[:1200], "at": job["first_seen"], "url": job["canonical_url"],
+                          "by": name, "about": about[:160], "contact": contact and contact["id"], "connected": contact and contact["connected"], "profile": contact and contact["profile_url"]})
+    return {**cmd_network.who_next(home, many=30, find=20), "posts": posts}
 
 
 def posting(home, job_id):
