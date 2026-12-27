@@ -1,5 +1,5 @@
 """Who someone is: passwords, Google, Telegram, and the session after that. A person is only ever found through a login
-that was tied to them; an email address alone never is (Google's own account id is what counts)."""
+that was tied to them (with Google, its own account id is what counts, not the address)."""
 
 import hashlib
 import hmac
@@ -166,7 +166,7 @@ def google_answer(code, back_to):
     if who.get("aud") != client["client_id"] or who.get("iss") not in ("https://accounts.google.com", "accounts.google.com") or who.get("exp", 0) < time.time():
         raise SignInError("Google's answer didn't check out. Try once more.")
     allowed = tokens.get("scope", "").split()
-    return {"sub": who["sub"], "email": who.get("email", ""), "name": who.get("name", ""), "refresh_token": tokens.get("refresh_token"),
+    return {"sub": who["sub"], "email": who.get("email", ""), "sure": who.get("email_verified") is True, "name": who.get("name", ""), "refresh_token": tokens.get("refresh_token"),
             "missing": [use for scope, use in MAIL_AND_CALENDAR.items() if scope not in allowed]}
 
 
@@ -181,6 +181,19 @@ def add_login(person, kind, subject, label):
     if taken and taken["person"] != person:
         raise SignInError("That account already belongs to someone else here.")
     store.run("INSERT OR REPLACE INTO logins (kind, subject, person, label, created_at) VALUES (?, ?, ?, ?, ?)", kind, subject, person, label, time.time())
+
+
+def person_of_google(who):
+    """By Google's own account id. The first time also by the address the server's owner expects that person to come with,
+    when it is a Gmail address: only Google hands those out, so nobody else can hold it."""
+    person = person_of("google", who["sub"])
+    email = who["email"].lower()
+    if person is None and who.get("sure") and email.endswith("@gmail.com"):
+        person = store.get_meta(f"expect:{email}")
+        if person:
+            add_login(person, "google", who["sub"], email)
+            store.run("DELETE FROM meta WHERE key = ?", f"expect:{email}")
+    return person
 
 
 def person_of(kind, subject):

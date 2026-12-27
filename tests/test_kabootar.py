@@ -408,29 +408,12 @@ class TelegramTests(Base):
         self.assertEqual(sum("Exactly" in text or NOTE in text for text in texts), 3)
         self.assertIn("5 things are waiting", texts[-1])
 
-    def test_connecting_and_signing_in_with_telegram(self):
+    def test_connecting_telegram(self):
         status, answer = self.post("telegram/link", {})
         with mock.patch.object(self.hub, "desk", return_value={}) as desk:
             self.update(message={"message_id": 5, "text": f"/start {answer['link'].split('=')[1]}", "from": {"id": CHAT, "first_name": "A"}, "chat": {"id": CHAT, "type": "private"}})
             wait_for(lambda: desk.call_count)
         self.assertEqual(store.one("SELECT chat FROM telegram_links")["chat"], CHAT)
-        cookies = {}
-        _, begun = self.http("POST", "/api/telegram/begin", {}, cookies)
-        self.update(message={"message_id": 6, "text": f"/start {begun['link'].split('=')[1]}", "from": {"id": CHAT}, "chat": {"id": CHAT, "type": "private"}})
-        rows = FakeTelegram.calls[-1][1]["reply_markup"]["inline_keyboard"][0]
-        self.assertFalse(self.http("POST", "/api/telegram/wait", {}, cookies)[1]["in"])
-        self.tap(next(key["callback_data"] for key in rows if key["text"] == begun["number"]), 7)
-        self.assertTrue(self.http("POST", "/api/telegram/wait", {}, cookies)[1]["in"])
-        self.assertEqual(self.http("GET", "/api/pulse", cookies=cookies)[0], 200)
-
-    def test_the_wrong_number_signs_nobody_in(self):
-        self.connect_telegram()
-        cookies = {}
-        _, begun = self.http("POST", "/api/telegram/begin", {}, cookies)
-        self.update(message={"message_id": 6, "text": f"/start {begun['link'].split('=')[1]}", "from": {"id": CHAT}, "chat": {"id": CHAT, "type": "private"}})
-        rows = FakeTelegram.calls[-1][1]["reply_markup"]["inline_keyboard"][0]
-        self.tap(next(key["callback_data"] for key in rows if key["text"] != begun["number"]), 7)
-        self.assertFalse(self.http("POST", "/api/telegram/wait", {}, cookies)[1]["in"])
 
     def test_opening_the_app_inside_telegram_signs_in_only_with_telegrams_word(self):
         self.connect_telegram()
@@ -503,6 +486,16 @@ class SignInTests(Base):
             state = answer.headers["Location"].split("state=")[1].split("&")[0]
             self.assertEqual(self.http("GET", f"/google/callback?code=x&state={state}", cookies=cookies)[1].headers["Location"], "/")
             self.assertEqual(self.http("GET", "/api/pulse", cookies=cookies)[0], 200)
+
+    def test_an_expected_gmail_address_lets_its_owner_in_once_google_is_sure(self):
+        for email in ("asker@gmail.com", "asker@work.test"):
+            store.put_meta(f"expect:{email}", "asker")
+        self.assertIsNone(signin.person_of_google({"sub": "x1", "email": "asker@gmail.com", "sure": False}))
+        self.assertIsNone(signin.person_of_google({"sub": "x2", "email": "other@gmail.com", "sure": True}))
+        self.assertIsNone(signin.person_of_google({"sub": "x3", "email": "asker@work.test", "sure": True}))
+        self.assertEqual(signin.person_of_google({"sub": "x4", "email": "Asker@gmail.com", "sure": True}), "asker")
+        self.assertEqual(signin.person_of_google({"sub": "x4", "email": "new@gmail.com", "sure": True}), "asker")
+        self.assertIsNone(signin.person_of_google({"sub": "x5", "email": "asker@gmail.com", "sure": True}))
 
 
 class DeskTests(Base):

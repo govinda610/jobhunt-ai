@@ -202,7 +202,7 @@ class Web(BaseHTTPRequestHandler):
             person = self.use_invite(data["invite"], who["name"], lambda person: signin.add_login(person, "google", who["sub"], who["email"]))
             self.begin(person)
             return self.go("/")
-        person = signin.person_of("google", who["sub"])
+        person = signin.person_of_google(who)
         if person is None:
             return self.go("/in?say=google-unknown")
         self.begin(person)
@@ -258,19 +258,7 @@ class Web(BaseHTTPRequestHandler):
             self.begin(person)
             return self.json({"ok": True})
         if path == "ways":
-            return self.json({"google": bool(signin.google_client()), "telegram": self.hub.telegram.name if self.hub.telegram else None})
-        if path == "telegram/begin":
-            if not self.hub.telegram or not self.hub.telegram.name:
-                raise signin.SignInError("Telegram isn't set up on this server.")
-            browser, number = secrets.token_urlsafe(24), str(secrets.randbelow(90) + 10)
-            self.give_cookie("kb-telegram", browser, 600)
-            code = self.hub.codes.put(None, "telegram-in", {"browser": browser, "number": number, "device": self.device()}, 600)
-            return self.json({"link": f"https://t.me/{self.hub.telegram.name}?start={code}", "number": number})
-        if path == "telegram/wait":
-            found = self.hub.codes.take(self.cookie("kb-telegram"), ("telegram-ok",))
-            if found:
-                self.begin(found[1]["person"])
-            return self.json({"in": bool(found)})
+            return self.json({"google": bool(signin.google_client())})
         if path == "telegram/app":  # opened inside Telegram, which vouches for the account
             chat = self.hub.telegram and verify_app(self.hub.telegram.token, str(asked.get("data") or ""))
             link = chat and store.one("SELECT person FROM telegram_links WHERE chat = ?", chat)

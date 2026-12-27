@@ -3,6 +3,7 @@
     serve                                      run it
     person ID NAME UNIX_USER [--owner] [--ready]   add someone whose account exists already
     link ID                                    a link that gives this person a way to sign in (also: a lost password)
+    expect ID GMAIL_ADDRESS                    let this person in with that Google account, without a link
     invite [NAME]                              a link for someone new
     made ID [PROBLEM]                          deploy/person.sh: their account is ready, or why not
     adopt ID JH_DB                             bring in the approvals ledger from the bot's own jh.db
@@ -71,6 +72,10 @@ def main(command="help", *given):
         print(ledger.adopt(*args), "requests brought in")
     elif command == "audit":
         store.put_meta(f"audit:{args[0]}", json.dumps({"action_log": args[1], "client": args[2]}))
+    elif command == "expect":
+        if not store.person(args[0]) or not args[1].lower().endswith("@gmail.com"):
+            sys.exit("expect ID GMAIL_ADDRESS: someone who is here, and an address ending in @gmail.com")
+        store.put_meta(f"expect:{args[1].lower()}", args[0])
     elif command == "telegram":
         (store.HOME / "telegram.env").write_text(Path(args[0]).read_text())
     elif command == "telegram-chat":

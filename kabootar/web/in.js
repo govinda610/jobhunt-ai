@@ -25,11 +25,10 @@ async function signIn() {
     "chai",
     "Back already?",
     "Good. I kept your letters dry.",
-    `<div class="ways">${ways.google ? google("/google/in", "Continue with Google") : ""}${ways.telegram ? '<button class="btn wide" id="telegram">Continue with Telegram</button>' : ""}</div>${ways.google || ways.telegram ? '<p class="or"><span>or</span></p>' : ""}${mail("Sign in")}`,
+    `<div class="ways">${ways.google ? google("/google/in", "Continue with Google") : ""}</div>${ways.google ? '<p class="or"><span>or</span></p>' : ""}${mail("Sign in")}`,
     `<p class="small soft">Forgot your password? Ask the person who invited you for a new sign-in link.</p><p class="small soft">New here? You need an invite from someone who has a pigeon.</p><p class="small"><a href="/about" target="_blank">What is this?</a></p>`,
   );
   say(SAY[new URLSearchParams(location.search).get("say")]);
-  if ($("#telegram")) $("#telegram").onclick = withTelegram;
 }
 async function join() {
   let who;
@@ -56,25 +55,6 @@ async function join() {
     `${who.google ? `<div class="ways">${google(`/google/join?invite=${INVITE}`, "Continue with Google")}</div><p class="or"><span>or</span></p>` : ""}${who.known ? "" : `<div class="q"><label for="name">Your name</label><input type="text" id="name" autocomplete="name" required value="${esc(who.name)}"></div>`}${mail(who.known ? "Save and go in" : "Make my place", true)}`,
     `<p class="small soft">By going in you agree to what's on <a href="/privacy" target="_blank">one short page about your data</a>.</p>`,
   );
-}
-async function withTelegram() {
-  try {
-    const { link, number } = await api("telegram/begin", {});
-    door(
-      "letter",
-      "Look in Telegram",
-      "Press Start there. I'll ask which number you see here.",
-      `<p class="number num">${number}</p><a class="btn go wide" href="${esc(link)}" target="_blank" rel="noreferrer">Open Telegram</a>`,
-      `<button class="btn bare" id="back">Another way</button>`,
-    );
-    $("#back").onclick = signIn;
-    for (let i = 0; i < 200 && $(".number"); i++) {
-      await new Promise((done) => setTimeout(done, 2000));
-      if ((await api("telegram/wait", {})).in) return location.replace("/");
-    }
-  } catch (error) {
-    say(error.message);
-  }
 }
 document.addEventListener("submit", async (e) => {
   e.preventDefault();

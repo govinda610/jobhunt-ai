@@ -9,7 +9,6 @@ import hmac
 import html
 import json
 import re
-import secrets
 import threading
 import time
 import urllib.error
@@ -103,8 +102,6 @@ class Telegram:
         begin = re.fullmatch(r"/start ([\w-]{10,64})", text)
         if begin:
             return self.begin(begin[1], sender, link)
-        if tap and str(tap.get("data", "")).startswith("kb:in:"):
-            return self.confirm_sign_in(tap, link)
         if link is None:
             if text:
                 self.call("sendMessage", chat_id=sender["id"], text="I carry letters for people who were invited. If that's you, open the app and pick Connect Telegram.")
@@ -117,8 +114,8 @@ class Telegram:
             ARRIVED.notify_all()
 
     def begin(self, code, sender, link):
-        """/start CODE: connect this Telegram account to a person, or sign that person in to the app."""
-        found = self.hub.codes.take(code, ("telegram-link", "telegram-in"))
+        """/start CODE: connect this Telegram account to a person."""
+        found = self.hub.codes.take(code, ("telegram-link",))
         chat = sender["id"]
         if found is None:
             return self.call("sendMessage", chat_id=chat, text="That link has expired. Ask the app for a new one.")
@@ -131,24 +128,6 @@ class Telegram:
                       str(chat), data["person"], sender.get("username") or sender.get("first_name"), time.time())
             self.call("sendMessage", chat_id=chat, text="Connected. When something needs your yes, I'll bring it here too.")
             return self.hub.telegram_linked(data["person"], chat)
-        if link is None:
-            return self.call("sendMessage", chat_id=chat, text="I don't know this Telegram account yet. Sign in to the app another way, then pick Connect Telegram.")
-        others = [data["number"]]
-        while len(others) < 3:
-            number = str(secrets.randbelow(90) + 10)
-            others += [number] if number not in others else []
-        self.hub.codes.put(code, "telegram-number", {**data, "person": link["person"]}, 300)
-        self.call("sendMessage", chat_id=chat, text=f"Someone is signing in to Kabootar on {data['device']}. Which number is on that screen?\n\nNot you? Then tap nothing.",
-                  reply_markup={"inline_keyboard": [[{"text": number, "callback_data": f"kb:in:{number}:{code}"[:64]} for number in sorted(others)]]})
-
-    def confirm_sign_in(self, tap, link):
-        _, _, number, code = tap["data"].split(":", 3)
-        found = self.hub.codes.take(code, ("telegram-number",))
-        fine = found and link and found[1]["person"] == link["person"] and hmac.compare_digest(found[1]["number"], number)
-        if fine:
-            self.hub.codes.put(found[1]["browser"], "telegram-ok", {"person": link["person"]}, 120)
-        self.call("editMessageText", chat_id=tap["from"]["id"], message_id=tap["message"]["message_id"],
-                  text="You're in." if fine else "That wasn't the number, or it took too long. Nobody was signed in.")
 
     def tapped(self, person, tap, event_id, letter):
         """A tap on a request. It counts only on the message this service sent for it, which shows the exact words."""
