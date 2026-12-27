@@ -17,6 +17,7 @@ from jh.timeutil import iso, parse
 
 READ_SECONDS, FOLLOW_SECONDS = 100, 200  # the most one page, and the search for a company's own posting, may take
 NEAR_BAR = 8              # fit points under the bar at which a job still gets the full check: the rating may lift it
+STRONG = 8                # points over the bar from which the company's own posting is looked for
 POST_DAYS = 14            # a LinkedIn post counts as open this long
 RATING_DAYS = 90          # look a company's rating up again after this many days
 # A company named like this is a recruiting agency or hides the employer; the agent can correct it (jh company set).
@@ -91,9 +92,10 @@ def is_post(job):
     return (parts.hostname or "").endswith("linkedin.com") and not parts.path.startswith("/jobs/")
 
 
-def vet_job(home, job_id, now, deep=None):
-    """Read a job's posting and check it is open: quickly, on the page it was found on. For a job worth it (`deep`, or a fit
-    near the bar once the posting is read) also find the company's own posting and look up what its employees say.
+def vet_job(home, job_id, now, deep=False):
+    """Read a job's posting and check it is open: quickly, on the page it was found on. Once it is read, a job near the fit bar
+    also gets its company's reviews, and a strong one (or one asked for by hand, `deep`) the search for the company's own posting,
+    which takes minutes: hundreds of jobs wait for the quick part.
     A page that can't be read is noted on the job, which then waits its turn again (due_for_vetting)."""
     with open_db(home) as conn:
         job = job_with_company(conn, job_id)
@@ -111,8 +113,9 @@ def vet_job(home, job_id, now, deep=None):
         tally.add(conn, now, read=1)
         scored = score_job(conn, job_id, search, now, groups)
     own, rating = {}, None
-    if judged["freshness"] != "closed" and (deep or (deep is None and scored["fit"] >= search["fit_bar"] - NEAR_BAR)):
-        judged, own = find_own_posting(home, job_id, judged, now)
+    if judged["freshness"] != "closed" and (deep or scored["fit"] >= search["fit_bar"] - NEAR_BAR):
+        if deep or scored["fit"] >= search["fit_bar"] + STRONG or judged["freshness"] != "verified_open":
+            judged, own = find_own_posting(home, job_id, judged, now)
         rating = rate_company(home, job, now) if job["company_id"] else None
         with open_db(home) as conn:
             scored = score_job(conn, job_id, search, now, groups)
