@@ -281,7 +281,8 @@ def copy_doc(home, doc, name):
 def looks(home):
     """Every design the person can pick, with a picture where there is one."""
     return [{"id": about["id"], "name": about["name"], "about": about["description"], "mine": about["where"] == "mine", "picture": bool(about["preview"])}
-            for about in (resume.describe(where, folder) for where, folder in resume.template_folders(home))]
+            for about in (resume.describe(where, folder) for where, folder in resume.template_folders(home))
+            if about["engine"] == "chrome" or shutil.which(about["engine"])]  # only what this computer can print
 
 
 def set_look(home, doc, template):

@@ -56,3 +56,6 @@ main:focus { outline: none; } .two > :only-child { grid-column: 1 / -1; } .bye p
 .masked { -webkit-text-security: disc; text-security: disc; } .masked::placeholder { -webkit-text-security: none; } .done { margin-top: 12px; }
 .verdict, .blk:has(ins), .blk:has(mark) { scroll-margin: calc(var(--bar) + 130px) 0 150px; }
 @media (max-width: 720px) { .doc > .tools { top: var(--bar); box-shadow: 0 -10px 0 var(--sky-top); } }
+.looks { max-height: none; overflow: visible; } #sheet { overscroll-behavior: contain; }
+.doc > .tools h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; line-height: 1.25; } .doc > .tools h1 span { overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 720px) { .doc > .tools h1 span { display: none; } body:has(.write .blk:focus) .doc > .tools { position: static; } }
