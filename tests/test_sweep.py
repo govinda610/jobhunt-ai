@@ -84,7 +84,7 @@ class PlanTests(unittest.TestCase):
             self.assertIn(name, names)
 
     def test_titles_that_fit(self):
-        for title in ("Senior AI/ML Developer", "GenAI Engineer - RAG", "Applied Scientist II", "Lead PyTorch Developer"):
+        for title in ("Senior AI/ML Developer", "GenAI Engineer - RAG", "Applied Scientist II", "Lead PyTorch Developer", "AIML Cloud Developer"):
             self.assertTrue(searches.fits_a_role(title, self.search), title)
         for title in ("Accountant", "Software Engineer", "Account Executive, AI", "AI Engineer Intern", "Mechanical Engineer"):
             self.assertFalse(searches.fits_a_role(title, self.search), title)

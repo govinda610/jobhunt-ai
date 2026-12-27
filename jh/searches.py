@@ -33,6 +33,7 @@ business project program operations systems platform quantitative quant the and 
 # In a title these say it is another kind of work, unless a wanted role says so itself.
 OTHER_WORK = set("""account sales recruiter recruiting intern interns internship apprentice marketing counsel accountant technician buyer paralegal nurse
 teacher tutor trainer telecaller""".split())
+SPELLED = {"ai": ("artificial", "intelligence"), "aiml": ("artificial", "intelligence", "machine", "learning"), "gai": ("generative", "artificial", "intelligence")}
 LAB_TITLE = "technical staff"  # what frontier labs call an engineer or researcher
 
 
@@ -86,7 +87,7 @@ def beside_board(company, roles):
 def word_list(text, groups):
     """The words in canonical form; the AI in "generative AI" counts as the AI in "AI engineer"."""
     words = re.findall(r"[a-z0-9+#.]+", synonyms.canonical(text or "", groups))
-    return [part for word in words for part in (("artificial", "intelligence") if word == "ai" else (word,))]
+    return [part for word in words for part in SPELLED.get(word, (word,))]
 
 
 def fits_a_role(title, search, groups=synonyms.DEFAULT_GROUPS):
