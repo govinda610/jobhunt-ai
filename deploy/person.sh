@@ -1,9 +1,9 @@
 #!/bin/bash
 # One new person: an account, a browser profile, a bot and a desk. Safe to run again after a failure.
-#   person.sh ID NAME
+#   person.sh ID NAME [ACCOUNT]      ACCOUNT: a Unix account that exists already; default kb-ID
 # Shared by everyone and read only: the programs in /opt/career-tools and the model logins in /etc/kabootar/models.
 set -euo pipefail
-id=$1 name=$2 account=kb-$1 bot=kabootar
+id=$1 name=$2 account=${3:-kb-$1} bot=kabootar
 tools=/opt/career-tools app=/opt/kabootar/app
 home=/home/$account workspace=$home/.pots/bots/$bot/workspace
 repo=$(sed -n 's/^CAREER_REPO=//p' /etc/kabootar/env)
