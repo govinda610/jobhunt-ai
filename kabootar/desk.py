@@ -1,0 +1,361 @@
+"""One person's desk: a small server under that person's own Unix account, so their files are only ever read as them. It
+listens on a Unix socket and answers only the app's account.
+
+Environment: JH_HOME (the workspace), JH_GATE (the approval socket), KABOOTAR_DESK (this server's socket), KABOOTAR_USER."""
+
+import base64
+import json
+import os
+import re
+import shutil
+import socket
+import socketserver
+import subprocess
+import threading
+import time
+import traceback
+import urllib.request
+import uuid
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+
+from jh import remote
+from jh.shared import UsageError
+from jh.timeutil import iso, utc_now
+from kabootar import words, workspace
+from kabootar.gate import peer_user
+
+HOME = Path(os.environ["JH_HOME"]).resolve()
+BOT_DIR = HOME.parent
+BOT = BOT_DIR.name
+WS = os.environ.get("WS_URL", "http://127.0.0.1:8765")
+SITES = {"linkedin": "https://www.linkedin.com/login", "naukri": "https://www.naukri.com/nlogin/login", "indeed": "https://secure.indeed.com/auth",
+         "glassdoor": "https://www.glassdoor.co.in/profile/login_input.htm"}
+PRINTING, SEEN = threading.Lock(), {}
+LARGEST_FILE = 12_000_000
+
+
+# ---------------------------------------------------------------- reading
+
+def data(asked):
+    """Everything the app shows, in one answer. `events`: the requests that wait, so their documents are listed too."""
+    wanted = [int(job) for job in asked.get("jobs", []) if str(job).isdigit()]
+    return {"jobs": workspace.jobs(HOME, wanted), "applied": workspace.applied(HOME), "docs": workspace.docs(HOME, asked.get("applications", [])),
+            "settings": workspace.get_settings(HOME), "looks": workspace.looks(HOME)}
+
+
+def bot_status():
+    """Pots' own word on the bot: awake, busy, stuck on its model."""
+    try:
+        with socket.socket(socket.AF_UNIX) as link:
+            link.settimeout(4)
+            link.connect(str(BOT_DIR / "control.sock"))
+            link.sendall(b"GET /status HTTP/1.0\r\nHost: bot\r\n\r\n")
+            answer = b"".join(iter(lambda: link.recv(65536), b""))
+        found = json.loads(answer.split(b"\r\n\r\n", 1)[1])["result"]
+        return {"awake": True, "busy": bool(found.get("busy") or found.get("children")), "stuck": (found.get("waiting") or {}).get("cause")}
+    except (OSError, ValueError, KeyError, IndexError):
+        return {"awake": False, "busy": False, "stuck": None}
+
+
+def chat(asked):
+    return {"said": workspace.talk(BOT_DIR, int(asked.get("after") or 0)), **bot_status()}
+
+
+def say(asked):
+    """What the person typed, into the bot's terminal channel: the same bot, the same memory as in Telegram."""
+    text = str(asked.get("text") or "").strip()[:8000]
+    if not text:
+        raise UsageError("nothing to say")
+    me = re.sub(r"[^\w-]+", "-", Path.home().name.lower())
+    line = {"id": f"m-{uuid.uuid4()}", "type": "message", "at": int(time.time() * 1000), "place": f"dm-{me}", "person": me, "text": text}
+    folder = BOT_DIR / "terminal"
+    folder.mkdir(exist_ok=True, mode=0o700)
+    with (folder / "platform.jsonl").open("a", encoding="utf-8") as file:
+        file.write(json.dumps(line, ensure_ascii=False) + "\n")
+    return {}
+
+
+def cached(name, seconds, make):
+    at, value = SEEN.get(name, (0, None))
+    if time.time() - at > seconds:
+        value = make()
+        SEEN[name] = (time.time(), value)
+    return value
+
+
+def google_works():
+    done = subprocess.run(["gws", "auth", "status"], capture_output=True, text=True, timeout=30, check=False)
+    return '"token_valid": true' in done.stdout
+
+
+def status(asked):
+    if asked.get("fresh"):
+        SEEN.clear()
+    return {**bot_status(), "google": cached("google", 1800, google_works), "sites": cached("sites", 900, site_status)}
+
+
+# ---------------------------------------------------------------- the person's own browser on the server
+
+def ws(path, body=None, timeout=60):
+    token = os.environ.get("MCP_AUTH_TOKEN", "")
+    env = Path.home() / ".config" / "ws" / "env"
+    if not token and env.exists():
+        token = re.search(r"^MCP_AUTH_TOKEN=(.+)$", env.read_text(), re.MULTILINE)[1].strip().strip("'\"")
+    ask = urllib.request.Request(f"{WS}{path}", json.dumps(body).encode() if body is not None else None,
+                                 {"Authorization": f"Bearer {token}", "x-requested-with": "web-search-ui", "Content-Type": "application/json"})
+    return urllib.request.urlopen(ask, timeout=timeout)
+
+
+def site_status():
+    """{site: True (signed in), False, or None (never checked)}."""
+    done = subprocess.run(["ws", "setup", '{"action":"status","group":"logins"}'], capture_output=True, text=True, timeout=60, check=False)
+    ready = re.search(r"^ready: (.*)$", done.stdout, re.MULTILINE)
+    signed_in = re.findall(r"chrome:(\w+)", ready[1]) if ready else []
+    unknown = re.findall(r"chrome:(\w+) \[unknown\]", done.stdout)
+    return {site: site in signed_in or (None if site in unknown else False) for site in SITES}
+
+
+def site(asked):
+    """The window on the person's browser: open a site, see it, click and type in it."""
+    act = asked.get("act")
+    if act == "open":
+        with ws("/ui/api/signin", {"type": "open", "url": SITES[asked["site"]]}):
+            return {}
+    if act == "check":
+        done = subprocess.run(["ws", "setup", json.dumps({"action": "test", "source": f"chrome:{asked['site']}"})], capture_output=True, text=True, timeout=120, check=False)
+        SEEN.pop("sites", None)
+        return {"in": "ready" in done.stdout.lower() and "not ready" not in done.stdout.lower() and "[unknown]" not in done.stdout}
+    if act in ("click", "text", "key", "scroll", "back", "close"):
+        with ws("/ui/api/signin", {**{key: asked[key] for key in ("x", "y", "text", "key", "dy") if key in asked}, "type": act}):
+            return {}
+    with ws("/ui/api/signin") as answer:
+        kind, content, info = answer.headers.get("Content-Type", ""), answer.read(), answer.headers.get("x-signin-info") or answer.headers.get("x-info")
+    if kind.startswith("application/json"):
+        return json.loads(content)
+    return {"picture": base64.b64encode(content).decode(), **(json.loads(info) if info else {})}
+
+
+# ---------------------------------------------------------------- setting up
+
+def upload(asked):
+    """Keep a file the person sends, and read it when it is a CV."""
+    name = re.sub(r"[^\w. -]", "", Path(str(asked["name"])).name).strip(". ")[-80:] or "cv.txt"
+    content = base64.b64decode(asked["content"])
+    if len(content) > LARGEST_FILE:
+        raise words.NoWords("that file is too big. 12 MB is the most I can carry")
+    folder = HOME / "profile" / "sources"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / name
+    if path.exists() and path.read_bytes() != content:
+        path = folder / f"{path.stem}-{time.strftime('%Y%m%d-%H%M%S')}{path.suffix}"
+    path.write_bytes(content)
+    read = words.read_cv(words.text_of(path))
+    stem = "main" if asked.get("first") else re.sub(r"[^a-z0-9]+", "-", path.stem.lower()).strip("-") or "cv"
+    target = HOME / "profile" / "resume" / f"{stem}.json"
+    target.parent.mkdir(exist_ok=True)
+    if target.exists():
+        shutil.copyfile(target, target.with_name(f".{stem}.{int(time.time())}.json"))
+    workspace.write_content(target, read["resume"])
+    workspace.describe_doc(HOME, stem, name="My resume" if asked.get("first") else workspace.pretty(path.stem), template="modern")
+    master = HOME / "profile" / "master_cv.md"
+    if not master.exists():
+        master.write_text(words.master_cv(read["resume"], path.name))
+    return {"doc": f"cv-{stem}", **{key: read[key] for key in ("years", "roles", "city", "unsure")}, "basics": read["resume"]["basics"], "work": read["resume"].get("work", [])[:3]}
+
+
+def begin(asked):
+    """The first questions are answered: settings saved, the checklist filled in, the bot told to start."""
+    answers = asked["answers"]
+    years = int(answers.get("years") or 0)
+    settings = {key: answers[key] for key in ("roles", "places", "remote", "pay", "notice", "expected_pay", "current_pay", "authorised") if answers.get(key) not in (None, "", [])}
+    workspace.put_settings(HOME, {**settings, "min_years": max(0, years - 3), "max_years": years + 3, "countries": ["India"]})
+    profile = HOME / "profile" / "profile.md"
+    if not profile.exists():
+        profile.write_text(f"# {answers.get('name', '')}\n\n- Lives in: {answers.get('home', 'not said')}\n- Years of experience: {years}\n- What they said they want: {answers.get('want') or 'not said'}\n")
+    checklist = HOME / "profile" / "onboarding.md"
+    if not checklist.exists():
+        text = (HOME / ".pi" / "skills" / "onboarding" / "templates" / "onboarding.md").read_text()
+        today = iso(utc_now())[:10]
+        for number, given in ((1, "main"), (4, settings.get("roles")), (7, settings.get("places")), (13, "main")):
+            if given:
+                text = re.sub(rf"^({number}\. .*?): todo.*$", rf"\1: done {today} (in the app)", text, flags=re.MULTILINE)
+        checklist.write_text(re.sub(r"^Started:.*$", f"Started: {today}", text, flags=re.MULTILINE))
+    return wake({"id": "first-day", "note": FIRST_DAY})
+
+
+FIRST_DAY = ("The person just finished the first questions in the app. Their CV is in profile/resume/main.json and profile/master_cv.md, what they want is in "
+             "profile/preferences.toml and profile/profile.md. 1. Say hello in the terminal channel in two or three short sentences, by name: what you understood they want, and that you "
+             "are starting now. 2. Load the sources skill and set up sources for their roles and places. 3. Run jh scan, then vet and judge until at least three jobs are "
+             "ready (discover skill). 4. Tell them in one short message what you found. Ask no question they already answered, and at most one question a day.")
+
+
+def wake(asked):
+    done = subprocess.run(["pots", "wake", "--bot", BOT, "--from", "kabootar", "--id", str(asked["id"]), "--note", str(asked["note"])[:6000]],
+                          capture_output=True, text=True, timeout=60, check=False)
+    if done.returncode:
+        raise UsageError(f"the bot did not wake: {(done.stderr or done.stdout).strip()[-200:]}")
+    return {}
+
+
+def google(asked):
+    """Keep the permission Google gave, where gws reads it."""
+    folder = Path.home() / ".config" / "gws"
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path = Path(os.environ.get("GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE") or folder / "credentials.json")
+    draft = path.with_name(f".{path.name}.new")
+    draft.touch(0o600)
+    draft.write_text(json.dumps({"type": "authorized_user", **{key: asked[key] for key in ("client_id", "client_secret", "refresh_token")}}))
+    draft.replace(path)
+    (folder / "token_cache.json").unlink(missing_ok=True)
+    SEEN.pop("google", None)
+    return {"works": google_works()}
+
+
+def telegram(asked):
+    """Give the bot its Telegram channel: through Kabootar, with a token that works only there."""
+    secrets = Path(os.environ.get("POTS_HOME") or Path.home() / ".pots") / "secrets"
+    secrets.mkdir(exist_ok=True, mode=0o700)
+    path = secrets / "telegram-kabootar.env"
+    path.touch(0o600)
+    path.write_text(f"TELEGRAM_BOT_TOKEN={asked['token']}\n")
+    file = BOT_DIR / "bot.json"
+    bot = json.loads(file.read_text())
+    channel = {"id": "telegram", "type": "telegram", "secrets": str(path), "wakeFrom": [f"telegram:@{int(asked['chat'])}"]}
+    bot["channels"] = [*(item for item in bot["channels"] if item["id"] != "telegram"), channel]
+    draft = file.with_name(".bot.json.new")
+    draft.write_text(json.dumps(bot, indent=2))
+    draft.replace(file)
+    return {}
+
+
+# ---------------------------------------------------------------- the server
+
+def locked(work):
+    def one_at_a_time(asked):
+        with PRINTING:
+            return work(asked)
+    return one_at_a_time
+
+
+ROUTES = {
+    "data": data, "chat": chat, "say": say, "status": status, "site": site, "upload": upload, "begin": begin, "wake": wake, "google": google, "telegram": telegram,
+    "ask": lambda asked: {"text": words.ask(asked)},
+    "job": lambda asked: workspace.mark_job(HOME, int(asked["id"]), asked["act"], str(asked.get("why") or "")[:200]),
+    "settings": lambda asked: workspace.put_settings(HOME, asked["changes"]),
+    "doc/save": lambda asked: workspace.save_doc(HOME, asked["id"], asked["data"], str(asked.get("why") or "You typed"), asked.get("rev")),
+    "doc/undo": lambda asked: workspace.undo_doc(HOME, asked["id"]),
+    "doc/copy": lambda asked: workspace.copy_doc(HOME, asked["id"], str(asked["name"])),
+    "doc/look": lambda asked: workspace.set_look(HOME, asked["id"], asked["template"]),
+    "doc/show": locked(lambda asked: workspace.show_doc(HOME, asked["id"])),
+    "doc/word": lambda asked: workspace.word_doc(HOME, asked["id"]),
+    "doc/finish": locked(lambda asked: workspace.finish_application(HOME, int(asked["id"]))),
+}
+
+
+def look_picture(template):
+    from jh import resume
+    path = resume.find_template(HOME, template) / "preview.png" if re.fullmatch(r"[\w-]+", template) else None
+    if not path or not path.is_file():
+        raise workspace.NotFound("no picture")
+    return path.read_bytes()
+
+
+class Answer(BaseHTTPRequestHandler):
+    def do_GET(self):
+        folder, _, name = self.path.strip("/").partition("/")
+        self.work({"made": workspace.made, "look": look_picture}.get(folder), name)
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        self.work(ROUTES.get(self.path.strip("/")), json.loads(self.rfile.read(length) or b"{}"))
+
+    def work(self, do, asked):
+        try:
+            if peer_user(self.request) not in (self.server.app_user, Path.home().name):
+                return self.reply(403, {"error": "not for you"})
+            if do is None:
+                return self.reply(404, {"error": "no such thing"})
+            result = do(asked)
+            self.reply(200, result)
+        except workspace.Stale:
+            self.reply(409, {"error": "This changed somewhere else a moment ago. I've loaded the newest version."})
+        except (workspace.NotFound, LookupError) as error:
+            self.reply(404, {"error": str(error)})
+        except (UsageError, words.NoWords, remote.GateError, ValueError, TypeError) as error:
+            self.reply(400, {"error": str(error)})
+        except Exception as error:  # noqa: BLE001 - the app shows a sentence, the journal keeps the rest
+            traceback.print_exc()
+            self.reply(500, {"error": f"something went wrong on my side ({type(error).__name__})"})
+
+    def reply(self, code, result):
+        body = result if isinstance(result, bytes) else json.dumps(result, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def address_string(self):
+        return "app"
+
+    def log_message(self, *args):
+        pass
+
+
+class Desk(socketserver.ThreadingUnixStreamServer):
+    daemon_threads = True
+
+    def __init__(self, path, app_user):
+        self.app_user = app_user
+        Path(path).unlink(missing_ok=True)
+        super().__init__(str(path), Answer)
+        os.chmod(path, 0o666)  # the kernel says who connects; only the app's account is answered
+
+
+def watch_chat():
+    """Tell the app when the bot says something in its own channel, so the phone can ring."""
+    file, size = BOT_DIR / "terminal" / "platform.jsonl", None
+    while True:
+        now = file.stat().st_size if file.exists() else 0
+        if size is not None and now > size:
+            with file.open("rb") as reader:
+                reader.seek(size)
+                lines = [json.loads(line) for line in reader.read().splitlines() if line.strip().endswith(b"}")]
+            said = [line["text"] for line in lines if line.get("person") == "bot" and line.get("type") == "message" and line.get("text")]
+            if said:
+                try:
+                    remote.call("said", text=said[-1][:300])
+                except remote.GateError as error:
+                    print(f"push: {error}", flush=True)
+        size = now
+        time.sleep(3)
+
+
+def watch_browser():
+    """A second person's browser asks before each step that could send something. The approval service answers: steps that
+    send nothing go ahead, the others only behind a yes that was just started (KABOOTAR_RELAY=1)."""
+    while True:
+        try:
+            with ws("/ui/api/approvals") as answer:
+                waiting = json.load(answer)
+            for item in waiting:
+                if item["title"] == "Browser action needs your approval":
+                    allow = remote.call("covers", what=item["text"])["allow"]
+                    ws("/ui/api/approvals", {"id": item["id"], "allow": allow}).close()
+        except (OSError, ValueError, remote.GateError) as error:
+            print(f"browser approvals: {error}", flush=True)
+            time.sleep(20)
+        time.sleep(2)
+
+
+def main():
+    os.umask(0o077)
+    if os.environ.get("KABOOTAR_RELAY") == "1":
+        threading.Thread(target=watch_browser, daemon=True).start()
+    threading.Thread(target=watch_chat, daemon=True).start()
+    print(f"desk of {Path.home().name}: {HOME}", flush=True)
+    Desk(os.environ["KABOOTAR_DESK"], os.environ.get("KABOOTAR_USER", "kabootar")).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

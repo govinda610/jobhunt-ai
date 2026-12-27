@@ -11,7 +11,7 @@ import sys
 import importlib
 from contextlib import closing
 
-from jh import act, audit, db, prefs, vetting
+from jh import act, audit, db, prefs, remote, vetting
 from jh.cmd_scan import send_wake
 from jh.cmd_tools import print_and_exit
 from jh.timeutil import utc_now
@@ -59,6 +59,8 @@ def cmd_status(args):
         events = dict.fromkeys(act.STATES, 0)
         for state, count in conn.execute("SELECT state, COUNT(*) FROM events GROUP BY state"):
             events[state] = count
+    if remote.on():
+        events |= remote.call("count")
     return {"counts": counts, "events": events}
 
 
@@ -71,7 +73,8 @@ def cmd_act_propose(args):
     elif job_id is not None:
         summary = f"{summary or ''} [not ready, forced: {args.force}]".strip()
     with open_db(home) as conn:
-        return act.propose(conn, prefs.load(home), args.kind, args.target, summary, args.payload, args.why)
+        return act.propose(conn, prefs.load(home), args.kind, args.target, summary, args.payload, args.why, args.job,
+                           {"subject": args.subject, "to": args.to, "attachments": args.attach})
 
 
 def require_ready(home, job_id):
@@ -86,22 +89,28 @@ def require_ready(home, job_id):
 
 def cmd_act_approve(args):
     home = require_workspace(args)
+    if remote.on():  # the person's yes reaches the service directly, from the app or a tap; the bot can only look
+        return remote.call("check", id=args.id)
     with open_db(home) as conn:
         return act.approve(conn, prefs.load(home), args.id, args.by)
 
 
 def cmd_act_reject(args):
     home = require_workspace(args)
+    if remote.on():
+        return remote.call("withdraw", id=args.id)
     with open_db(home) as conn:
         return act.reject(conn, prefs.load(home), args.id, args.by)
 
 
 def cmd_act_done(args):
     with open_db(require_workspace(args)) as conn:
-        return act.done(conn, args.id)
+        return act.done_remote(conn, args.id) if remote.on() else act.done(conn, args.id)
 
 
 def cmd_act_check(args):
+    if remote.on():
+        return remote.call("check", id=args.id)
     with open_db(require_workspace(args)) as conn:
         return act.check(conn, args.id)
 
@@ -109,15 +118,21 @@ def cmd_act_check(args):
 def cmd_act_start(args):
     home = require_workspace(args)
     with open_db(home) as conn:
+        if remote.on():
+            return act.start_remote(conn, args.id, args.not_sent)
         return act.start(conn, prefs.load(home), args.id, args.not_sent)
 
 
 def cmd_act_withdraw(args):
+    if remote.on():
+        return remote.call("withdraw", id=args.id)
     with open_db(require_workspace(args)) as conn:
         return act.withdraw(conn, args.id)
 
 
 def cmd_act_list(args):
+    if remote.on():
+        return remote.call("list", state=args.state, kind=args.kind)
     with open_db(require_workspace(args)) as conn:
         return act.list_events(conn, args.state, args.kind)
 
@@ -128,6 +143,8 @@ def cmd_act_log(args):
 
 
 def cmd_act_audit(args):
+    if remote.on():
+        return {"off": "the approval service does the audit itself"}
     home = require_workspace(args)
     settings = prefs.load(home)
     result = audit.run(home, settings["audit"], utc_now())
@@ -171,6 +188,10 @@ def build_parser():
     propose.add_argument("--summary")
     propose.add_argument("--payload", metavar="PATH", help="the exact text or filled form; its words are saved with the request")
     propose.add_argument("--why", metavar="REASON", help="for the person: why this person, what we want from it")
+    propose.add_argument("--job", type=int, metavar="ID", help="messages and emails: the job behind it")
+    propose.add_argument("--subject", help="email_send: the exact subject")
+    propose.add_argument("--to", metavar="ADDRESS", help="email_send: the exact address")
+    propose.add_argument("--attach", action="append", metavar="FILE", help="email_send: a file that goes with it (repeat for more)")
     propose.add_argument("--force", metavar="REASON", help="apply: propose a job that is not ready (the person asked)")
     propose.set_defaults(handler=cmd_act_propose)
 
@@ -218,7 +239,7 @@ def main(argv=None):
     args = build_parser().parse_args(argv)
     try:
         result = args.handler(args)
-    except act.Refused as error:
+    except remote.GateError as error:
         fail(str(error), exit_code=2, as_json=args.json)
     except (UsageError, LookupError) as error:
         fail(str(error), exit_code=1, as_json=args.json)

@@ -7,7 +7,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from jh import jobs_store as store
-from jh import profiles
+from jh import profiles, remote
 from jh.timeutil import iso, parse, utc_now
 
 TO_PEOPLE = ("connect", "message", "first_message_known", "referral_ask", "follow_up")
@@ -15,8 +15,8 @@ WORDED = (*TO_PEOPLE, "email_send")  # a yes to these is a yes to exact words, s
 STATES = ("logged", "proposed", "approved", "done", "rejected", "expired")
 
 
-class Refused(Exception):
-    """A rule says no. The CLI reports this with exit code 2."""
+class Refused(remote.GateError):
+    """A rule says no. The CLI reports this with exit code 2, like the approval service's own no."""
 
 
 def get_event(conn, event_id):
@@ -177,24 +177,66 @@ def require_still_connectable(conn, row):
         raise Refused(problem)
 
 
-def propose(conn, prefs, kind, target, summary=None, payload_path=None, reason=None):
+def read_form(payload_path):
+    """The filled form of an application: {"url", "fields": [{"q", "a", ...}], "resume", "letter", "template"} as JSON text.
+    A plain {question: answer} object is accepted too."""
+    try:
+        form = json.loads(Path(payload_path).read_text(encoding="utf-8")) if payload_path else None
+    except (OSError, ValueError) as error:
+        raise Refused(f"cannot read the filled form in --payload {payload_path}: {error}") from None
+    if isinstance(form, dict) and "fields" not in form:
+        form = {"fields": [{"q": question, "a": answer} for question, answer in form.items()]}
+    fields = form.get("fields") if isinstance(form, dict) else form if isinstance(form, list) else None
+    if not fields or not all(isinstance(field, dict) and field.get("q") for field in fields):
+        raise Refused('apply needs --payload FILE with the filled form: {"url": "...", "fields": [{"q": "Question", "a": "Answer"}], '
+                      '"resume": "out/APP/resume.json", "template": "ID"} (apply skill, step 6)')
+    form = {**(form if isinstance(form, dict) else {}), "fields": fields}
+    for name, default in (("resume", "resume.json"), ("letter", "letter.md")):
+        beside = Path(payload_path).parent / default
+        if not form.get(name) and beside.exists():
+            form[name] = str(beside)
+    return json.dumps(form, ensure_ascii=False)
+
+
+def make_card(conn, contact, job_id, extra):
+    """What the person sees next to the words: who this is, the job behind it, the subject, the attachments."""
+    card = {key: value for key, value in (extra or {}).items() if value}
+    if contact is not None:
+        company = conn.execute("SELECT name FROM companies WHERE id = ?", (contact["company_id"],)).fetchone()
+        card |= {"contact": contact["id"], "who": contact["name"], "title": contact["title"], "company": company and company["name"],
+                 "url": contact["profile_url"], "connected": contact["connected"], "as_of": contact["connected_as_of"], "role": contact["kind"]}
+    job = conn.execute("""SELECT j.id, j.title, j.canonical_url AS url, j.fit, c.name AS company FROM jobs j
+                          LEFT JOIN companies c ON c.id = j.company_id WHERE j.id = ?""", (job_id,)).fetchone()
+    if job is not None:
+        card["job"] = dict(job)
+    return json.dumps(card, ensure_ascii=False)
+
+
+def propose(conn, prefs, kind, target, summary=None, payload_path=None, reason=None, job_id=None, extra=None):
     now = utc_now()
     contact = profiles.contact_for(conn, target) if kind in WORDED else None
     if kind == "connect":
         require_connectable(contact, now)
     if contact is not None:
         target = f"contact:{contact['id']}"  # one spelling, so the same request is never made twice
-    body = read_words(kind, payload_path, reason)
-    job_id = apply_job_id(kind, target)
-    if job_id is not None:
-        require_no_cooldown(conn, job_id, now)
-    result = propose_event(conn, prefs, kind, target, summary, payload_path, now, body, reason)
-    if job_id is not None:
-        result["history"] = store.application_history(conn, job_id)
+    if kind == "email_send" and remote.on() and not (extra or {}).get("subject"):
+        raise Refused("an email needs --subject: the person approves it with the words")
+    body = read_form(payload_path) if kind == "apply" and remote.on() else read_words(kind, payload_path, reason)
+    applying_to = apply_job_id(kind, target)
+    if applying_to is not None:
+        require_no_cooldown(conn, applying_to, now)
+    card = make_card(conn, contact, applying_to or job_id, extra)
+    if remote.on():
+        result = remote.call("propose", kind=kind, target=target, summary=summary, payload_path=payload_path, body=body,
+                             reason=reason, card=card)
+    else:
+        result = propose_event(conn, prefs, kind, target, summary, payload_path, now, body, reason, card)
+    if applying_to is not None:
+        result["history"] = store.application_history(conn, applying_to)
     return result
 
 
-def propose_event(conn, prefs, kind, target, summary, payload_path, now, body=None, reason=None):
+def propose_event(conn, prefs, kind, target, summary, payload_path, now, body=None, reason=None, card=None):
     key = f"{kind}:{target}"
     existing = conn.execute("SELECT * FROM events WHERE idem_key = ?", (key,)).fetchone()
     live = ("proposed", "approved", "done")
@@ -221,6 +263,7 @@ def propose_event(conn, prefs, kind, target, summary, payload_path, now, body=No
         "payload_path": payload_path,
         "body": body,
         "reason": reason,
+        "card": card,
         "approved_by": "auto" if auto else None,
         "approved_at": iso(now) if auto else None,
         "expires_at": iso(now + timedelta(hours=prefs["approval_ttl_hours"])),
@@ -274,7 +317,8 @@ def check(conn, event_id):
     row = get_event(conn, event_id)
     require_state(row, "approved")
     require_still_connectable(conn, row)
-    return {"id": event_id, "state": "approved", "target": row["target"], "body": row["body"]}
+    return {"id": event_id, "state": "approved", "target": row["target"], "body": row["body"],
+            "subject": json.loads(row["card"] or "{}").get("subject")}
 
 
 def start(conn, prefs, event_id, not_sent=None):
@@ -287,6 +331,8 @@ def start(conn, prefs, event_id, not_sent=None):
         move(conn, event_id, "approved", {"state": "expired"})
         conn.commit()
         raise Refused(f"the approval of event {event_id} is too old ({row['approved_at'][:10]}): propose it again")
+    if row["hold_until"] and now < parse(row["hold_until"]):
+        raise Refused(f"the person can still call event {event_id} back until {row['hold_until']}: start it after that")
     if row["started_at"] and not not_sent:
         raise Refused(f"event {event_id} was already started at {row['started_at']}: look whether it went out (the thread, the sent "
                       f"folder, the application page). Sent: jh act done {event_id}. Not sent: jh act start {event_id} --not-sent \"WHAT YOU SAW\"")
@@ -299,12 +345,32 @@ def done(conn, event_id):
     require_state(row, "approved")
     if not row["started_at"]:
         raise Refused(f"event {event_id} was never started: run jh act start {event_id} right before the action, then done after it")
+    move(conn, event_id, "approved", {"state": "done", "done_at": iso(utc_now())})
+    note_request_sent(conn, row)
+    return {"id": event_id, "state": "done"}
+
+
+def note_request_sent(conn, row):
+    """A connection request that went out: the person is pending now, so nobody asks them again."""
     contact = profiles.contact_for(conn, row["target"] or "") if row["kind"] == "connect" else None
     if contact is not None:
         conn.execute("UPDATE contacts SET connected = 'pending', connected_as_of = ? WHERE id = ? AND connected IS NOT 'yes'",
                      (iso(utc_now())[:10], contact["id"]))
-    move(conn, event_id, "approved", {"state": "done", "done_at": iso(utc_now())})
-    return {"id": event_id, "state": "done"}
+
+
+def start_remote(conn, event_id, not_sent=None):
+    """The service hands out the approved text; what jh knows about the person is checked here first."""
+    row = remote.call("get", id=event_id)
+    if row["kind"] == "connect":
+        require_connectable(profiles.contact_for(conn, row["target"] or ""), utc_now())
+    return remote.call("start", id=event_id, not_sent=not_sent)
+
+
+def done_remote(conn, event_id):
+    row = remote.call("get", id=event_id)
+    result = remote.call("done", id=event_id)
+    note_request_sent(conn, row)
+    return result
 
 
 def withdraw(conn, event_id):

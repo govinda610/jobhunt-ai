@@ -1,0 +1,442 @@
+"""The app's web server: pages, sign-in and the API. It runs behind nginx, which holds the certificate.
+
+Every request that changes something needs the session cookie and the session's own token in a header, and comes from
+this site. A session belongs to one person, and nothing in a request can name another."""
+
+import json
+import mimetypes
+import re
+import secrets
+import threading
+import time
+import traceback
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from kabootar import ledger, push, signin, store
+from kabootar.hub import DeskError
+from kabootar.telegram import verify_app
+
+PAGES = Path(__file__).parent / "web"
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; "
+       "manifest-src 'self'; worker-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+LARGEST = 17_000_000
+REMEMBERED = ("text", "form", "subject", "was", "asks", "seen", "tab", "city", "sky", "setup", "kept")  # what may be kept in `state`
+LARGEST_STATE = 400_000
+PAST_DAYS = 45
+DECISIONS = ("approved", "done", "rejected")
+SENTENCES = (signin.SignInError, ledger.Refused, ledger.act.remote.GateError, DeskError, LookupError, ValueError, KeyError, TypeError)
+mimetypes.add_type("font/woff2", ".woff2")
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+
+
+class Refuse(Exception):
+    def __init__(self, status, text):
+        super().__init__(text)
+        self.status = status
+
+
+class Web(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    hub = None  # set by serve()
+
+    # ------------------------------------------------------------ plumbing
+
+    def do_GET(self):
+        self.answer(self.get)
+
+    def do_POST(self):
+        self.answer(self.post)
+
+    def answer(self, work):
+        self.set_cookies = []
+        try:
+            work()
+        except Refuse as error:
+            self.json({"error": str(error)}, error.status)
+        except DeskError as error:
+            self.json({"error": str(error)}, error.status)
+        except SENTENCES as error:
+            plain = isinstance(error, (signin.SignInError, ledger.act.remote.GateError))
+            if not plain and not isinstance(error, LookupError):
+                traceback.print_exc()
+            self.json({"error": str(error) if plain else "That didn't work. Try again."}, 400)
+        except BrokenPipeError:
+            pass
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+            self.json({"error": "Something broke on my side. Try again in a minute."}, 500)
+
+    def reply(self, status, body, kind, cache="no-store", **headers):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache)
+        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "same-origin")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        for name, value in headers.items():
+            self.send_header(name.replace("_", "-"), value)
+        for cookie in self.set_cookies:
+            self.send_header("Set-Cookie", cookie)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def json(self, result, status=200):
+        self.reply(status, json.dumps(result, ensure_ascii=False).encode(), "application/json; charset=utf-8")
+
+    def go(self, where):
+        self.reply(303, b"", "text/plain", Location=where)
+
+    def cookie(self, name):
+        found = SimpleCookie(self.headers.get("Cookie") or "").get(self.cookie_name(name))
+        return found and found.value
+
+    def cookie_name(self, name):
+        return f"__Host-{name}" if self.hub.url.startswith("https") else name
+
+    def give_cookie(self, name, value, seconds):
+        secure = "; Secure" if self.hub.url.startswith("https") else ""
+        self.set_cookies.append(f"{self.cookie_name(name)}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={seconds}{secure}")
+
+    def address(self):
+        return (self.headers.get("X-Real-IP") or self.client_address[0])[:60]
+
+    def device(self):
+        agent = self.headers.get("User-Agent") or ""
+        kind = next((name for word, name in (("iPhone", "an iPhone"), ("iPad", "an iPad"), ("Android", "an Android phone"), ("Mac OS", "a Mac"), ("Windows", "a Windows computer"), ("Linux", "a Linux computer")) if word in agent), "a device")
+        browser = next((name for word, name in (("Edg/", "Edge"), ("Firefox", "Firefox"), ("Chrome", "Chrome"), ("Safari", "Safari")) if word in agent), "")
+        return f"{kind}{f' ({browser})' if browser else ''}"
+
+    def session(self):
+        found = signin.session(self.cookie("kb"))
+        if found is None:
+            raise Refuse(401, "Please sign in again.")
+        return found
+
+    def begin(self, person):
+        """Signed in: a fresh session, and the old one of this browser is gone."""
+        signin.end_session(self.cookie("kb"))
+        self.give_cookie("kb", signin.begin_session(person, self.device()), signin.SESSION_DAYS * 86400)
+
+    def body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        if not 0 <= length <= LARGEST:
+            self.close_connection = True
+            raise Refuse(413, "That's too big to carry.")
+        raw = self.rfile.read(length)
+        if not (self.headers.get("Content-Type") or "").startswith("application/json"):
+            raise Refuse(415, "That didn't work. Try again.")
+        origin = self.headers.get("Origin")
+        if origin and origin != self.hub.url:
+            raise Refuse(403, "That came from another site.")
+        asked = json.loads(raw or b"{}")
+        if not isinstance(asked, dict):
+            raise Refuse(400, "That didn't work. Try again.")
+        return asked
+
+    # ------------------------------------------------------------ pages and files
+
+    def get(self):
+        parts = urlsplit(self.path)
+        path, query = parts.path, {key: values[0] for key, values in parse_qs(parts.query).items()}
+        if path == "/":
+            return self.page("app.html" if signin.session(self.cookie("kb")) else "in.html")
+        if re.fullmatch(r"/(join/[\w-]+|in)", path):
+            return self.page("in.html")
+        if path.startswith("/tg/"):
+            return self.page("tg.html")
+        if path in ("/about", "/privacy"):
+            return self.page(f"{path[1:]}.html")
+        if path in ("/google/in", "/google/join", "/google/connect"):
+            return self.to_google(path.rsplit("/", 1)[1], query)
+        if path == "/google/callback":
+            return self.from_google(query)
+        if path.startswith("/api/"):
+            return self.api_get(path[5:], query)
+        return self.file(path)
+
+    def page(self, name):
+        self.reply(200, (PAGES / name).read_bytes(), "text/html; charset=utf-8", "no-cache")
+
+    def file(self, path):
+        full = (PAGES / path.lstrip("/")).resolve()
+        if not re.fullmatch(r"/[\w./-]+\.\w+", path) or path.endswith(".html") or not full.is_relative_to(PAGES.resolve()) or not full.is_file():
+            return self.reply(404, b"Not found", "text/plain")
+        stat = full.stat()
+        tag = f'"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
+        cache = "public, max-age=604800" if path.startswith(("/img/", "/fonts/")) else "no-cache"
+        if self.headers.get("If-None-Match") == tag:
+            return self.reply(304, b"", "text/plain", cache, ETag=tag)
+        self.reply(200, full.read_bytes(), mimetypes.guess_type(full.name)[0] or "application/octet-stream", cache, ETag=tag)
+
+    # ------------------------------------------------------------ signing in
+
+    def to_google(self, purpose, query):
+        """in: who are you; join: with an invite; connect: also Gmail and Calendar, for the person who is signed in."""
+        if not signin.google_client():
+            raise signin.SignInError("Signing in with Google isn't set up on this server yet.")
+        data = {"purpose": purpose, "invite": query.get("invite", ""), "back": query.get("back", "")[:60]}
+        if purpose == "connect":
+            data["person"] = self.session()["person"]
+        browser = secrets.token_urlsafe(24)
+        self.give_cookie("kb-google", browser, 900)
+        state = self.hub.codes.put(None, "google", {**data, "browser": signin.digest(browser)}, 900)
+        self.go(signin.google_url(state, f"{self.hub.url}/google/callback", more=purpose == "connect"))
+
+    def from_google(self, query):
+        found = self.hub.codes.take(query.get("state"), ("google",))
+        if not found or found[1]["browser"] != signin.digest(self.cookie("kb-google") or ""):
+            return self.go("/in?say=late")
+        data = found[1]
+        home = "/#/setup" if data["back"] == "setup" else "/#/me"
+        if "code" not in query:
+            return self.go(f"{home}/google-no" if data["purpose"] == "connect" else "/in?say=google-no")
+        who = signin.google_answer(query["code"], f"{self.hub.url}/google/callback")
+        if data["purpose"] == "connect":
+            return self.connect_google(data["person"], who, home)
+        if data["purpose"] == "join":
+            person = self.use_invite(data["invite"], who["name"], lambda person: signin.add_login(person, "google", who["sub"], who["email"]))
+            self.begin(person)
+            return self.go("/")
+        person = signin.person_of("google", who["sub"])
+        if person is None:
+            return self.go("/in?say=google-unknown")
+        self.begin(person)
+        self.go("/")
+
+    def connect_google(self, person, who, home):
+        if self.session()["person"] != person:
+            raise Refuse(403, "That was for someone else.")
+        if not who["refresh_token"]:
+            return self.go(f"{home}/google-no")
+        client = signin.google_client()
+        self.hub.desk(person, "google", {"client_id": client["client_id"], "client_secret": client["client_secret"], "refresh_token": who["refresh_token"]})
+        owner = signin.person_of("google", who["sub"])
+        if owner is None:
+            signin.add_login(person, "google", who["sub"], who["email"])
+        store.put_state(person, "google", {"email": who["email"], "missing": who["missing"], "at": time.time()})
+        self.go(f"{home}/google-{'part' if who['missing'] else 'yes'}")
+
+    def use_invite(self, code, name, add_login):
+        """The person an invite is for: made now when they are new. The invite is used up only when the login worked."""
+        found = self.hub.codes.look(code, ("invite",))
+        if not found:
+            raise signin.SignInError("This invite has been used or has run out. Ask for a new one.")
+        person = found[1]["person"]
+        if person:
+            add_login(person)
+        else:
+            person = self.hub.new_person(name or found[1]["name"] or "Friend")
+            try:
+                add_login(person)
+            except signin.SignInError:
+                store.run("DELETE FROM people WHERE id = ?", person)
+                (store.HOME / "requests" / person).unlink(missing_ok=True)
+                raise
+        self.hub.codes.take(code, ("invite",))
+        return person
+
+    def open_door(self, path, asked):
+        """The calls that need no session. Returns False when `path` is not one of them."""
+        if path == "signin":
+            self.begin(signin.with_password(str(asked.get("email", "")), str(asked.get("password", "")), self.address()))
+            return self.json({"ok": True})
+        if path == "join/look":
+            found = self.hub.codes.look(str(asked.get("code")), ("invite",))
+            if not found:
+                raise signin.SignInError("This invite has been used or has run out. Ask for a new one.")
+            person = found[1]["person"] and store.person(found[1]["person"])
+            return self.json({"name": person["name"] if person else found[1]["name"], "known": bool(person), "google": bool(signin.google_client())})
+        if path == "join":
+            name, email, password = (str(asked.get(key) or "").strip() for key in ("name", "email", "password"))
+            signin.check_new_password(email, password)
+            person = self.use_invite(str(asked.get("code")), name, lambda person: signin.set_password(person, email, password))
+            self.begin(person)
+            return self.json({"ok": True})
+        if path == "ways":
+            return self.json({"google": bool(signin.google_client()), "telegram": self.hub.telegram.name if self.hub.telegram else None})
+        if path == "telegram/begin":
+            if not self.hub.telegram or not self.hub.telegram.name:
+                raise signin.SignInError("Telegram isn't set up on this server.")
+            browser, number = secrets.token_urlsafe(24), str(secrets.randbelow(90) + 10)
+            self.give_cookie("kb-telegram", browser, 600)
+            code = self.hub.codes.put(None, "telegram-in", {"browser": browser, "number": number, "device": self.device()}, 600)
+            return self.json({"link": f"https://t.me/{self.hub.telegram.name}?start={code}", "number": number})
+        if path == "telegram/wait":
+            found = self.hub.codes.take(self.cookie("kb-telegram"), ("telegram-ok",))
+            if found:
+                self.begin(found[1]["person"])
+            return self.json({"in": bool(found)})
+        if path == "telegram/app":  # opened inside Telegram, which vouches for the account
+            chat = self.hub.telegram and verify_app(self.hub.telegram.token, str(asked.get("data") or ""))
+            link = chat and store.one("SELECT person FROM telegram_links WHERE chat = ?", chat)
+            if not link:
+                raise signin.SignInError("I don't know this Telegram account yet. Open the app in your browser and pick Connect Telegram.")
+            current = signin.session(self.cookie("kb"))
+            if not current or current["person"] != link["person"]:
+                self.begin(link["person"])
+            return self.json({"ok": True})
+        return False
+
+    # ------------------------------------------------------------ the API
+
+    def api_get(self, path, query):
+        session = self.session()
+        person, hub = session["person"], self.hub
+        if path == "all":
+            return self.json(self.everything(person, session))
+        if path == "pulse":
+            return self.json({**hub.desk(person, "chat", {"after": int(query.get("after") or 0)}), "stamp": self.stamp(person)} if self.settled(person) else {"state": store.person(person)["state"]})
+        if path == "chat":
+            return self.json(hub.desk(person, "chat", {"after": int(query.get("after") or 0)}))
+        if path == "status":
+            return self.json(hub.desk(person, "status", {"fresh": query.get("fresh") == "1"}))
+        if path == "notice":  # what a notification says, asked by the device itself
+            waiting = hub.waiting(person)
+            return self.json({"title": f"{waiting} waiting for your yes" if waiting else "Something new", "body": self.newest(person)})
+        if re.fullmatch(r"made/[\w.-]+", path):
+            kind = mimetypes.guess_type(path)[0] or "application/octet-stream"
+            extra = {"Content_Disposition": f'attachment; filename="{re.sub(r"[^\w. -]", "", query["name"])[:80]}"'} if "name" in query else {}
+            return self.reply(200, hub.desk(person, path), kind, "private, max-age=600", **extra)
+        if re.fullmatch(r"look/[\w-]+", path):
+            return self.reply(200, hub.desk(person, path), "image/png", "private, max-age=86400")
+        self.json({"error": "no such thing"}, 404)
+
+    def settled(self, person):
+        return store.person(person)["state"] != "new"
+
+    def everything(self, person, session):
+        row = store.person(person)
+        mine = {"me": {"id": person, "name": row["name"], "owner": bool(row["owner"]), "state": row["state"], "problem": row["problem"], "csrf": session["csrf"],
+                       "logins": [{"kind": login["kind"], "label": login["label"]} for login in store.every("SELECT kind, label FROM logins WHERE person = ?", person)],
+                       "telegram": bool(store.one("SELECT 1 FROM telegram_links WHERE person = ? AND chat IS NOT NULL", person)), "policy": ledger.policy(person)},
+                "state": store.get_state(person), "push": push.public_key(), "ways": {"google": bool(signin.google_client()), "telegram": self.hub.telegram.name if self.hub.telegram else None}}
+        if row["owner"]:
+            mine["people"] = [{"id": other["id"], "name": other["name"], "state": other["state"]} for other in store.people() if other["id"] != person]
+        if row["state"] == "new":
+            return mine
+        events = self.events(person)
+        behind = [event["card"]["job"]["id"] for event in events if event["card"].get("job")]
+        applications = [{"id": event["id"], "body": event["body"]} for event in events if event["kind"] == "apply" and event["body"] and event["state"] == "proposed"]
+        return {**mine, "events": events, "stamp": self.stamp(person), **self.hub.desk(person, "data", {"jobs": behind, "applications": applications})}
+
+    def events(self, person):
+        """What waits, and what was decided lately, newest first."""
+        since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - PAST_DAYS * 86400))
+        found = ledger.list(person)["events"]
+        return [event for event in found if event["direction"] == "out" and event["kind"] != "test"
+                and (event["state"] == "proposed" or event["state"] in DECISIONS) and event["created_at"] > since]
+
+    def stamp(self, person):
+        """Changes whenever anything about a request does."""
+        return signin.digest(json.dumps([[event["id"], event["state"], event["started_at"]] for event in self.events(person)]))[:12]
+
+    def newest(self, person):
+        waiting = [event for event in self.events(person) if event["state"] == "proposed"]
+        if not waiting:
+            return "Your pigeon has something to tell you."
+        event = waiting[0]
+        return (event["reason"] or event["summary"] or "Open the app to read it.")[:160]
+
+    def post(self):
+        path = urlsplit(self.path).path.removeprefix("/api/")
+        asked = self.body()
+        if self.open_door(path, asked) is not False:
+            return
+        session = self.session()
+        if not secrets.compare_digest(self.headers.get("X-Kabootar") or "", session["csrf"]):
+            raise Refuse(403, "This page is old. Reload it.")
+        self.json(self.api_post(path, asked, session["person"]) or {"ok": True})
+
+    def api_post(self, path, asked, person):
+        hub = self.hub
+        if path == "decide":
+            return {"event": hub.decide(person, int(asked["id"]), bool(asked["yes"]), "app", asked.get("body"), asked.get("subject"))}
+        if path == "undecide":
+            return {"event": hub.undecide(person, int(asked["id"]))}
+        if path == "own":
+            return {"event": hub.send_own(person, str(asked["kind"]), asked["contact"], str(asked["body"]), str(asked["reason"])[:300], clean_card(asked["card"]), asked.get("subject"))}
+        if path == "again":
+            return hub.again(person, int(asked["id"]))
+        if path == "prepare":
+            job = int(asked["job"])
+            hub.desk(person, "job", {"id": job, "act": "save"})
+            return hub.desk(person, "wake", {"id": f"prepare-{job}-{int(time.time() // 3600)}", "note": (
+                f"In the app, the person asked you to prepare an application for job {job}. Load the apply skill and do it now: tailored resume, every form field, then `jh act propose --kind apply`. "
+                "If the posting closed, or something only they know is missing, say so in one short message.")})
+        if path == "state":
+            key, value = asked["key"], asked["value"]
+            if key not in REMEMBERED or len(json.dumps(value)) > LARGEST_STATE:
+                raise Refuse(400, "I can't keep that.")
+            return store.put_state(person, key, value)
+        if path == "policy":
+            return self.change_policy(person, asked)
+        if path == "push":
+            if not push.known(str(asked["endpoint"])):
+                raise Refuse(400, "This browser's notifications don't work with me.")
+            store.run("DELETE FROM push WHERE endpoint = ?", asked["endpoint"])
+            return store.run("INSERT INTO push VALUES (?, ?)", asked["endpoint"], person) and {}
+        if path == "push/off":
+            return store.run("DELETE FROM push WHERE endpoint = ? AND person = ?", asked["endpoint"], person) and {}
+        if path == "telegram/link":
+            if not hub.telegram or not hub.telegram.name:
+                raise signin.SignInError("Telegram isn't set up on this server.")
+            hub.telegram_link(person)
+            return {"link": f"https://t.me/{hub.telegram.name}?start={hub.codes.put(None, 'telegram-link', {'person': person}, 1800)}"}
+        if path == "password":
+            return signin.set_password(person, str(asked["email"]), str(asked["password"]))
+        if path == "signout":
+            signin.end_session(self.cookie("kb"))
+            return self.give_cookie("kb", "", 0)
+        if path == "signout/others":
+            return store.run("DELETE FROM sessions WHERE person = ? AND token_hash != ?", person, signin.digest(self.cookie("kb"))) and {}
+        if path == "invite":
+            if not store.person(person)["owner"]:
+                raise Refuse(403, "Only the owner can invite people.")
+            who = asked.get("person")
+            if who and not store.person(who):
+                raise Refuse(404, "I don't know them.")
+            return {"link": hub.invite(who or None, str(asked.get("name") or "")[:60])}
+        if path == "begin":  # the last step of the setup
+            hub.desk(person, "begin", {"answers": asked["answers"]})
+            return store.set_person(person, state="ready")
+        if path in ("say", "site", "upload", "ask", "job", "settings", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/show", "doc/word"):
+            return hub.desk(person, path, asked)
+        raise Refuse(404, "no such thing")
+
+    def change_policy(self, person, asked):
+        """How much the bot may do without asking. The first words to anyone, money and anything public always ask."""
+        own = json.loads(store.person(person)["policy"])
+        for kind, mode in (asked.get("modes") or {}).items():
+            if mode not in ("ask", "auto") or not re.fullmatch(r"[a-z_]{3,30}", kind):
+                raise Refuse(400, "I don't know that setting.")
+            own.setdefault("modes", {})[kind] = mode
+        for kind, cap in (asked.get("caps") or {}).items():
+            own.setdefault("caps", {})[str(kind)[:30]] = max(0, min(50, int(cap)))
+        store.set_person(person, policy=json.dumps(own))
+        return {"policy": ledger.policy(person)}
+
+    def log_message(self, *args):
+        pass
+
+
+def clean_card(card):
+    """Only the facts the app shows, from what it sent."""
+    kept = {key: str(card[key])[:300] for key in ("who", "title", "company", "url", "connected") if card.get(key)}
+    if isinstance(card.get("job"), dict):
+        kept["job"] = {key: card["job"].get(key) for key in ("id", "title", "company", "url", "fit")}
+    if card.get("contact"):
+        kept["contact"] = int(card["contact"])
+    return kept
+
+
+def serve(hub, port, address="127.0.0.1"):
+    Web.hub = hub
+    server = ThreadingHTTPServer((address, port), Web)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, name="web", daemon=True).start()
+    return server

@@ -5,6 +5,7 @@ import shlex
 import subprocess
 from datetime import timedelta
 
+from jh import remote
 from jh.shared import UsageError, open_db, require_workspace
 from jh.timeutil import iso, utc_now
 
@@ -83,6 +84,10 @@ def cmd_due(args):
             "proposals": proposal_rows(conn, iso(now + timedelta(hours=6))),
             "overdue_invoices": invoice_rows(conn, iso(now)),
         }
+    if remote.on():
+        soon = iso(now + timedelta(hours=6))
+        result["proposals"] = [{"event_id": row["id"], **{key: row[key] for key in ("kind", "target", "summary", "expires_at")}}
+                               for row in remote.call("list", state="proposed")["events"] if iso(now) < row["expires_at"] <= soon]
     result["count"] = sum(len(items) for items in result.values())
     if args.wake and result["count"]:
         run_wake(summarize(result))

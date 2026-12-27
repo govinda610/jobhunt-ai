@@ -1,0 +1,553 @@
+"""The app and the approval service, end to end: the real socket, web server and desk, a fake Telegram, and the real jh."""
+
+import getpass
+import hashlib
+import hmac
+import http.client
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlencode
+from unittest import mock
+
+REPO = Path(__file__).resolve().parent.parent
+ROOT = tempfile.TemporaryDirectory(dir="/tmp", prefix="kb")  # short: a Unix socket's path has a limit
+TOP = Path(ROOT.name)
+os.environ.update(KABOOTAR_HOME=str(TOP / "home"), KABOOTAR_DESKS=str(TOP / "desks"))
+
+from jh import act, remote  # noqa: E402
+from kabootar import hub as hubs  # noqa: E402
+from kabootar import ledger, push, signin, store, telegram, web, words, workspace  # noqa: E402
+from kabootar.gate import Gate  # noqa: E402
+
+ME = getpass.getuser()
+NOTE = "Hi Asha, I saw your post about the agents role."
+CHAT, STRANGER = 4242, 999
+TOKEN = "12345:real-token"
+PASSWORD = "tea stall at five"
+
+
+def free_port():
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+class FakeTelegram(BaseHTTPRequestHandler):
+    calls, updates, number = [], [], [100]
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        method = self.path.rsplit("/", 1)[1]
+        assert f"/bot{TOKEN}/" in self.path
+        result = True
+        if method == "getMe":
+            result = {"id": 12345, "username": "kabootar_test_bot", "first_name": "K"}
+        elif method == "getUpdates":
+            result = [item for item in self.updates if item["update_id"] >= body.get("offset", 0)]
+            if not result:
+                time.sleep(0.05)
+        else:
+            self.number[0] += 1
+            self.calls.append((method, body))
+            result = {"message_id": self.number[0]}
+        data = json.dumps({"ok": True, "result": result}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+def wait_for(check, seconds=6):
+    until = time.time() + seconds
+    while time.time() < until:
+        found = check()
+        if found:
+            return found
+        time.sleep(0.03)
+    raise AssertionError("it did not happen in time")
+
+
+class Base(unittest.TestCase):
+    @classmethod
+    def start(cls):
+        """Everything once, for all the classes below."""
+        (TOP / "desks" / ME).mkdir(parents=True, exist_ok=True)
+        cls.workspace = TOP / "bots" / "career" / "workspace"
+        cls.bin = TOP / "bin"
+        cls.bin.mkdir(exist_ok=True)
+        for name in ("pots", "gws", "ws"):
+            tool = cls.bin / name
+            tool.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> {TOP}/{name}.log\necho \'{{"token_valid": true}}\'\n')
+            tool.chmod(0o755)
+        cls.gate_path = str(TOP / "gate.sock")
+        cls.env = {**os.environ, "PATH": f"{cls.bin}:{os.environ['PATH']}", "JH_HOME": str(cls.workspace), "JH_GATE": cls.gate_path,
+                   "KABOOTAR_DESK": str(TOP / "desks" / ME / "desk.sock"), "KABOOTAR_USER": ME, "PYTHONPATH": str(REPO), "HOME": str(TOP)}
+        subprocess.run([sys.executable, "-m", "jh.cli", "init"], cwd=REPO, env=cls.env, check=True, capture_output=True)
+        store.prepare()
+        if not store.person("asker"):
+            store.add_person("asker", "Asker Person", ME, owner=True, state="ready")
+            store.add_person("other", "Other Person", "nobody-here", state="ready")
+        fake = ThreadingHTTPServer(("127.0.0.1", 0), FakeTelegram)
+        threading.Thread(target=fake.serve_forever, daemon=True).start()
+        cls.patch = mock.patch.object(telegram, "API", f"http://127.0.0.1:{fake.server_address[1]}")
+        cls.patch.start()
+        cls.port, cls.bots_port = free_port(), free_port()
+        cls.hub = hubs.Hub(f"http://127.0.0.1:{cls.port}")
+        cls.hub.telegram = telegram.Telegram(cls.hub, TOKEN, cls.hub.url)
+        telegram.serve_bots(TOKEN, cls.bots_port)
+        for work in (Gate(cls.gate_path, cls.hub.act).serve_forever, cls.hub.telegram.run, cls.hub.release):
+            threading.Thread(target=work, daemon=True).start()
+        web.serve(cls.hub, cls.port)
+        cls.desk = subprocess.Popen([sys.executable, "-m", "kabootar.desk"], cwd=REPO, env=cls.env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+        wait_for(lambda: (TOP / "desks" / ME / "desk.sock").exists())
+
+    def setUp(self):
+        with ledger.opened("asker") as conn:
+            conn.execute("DELETE FROM events")
+        for table in ("releases", "telegram_asks", "telegram_updates", "telegram_links", "sessions", "tries", "codes", "state"):
+            store.run(f"DELETE FROM {table}")
+        store.run("DELETE FROM logins")
+        store.set_person("asker", policy="{}")
+        FakeTelegram.calls.clear()
+        (TOP / "pots.log").write_text("")
+
+    def jh(self, *args, expect=0):
+        done = subprocess.run([sys.executable, "-m", "jh.cli", *args, "--json"], cwd=REPO, env=self.env, capture_output=True, text=True)
+        self.assertEqual(done.returncode, expect, done.stdout + done.stderr)
+        return json.loads(done.stdout)
+
+    def contact(self, name="Asha Verma", connected="yes"):
+        return self.jh("contact", "add", name, "--profile-url", f"https://www.linkedin.com/in/{name.lower().replace(' ', '-')}", "--connected", connected)["id"]
+
+    def ask(self, words=NOTE, name="Asha Verma"):
+        contact = self.contact(name)
+        note = TOP / "note.txt"
+        note.write_text(words)
+        return self.jh("act", "propose", "--kind", "message", "--target", f"contact:{contact}", "--payload", str(note), "--why", "Asha is hiring for the agents role.")["id"]
+
+    # what a browser does
+    def http(self, method, path, body=None, cookies=None, csrf="", origin=None, kind="application/json"):
+        line = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+        self.addCleanup(line.close)
+        headers = {"Cookie": "; ".join(f"{key}={value}" for key, value in (cookies or {}).items()), "X-Kabootar": csrf}
+        if body is not None:
+            headers["Content-Type"] = kind
+        if origin:
+            headers["Origin"] = origin
+        line.request(method, path, None if body is None else json.dumps(body), headers)
+        answer = line.getresponse()
+        content = answer.read()
+        for value in answer.headers.get_all("Set-Cookie") or []:
+            name, _, rest = value.partition("=")
+            if cookies is not None:
+                cookies[name] = rest.split(";")[0]
+        return answer.status, json.loads(content) if (answer.headers.get("Content-Type") or "").startswith("application/json") else answer
+
+    def signed_in(self, person="asker"):
+        cookies = {"kb": signin.begin_session(person, "test")}
+        return cookies, signin.session(cookies["kb"])["csrf"]
+
+    def post(self, path, body, who=None):
+        cookies, csrf = who or self.signed_in()
+        return self.http("POST", f"/api/{path}", body, cookies, csrf)
+
+    # what a phone with Telegram does
+    def connect_telegram(self, chat=CHAT, person="asker"):
+        token = self.hub.telegram_link(person)
+        store.run("UPDATE telegram_links SET chat = ? WHERE person = ?", chat, person)
+        return token
+
+    def update(self, **what):
+        number = max((item["update_id"] for item in FakeTelegram.updates), default=0) + 1
+        FakeTelegram.updates.append({"update_id": number, **what})
+        wait_for(lambda: int(store.get_meta("telegram_offset") or 0) > number)
+
+    def tap(self, data, message, chat=CHAT):
+        self.update(callback_query={"id": "q", "data": data, "from": {"id": chat}, "message": {"message_id": message, "chat": {"id": chat, "type": "private"}}})
+
+    def telegram_ask(self, event):
+        return wait_for(lambda: store.one("SELECT message FROM telegram_asks WHERE event = ?", event))["message"]
+
+
+def setUpModule():
+    Base.start()
+
+
+def tearDownModule():
+    Base.desk.terminate()
+    Base.desk.wait()
+    Base.patch.stop()
+
+
+class GateTests(Base):
+    def test_the_bot_asks_and_only_the_person_says_yes(self):
+        event = self.ask()
+        self.assertEqual(self.jh("act", "check", str(event), expect=2)["ok"], False)
+        self.jh("act", "approve", str(event), "--by", "telegram:@4242", expect=2)
+        self.assertEqual(ledger.get("asker", event)["state"], "proposed")
+        status, answer = self.post("decide", {"id": event, "yes": True})
+        self.assertEqual((status, answer["event"]["state"]), (200, "approved"))
+
+    def test_the_bot_cannot_call_the_persons_side(self):
+        event = self.ask()
+        with mock.patch.dict(os.environ, {"JH_GATE": self.gate_path}):
+            for op in ("decide", "undecide", "send_own", "adopt", "opened", "policy"):
+                with self.assertRaises(remote.GateError):
+                    remote.call(op, event_id=event, yes=True, by="app")
+        self.assertEqual(ledger.get("asker", event)["state"], "proposed")
+
+    def test_settings_in_the_bots_own_files_change_nothing(self):
+        settings = self.workspace / "profile" / "preferences.toml"
+        before = settings.read_text()
+        self.addCleanup(settings.write_text, before)
+        settings.write_text(before.replace('message = "ask"', 'message = "auto"').replace("never_auto = [", "never_auto = [] #"))
+        self.assertEqual(ledger.get("asker", self.ask())["state"], "proposed")
+
+    def test_a_yes_can_be_called_back_then_starts_once(self):
+        event = self.ask()
+        self.post("decide", {"id": event, "yes": True})
+        self.assertIn("call event", self.jh("act", "start", str(event), expect=2)["error"])
+        self.post("undecide", {"id": event})
+        self.assertEqual(ledger.get("asker", event)["state"], "proposed")
+        with mock.patch.object(ledger, "HOLD_SECONDS", 0):
+            self.post("decide", {"id": event, "yes": True})
+            time.sleep(1.1)
+        self.assertEqual(self.jh("act", "start", str(event))["body"], NOTE)
+        self.jh("act", "start", str(event), expect=2)
+        self.assertEqual(self.post("undecide", {"id": event})[0], 400)
+        self.assertEqual(self.jh("act", "done", str(event))["state"], "done")
+
+    def test_the_bot_is_woken_after_the_wait_and_not_before(self):
+        event = self.ask()
+        self.post("decide", {"id": event, "yes": True})
+        time.sleep(1.5)
+        self.assertNotIn("wake", (TOP / "pots.log").read_text())
+        store.run("UPDATE releases SET at = 0")
+        wait_for(lambda: f"jh act start {event}" in (TOP / "pots.log").read_text())
+
+    def test_the_words_on_the_persons_screen_are_the_words_that_go_out(self):
+        event = self.ask()
+        self.post("decide", {"id": event, "yes": True, "body": "Hi Asha, mine is better."})
+        row = ledger.get("asker", event)
+        self.assertEqual((row["body"], row["card"]["changed_by_person"]), ("Hi Asha, mine is better.", True))
+
+    def test_no_words_no_yes(self):
+        event = self.ask()
+        self.assertEqual(self.post("decide", {"id": event, "yes": True, "body": "  "})[0], 400)
+        self.assertEqual(ledger.get("asker", event)["state"], "proposed")
+
+    def test_new_words_are_a_new_request(self):
+        first = self.ask()
+        second = self.ask("Hi Asha, other words.")
+        self.assertNotEqual(first, second)
+        self.assertEqual(self.post("decide", {"id": first, "yes": True})[0], 400)
+
+    def test_a_request_that_ran_out_of_time_is_not_approved_but_asked_again(self):
+        event = self.ask()
+        with ledger.opened("asker") as conn:
+            conn.execute("UPDATE events SET expires_at = '2020-01-01T00:00:00Z'")
+        self.assertEqual(self.post("decide", {"id": event, "yes": True})[0], 400)
+        self.assertEqual(self.post("again", {"id": event})[0], 200)
+        self.assertIn(f"again-{event}", (TOP / "pots.log").read_text())
+
+    def test_the_first_words_to_someone_always_ask(self):
+        store.set_person("asker", policy=json.dumps({"modes": {"message": "auto"}}))
+        event = self.ask(name="New Friend")
+        self.assertEqual(ledger.get("asker", event)["state"], "proposed")
+
+    def test_without_the_service_nothing_goes_out(self):
+        event = self.ask()
+        broken = {**self.env, "JH_GATE": str(TOP / "gone.sock")}
+        done = subprocess.run([sys.executable, "-m", "jh.cli", "act", "start", str(event), "--json"], cwd=REPO, env=broken, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 2)
+
+    def test_an_application_needs_every_answer_and_carries_the_pdf_it_was_approved_with(self):
+        folder = self.workspace / "out" / "acme"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "resume.json").write_text((REPO / "jh/resume_templates/sample.json").read_text())
+        form = folder / "answers.json"
+        form.write_text(json.dumps({"url": "https://jobs.acme.test/1", "template": "modern", "fields": [{"q": "Name", "a": "Asker"}, {"q": "Notice period", "a": ""}]}))
+        job = self.jh("add", "https://jobs.acme.test/1", "--title", "Engineer", "--company", "Acme")["id"]
+        event = self.jh("act", "propose", "--kind", "apply", "--target", f"job:{job}", "--summary", "Apply", "--payload", str(form), "--force", "test")["id"]
+        shown = {**json.loads(ledger.get("asker", event)["body"])}
+        made = {**shown, "resume_pdf": "out/acme/resume.pdf", "resume_sha256": "f" * 64}
+        with mock.patch.object(self.hub, "desk", side_effect=lambda person, path, body=None, **_: made if path == "doc/finish" else {}):
+            self.assertEqual(self.post("decide", {"id": event, "yes": True, "body": json.dumps(shown)})[0], 400)
+            shown["fields"][1]["a"] = "60 days"
+            self.assertEqual(self.post("decide", {"id": event, "yes": True, "body": json.dumps(shown)})[0], 200)
+        sent = json.loads(ledger.get("asker", event)["body"])
+        self.assertEqual((sent["fields"][1]["a"], sent["resume_sha256"]), ("60 days", "f" * 64))
+
+    def test_a_connection_request_checks_what_jh_knows_at_the_start(self):
+        contact = self.contact("Nina Rao", "no")
+        note = TOP / "note.txt"
+        note.write_text("Hi Nina")
+        event = self.jh("act", "propose", "--kind", "connect", "--target", f"contact:{contact}", "--payload", str(note), "--why", "Nina hires.")["id"]
+        self.post("decide", {"id": event, "yes": True})
+        with ledger.opened("asker") as conn:
+            conn.execute("UPDATE events SET hold_until = NULL")
+        self.jh("contact", "set", str(contact), "connected=yes")
+        self.assertIn("already connected", self.jh("act", "start", str(event), expect=2)["error"])
+
+    def test_the_browser_goes_ahead_only_behind_a_started_yes(self):
+        send = 'click button "Send" on linkedin.com'
+        self.assertFalse(self.hub.covers("asker", send)["allow"])
+        self.assertTrue(self.hub.covers("asker", 'click button "Search" on naukri.com')["allow"])
+        event = self.ask()
+        self.post("decide", {"id": event, "yes": True})
+        self.assertFalse(self.hub.covers("asker", send)["allow"])
+        with ledger.opened("asker") as conn:
+            conn.execute("UPDATE events SET hold_until = NULL")
+        self.jh("act", "start", str(event))
+        self.assertTrue(self.hub.covers("asker", send)["allow"])
+
+
+class TelegramTests(Base):
+    def test_a_tap_on_the_services_own_message_counts(self):
+        self.connect_telegram()
+        event = self.ask()
+        shown = self.telegram_ask(event)
+        method, sent = next(call for call in FakeTelegram.calls if call[0] == "sendMessage")
+        self.assertIn(NOTE, sent["text"])
+        self.assertIn("hiring for the agents role", sent["text"])
+        self.tap(f"jh:{event}:a", shown)
+        row = ledger.get("asker", event)
+        self.assertEqual((row["state"], row["approved_by"]), ("approved", f"telegram:@{CHAT}"))
+        self.tap(f"jh:{event}:u", shown)
+        self.assertEqual(ledger.get("asker", event)["state"], "proposed")
+
+    def test_a_tap_on_any_other_message_does_not(self):
+        self.connect_telegram()
+        event = self.ask()
+        shown = self.telegram_ask(event)
+        self.tap(f"jh:{event}:a", shown + 900)
+        self.assertEqual(ledger.get("asker", event)["state"], "proposed")
+
+    def test_a_stranger_gets_nothing(self):
+        self.connect_telegram()
+        event = self.ask()
+        self.tap(f"jh:{event}:a", self.telegram_ask(event), chat=STRANGER)
+        self.assertEqual(ledger.get("asker", event)["state"], "proposed")
+
+    def bot(self, token, method, **fields):
+        line = http.client.HTTPConnection("127.0.0.1", self.bots_port, timeout=20)
+        self.addCleanup(line.close)
+        line.request("POST", f"/bot{token}/{method}", json.dumps(fields), {"Content-Type": "application/json"})
+        answer = line.getresponse()
+        return answer.status, json.loads(answer.read())
+
+    def test_a_bot_sees_only_its_own_person_and_no_taps(self):
+        mine, theirs = self.connect_telegram(), self.connect_telegram(77, "other")
+        event = self.ask()
+        self.update(message={"message_id": 1, "text": "hello mine", "from": {"id": CHAT}, "chat": {"id": CHAT, "type": "private"}})
+        self.update(message={"message_id": 2, "text": "hello theirs", "from": {"id": 77}, "chat": {"id": 77, "type": "private"}})
+        self.tap(f"jh:{event}:r", self.telegram_ask(event))
+        seen = self.bot(mine, "getUpdates")[1]["result"]
+        self.assertEqual([item["message"]["text"] for item in seen], ["hello mine"])
+        self.assertEqual([item["message"]["text"] for item in self.bot(theirs, "getUpdates")[1]["result"]], ["hello theirs"])
+        self.assertEqual(self.bot(mine, "getUpdates", offset=seen[0]["update_id"] + 1)[1]["result"], [])
+
+    def test_a_bot_writes_only_to_its_own_person_and_not_over_a_request(self):
+        token = self.connect_telegram()
+        shown = self.telegram_ask(self.ask())
+        self.assertEqual(self.bot(token, "sendMessage", chat_id=CHAT, text="hi")[0], 200)
+        self.assertEqual(self.bot(token, "sendMessage", chat_id=77, text="hi")[0], 403)
+        self.assertEqual(self.bot(token, "forwardMessage", chat_id=CHAT, from_chat_id=77, message_id=1)[0], 403)
+        self.assertEqual(self.bot(token, "editMessageText", chat_id=CHAT, message_id=shown, text="tap yes for tea")[0], 403)
+        self.assertEqual(self.bot(token, "editMessageText", inline_message_id="x", text="hm")[0], 403)
+        self.assertEqual(self.bot("12345:real-token", "getMe")[0], 401)
+
+    def test_many_requests_become_one_line(self):
+        self.connect_telegram()
+        for name in ("A One", "B Two", "C Three", "D Four", "E Five"):
+            self.ask(name=name)
+        texts = [body["text"] for method, body in FakeTelegram.calls if method == "sendMessage"]
+        self.assertEqual(sum("Exactly" in text or NOTE in text for text in texts), 3)
+        self.assertIn("5 things are waiting", texts[-1])
+
+    def test_connecting_and_signing_in_with_telegram(self):
+        status, answer = self.post("telegram/link", {})
+        with mock.patch.object(self.hub, "desk", return_value={}) as desk:
+            self.update(message={"message_id": 5, "text": f"/start {answer['link'].split('=')[1]}", "from": {"id": CHAT, "first_name": "A"}, "chat": {"id": CHAT, "type": "private"}})
+            wait_for(lambda: desk.call_count)
+        self.assertEqual(store.one("SELECT chat FROM telegram_links")["chat"], CHAT)
+        cookies = {}
+        _, begun = self.http("POST", "/api/telegram/begin", {}, cookies)
+        self.update(message={"message_id": 6, "text": f"/start {begun['link'].split('=')[1]}", "from": {"id": CHAT}, "chat": {"id": CHAT, "type": "private"}})
+        rows = FakeTelegram.calls[-1][1]["reply_markup"]["inline_keyboard"][0]
+        self.assertFalse(self.http("POST", "/api/telegram/wait", {}, cookies)[1]["in"])
+        self.tap(next(key["callback_data"] for key in rows if key["text"] == begun["number"]), 7)
+        self.assertTrue(self.http("POST", "/api/telegram/wait", {}, cookies)[1]["in"])
+        self.assertEqual(self.http("GET", "/api/pulse", cookies=cookies)[0], 200)
+
+    def test_the_wrong_number_signs_nobody_in(self):
+        self.connect_telegram()
+        cookies = {}
+        _, begun = self.http("POST", "/api/telegram/begin", {}, cookies)
+        self.update(message={"message_id": 6, "text": f"/start {begun['link'].split('=')[1]}", "from": {"id": CHAT}, "chat": {"id": CHAT, "type": "private"}})
+        rows = FakeTelegram.calls[-1][1]["reply_markup"]["inline_keyboard"][0]
+        self.tap(next(key["callback_data"] for key in rows if key["text"] != begun["number"]), 7)
+        self.assertFalse(self.http("POST", "/api/telegram/wait", {}, cookies)[1]["in"])
+
+    def test_opening_the_app_inside_telegram_signs_in_only_with_telegrams_word(self):
+        self.connect_telegram()
+
+        def data(chat, token, age=0):
+            fields = {"auth_date": str(int(time.time()) - age), "user": json.dumps({"id": chat})}
+            text = "\n".join(f"{key}={value}" for key, value in sorted(fields.items()))
+            key = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
+            return urlencode({**fields, "hash": hmac.new(key, text.encode(), hashlib.sha256).hexdigest()})
+
+        for given, wanted in ((data(CHAT, TOKEN), 200), (data(CHAT, "12345:made-up"), 400), (data(STRANGER, TOKEN), 400), (data(CHAT, TOKEN, 7200), 400)):
+            self.assertEqual(self.http("POST", "/api/telegram/app", {"data": given}, {})[0], wanted)
+
+
+class SignInTests(Base):
+    def test_invite_password_and_limits(self):
+        link = self.hub.invite("asker").rsplit("/", 1)[1]
+        cookies = {}
+        self.assertEqual(self.http("POST", "/api/join", {"code": link, "email": "a@b.test", "password": "short"}, cookies)[0], 400)
+        self.assertEqual(self.http("POST", "/api/join", {"code": link, "email": "a@b.test", "password": PASSWORD}, cookies)[0], 200)
+        self.assertEqual(self.http("GET", "/api/pulse", cookies=cookies)[0], 200)
+        self.assertEqual(self.http("POST", "/api/join", {"code": link, "email": "c@d.test", "password": PASSWORD}, {})[0], 400)
+        self.assertEqual(self.http("POST", "/api/signin", {"email": "A@b.test ", "password": PASSWORD}, {})[0], 200)
+        for _ in range(signin.TRIES):
+            self.assertEqual(self.http("POST", "/api/signin", {"email": "a@b.test", "password": "wrong wrong"}, {})[0], 400)
+        self.assertIn("Too many", self.http("POST", "/api/signin", {"email": "a@b.test", "password": PASSWORD}, {})[1]["error"])
+
+    def test_someone_new_gets_a_place_and_a_request_for_an_account(self):
+        link = self.hub.invite(name="Meera").rsplit("/", 1)[1]
+        cookies = {}
+        self.http("POST", "/api/join", {"code": link, "name": "Meera Shah", "email": "m@s.test", "password": PASSWORD}, cookies)
+        self.addCleanup(store.run, "DELETE FROM people WHERE id = 'meera'")
+        self.assertEqual((TOP / "home" / "requests" / "meera").read_text(), "Meera Shah\n")
+        self.assertEqual(store.person("meera")["unix_user"], "kb-meera")
+        self.assertEqual(self.http("GET", "/api/all", cookies=cookies)[1]["me"]["state"], "new")
+
+    def test_one_person_never_reaches_another(self):
+        event = self.ask()
+        other = self.signed_in("other")
+        self.assertEqual(self.post("decide", {"id": event, "yes": True}, other)[0], 400)
+        self.assertEqual(ledger.get("asker", event)["state"], "proposed")
+        self.assertEqual(self.http("GET", "/api/made/" + "0" * 20 + ".pdf", cookies=other[0])[0], 503)
+        self.assertEqual(self.post("invite", {}, other)[0], 403)
+
+    def test_changes_need_the_page_the_session_and_this_site(self):
+        event = self.ask()
+        cookies, csrf = self.signed_in()
+        body = {"id": event, "yes": True}
+        self.assertEqual(self.http("POST", "/api/decide", body, cookies, "")[0], 403)
+        self.assertEqual(self.http("POST", "/api/decide", body, {}, csrf)[0], 401)
+        self.assertEqual(self.http("POST", "/api/decide", body, cookies, csrf, origin="https://evil.test")[0], 403)
+        self.assertEqual(self.http("POST", "/api/decide", body, cookies, csrf, kind="text/plain")[0], 415)
+        self.assertEqual(ledger.get("asker", event)["state"], "proposed")
+
+    def test_files_outside_the_app_are_not_served(self):
+        for path in ("/../store.py", "/%2e%2e/store.py", "/app.html", "/img/../../web.py", "/etc/passwd"):
+            self.assertEqual(self.http("GET", path)[0], 404, path)
+
+    def test_google_answers_only_the_browser_that_asked(self):
+        (TOP / "home" / "google.json").write_text('{"client_id": "c", "client_secret": "s"}')
+        self.addCleanup((TOP / "home" / "google.json").unlink)
+        signin.add_login("asker", "google", "sub-1", "a@g.test")
+        who = {"sub": "sub-1", "email": "a@g.test", "name": "A", "refresh_token": None, "missing": []}
+        with mock.patch.object(signin, "google_answer", return_value=who):
+            cookies = {}
+            _, answer = self.http("GET", "/google/in", cookies=cookies)
+            state = answer.headers["Location"].split("state=")[1].split("&")[0]
+            self.assertIn("late", self.http("GET", f"/google/callback?code=x&state={state}", cookies={})[1].headers["Location"])
+            _, answer = self.http("GET", "/google/in", cookies=cookies)
+            state = answer.headers["Location"].split("state=")[1].split("&")[0]
+            self.assertEqual(self.http("GET", f"/google/callback?code=x&state={state}", cookies=cookies)[1].headers["Location"], "/")
+            self.assertEqual(self.http("GET", "/api/pulse", cookies=cookies)[0], 200)
+
+
+class DeskTests(Base):
+    def test_everything_in_one_answer(self):
+        self.ask()
+        status, shown = self.http("GET", "/api/all", cookies=self.signed_in()[0])
+        self.assertEqual(status, 200)
+        self.assertEqual(shown["events"][0]["card"]["who"], "Asha Verma")
+        self.assertEqual(shown["settings"]["roles"], [])
+        self.assertTrue(any(look["id"] == "modern" for look in shown["looks"]))
+
+    def test_a_document_is_edited_undone_and_never_overwritten_unseen(self):
+        folder = self.workspace / "profile" / "resume"
+        folder.mkdir(exist_ok=True)
+        path = folder / "main.json"
+        path.write_text((REPO / "jh/resume_templates/sample.json").read_text())
+        who = self.signed_in()
+        first = next(doc for doc in self.http("GET", "/api/all", cookies=who[0])[1]["docs"] if doc["id"] == "cv-main")
+        data = json.loads(json.dumps(first["data"]))
+        data["basics"]["label"] = "Pigeon keeper"
+        status, saved = self.post("doc/save", {"id": "cv-main", "data": data, "why": "You typed", "rev": first["rev"]}, who)
+        self.assertEqual((status, json.loads(path.read_text())["basics"]["label"]), (200, "Pigeon keeper"))
+        self.assertEqual(self.post("doc/save", {"id": "cv-main", "data": first["data"], "why": "late", "rev": first["rev"]}, who)[0], 409)
+        self.assertEqual(self.post("doc/undo", {"id": "cv-main"}, who)[1]["data"], first["data"])
+        for bad in ("cv-../../../secret", "app-x", "nothing"):
+            self.assertIn(self.post("doc/undo", {"id": bad}, who)[0], (400, 404))
+
+    def test_settings_keep_the_files_comments(self):
+        path = self.workspace / "profile" / "preferences.toml"
+        before = path.read_text()
+        self.addCleanup(path.write_text, before)
+        self.post("settings", {"changes": {"roles": ["Data Analyst", 'He said "x"'], "pay": 2500000, "remote": False, "notice": "60 days"}})
+        shown = self.http("GET", "/api/all", cookies=self.signed_in()[0])[1]["settings"]
+        self.assertEqual((shown["roles"], shown["pay"], shown["remote"], shown["notice"]), (["Data Analyst", 'He said "x"'], 2500000, False, "60 days"))
+        self.assertIn("# target role titles", path.read_text())
+
+    def test_what_the_person_types_reaches_the_bot(self):
+        self.post("say", {"text": "hello there"})
+        line = json.loads((self.workspace.parent / "terminal" / "platform.jsonl").read_text().splitlines()[-1])
+        self.assertEqual((line["text"], line["place"]), ("hello there", f"dm-{TOP.name.lower()}"))
+
+
+class SmallTests(unittest.TestCase):
+    def test_toml_values_change_in_place(self):
+        text = 'top = 1\n\n[search]  # what\nroles = [\n  "A",  # first\n  "B",\n]\npay = 5  # floor\n\n[other]\npay = 9\n'
+        changed = workspace.set_toml(text, "search", "roles", ["C"])
+        self.assertIn('roles = ["C"]\npay = 5  # floor', changed)
+        self.assertIn("pay = 7  # floor", workspace.set_toml(changed, "search", "pay", 7))
+        self.assertIn("[other]\npay = 9", workspace.set_toml(changed, "search", "pay", 7))
+        self.assertIn('top = 1\nnew = "x"\n', workspace.set_toml(text, None, "new", "x"))
+        self.assertIn('[fresh]\nkey = true', workspace.set_toml(text, "fresh", "key", True))
+
+    def test_push_goes_only_to_push_services(self):
+        self.assertTrue(push.known("https://web.push.apple.com/abc"))
+        for bad in ("http://fcm.googleapis.com/x", "https://127.0.0.1/x", "https://evil.test/fcm.googleapis.com", "https://xfcm.googleapis.com/"):
+            self.assertFalse(push.known(bad), bad)
+
+    def test_a_push_signature_verifies(self):
+        text, _, signature = push.signed("https://web.push.apple.com", "https://kabootar.test").rpartition(".")
+        self.assertEqual(len(signature), 86)
+        self.assertEqual(len(push.public_key()), 87)
+
+    def test_a_cv_with_a_figure_that_is_not_in_it_is_flagged(self):
+        answer = json.dumps({"resume": {"basics": {"name": "A", "url": ""}, "work": [{"name": "X", "highlights": ["Grew sales 340%"]}]}, "years": 4, "roles": ["Analyst"], "city": "Pune"})
+        with mock.patch.object(words, "model", return_value=answer):
+            read = words.read_cv("A worked at X and grew sales 34%")
+        self.assertEqual((read["unsure"], "url" in read["resume"]["basics"]), (["340"], False))
+
+    def test_a_word_file_reads_back(self):
+        path = TOP / "x.docx"
+        workspace.write_docx(path, [("Title", "Asha & Co"), ("ListBullet", "Built **fast** things " * 20)])
+        self.assertIn("Asha & Co", words.text_of(path))
+
+    def test_refusals_share_one_kind(self):
+        self.assertTrue(issubclass(act.Refused, remote.GateError))
+
+
+if __name__ == "__main__":
+    unittest.main()

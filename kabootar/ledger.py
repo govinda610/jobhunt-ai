@@ -1,0 +1,202 @@
+"""One person's approvals: jh's rules (jh/act.py) over a ledger the bot cannot write.
+
+Asked by the bot through the socket (kabootar/gate.py): propose, check, start, done, withdraw.
+Asked by the person, from the app or a tap in Telegram: decide, undecide, send_own. Only these make a yes."""
+
+import json
+import threading
+import time
+from contextlib import contextmanager
+from datetime import timedelta
+
+from jh import act, db, prefs
+from jh.timeutil import iso, parse, utc_now
+from kabootar import store
+
+HOLD_SECONDS = 30  # how long a yes can be called back before the bot hears of it
+CONNECT_LIMIT = 300  # LinkedIn's limit for the note of a connection request
+OWN_KINDS = ("message", "first_message_known", "referral_ask", "connect", "email_send")
+ASKED_BY_BOT = ("propose", "get", "check", "start", "done", "withdraw", "list", "count")
+LOCK = threading.RLock()  # one decision at a time: a tap in Telegram and a click in the app can come together
+Refused = act.Refused
+
+
+def home(person):
+    """Laid out like a workspace, so jh's own code (the audit) can work on it."""
+    return store.HOME / "ledgers" / person
+
+
+@contextmanager
+def opened(person):
+    folder = home(person)
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with LOCK:
+        conn = db.connect(folder / db.DB_FILENAME)
+        db.migrate(conn)
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
+
+def policy(person):
+    """What this person allows. It lives here, not in the bot's preferences.toml, which the bot can edit."""
+    own = json.loads(store.person(person)["policy"])
+    names = ("modes", "caps", "never_auto", "approval_ttl_hours")
+    merged = {name: own.get(name, prefs.DEFAULTS[name]) for name in names}
+    for table in ("modes", "caps"):
+        merged[table] = {**prefs.DEFAULTS[table], **own.get(table, {})}
+    return merged
+
+
+def shown(row):
+    """An event as the app and the bot read it."""
+    event = dict(row)
+    event["card"] = json.loads(event["card"] or "{}")
+    return event
+
+
+def propose(person, kind, target, summary=None, payload_path=None, body=None, reason=None, card=None):
+    """The bot asks. Returns jh's answer plus `replaced`: the request this one takes the place of."""
+    rules = policy(person)
+    with opened(person) as conn:
+        spoken = conn.execute("SELECT 1 FROM events WHERE target = ? AND state = 'done'", (target,)).fetchone()
+        if kind in act.WORDED and not spoken:
+            rules["modes"][kind] = "ask"  # the first words to anyone always ask, whatever the bot called them
+        before = conn.execute("SELECT id FROM events WHERE idem_key = ? AND state = 'proposed'", (f"{kind}:{target}",)).fetchone()
+        result = act.propose_event(conn, rules, kind, target, summary, payload_path, utc_now(), body, reason, card)
+    if before and before["id"] != result["id"]:
+        result["replaced"] = before["id"]
+    result.pop("callback")
+    result["note"] = ("already answered or waiting" if result["existing"] else
+                      "the person is asked in the app and in Telegram; you are woken when they say yes" if result["needs_approval"]
+                      else "allowed by their settings: jh act start, do it, jh act done")
+    return result
+
+
+def get(person, id):
+    with opened(person) as conn:
+        return shown(act.get_event(conn, int(id)))
+
+
+def check(person, id):
+    with opened(person) as conn:
+        return act.check(conn, int(id))
+
+
+def start(person, id, not_sent=None):
+    with opened(person) as conn:
+        return act.start(conn, policy(person), int(id), not_sent)
+
+
+def done(person, id):
+    with opened(person) as conn:
+        return act.done(conn, int(id))
+
+
+def withdraw(person, id):
+    with opened(person) as conn:
+        result = act.withdraw(conn, int(id))
+    store.run("DELETE FROM releases WHERE person = ? AND event = ?", person, int(id))
+    return result
+
+
+def list(person, state=None, kind=None):  # noqa: A001 - named like the jh command it answers
+    with opened(person) as conn:
+        return {"events": [shown(row) for row in act.list_events(conn, state, kind)["events"]]}
+
+
+def count(person):
+    with opened(person) as conn:
+        return dict(conn.execute("SELECT state, COUNT(*) FROM events GROUP BY state").fetchall())
+
+
+# ---------------------------------------------------------------- the person's side
+
+def decide(person, event_id, yes, by, body=None, subject=None):
+    """The person's yes or no. `body` and `subject` are what was on their screen: if they changed the words, those are
+    the words that go out."""
+    now = utc_now()
+    with opened(person) as conn:
+        row = act.get_event(conn, event_id)
+        act.require_state(row, "proposed")
+        if not yes:
+            act.move(conn, event_id, "proposed", {"state": "rejected", "approved_by": by, "approved_at": iso(now)})
+            return shown(act.get_event(conn, event_id))
+        if now > parse(row["expires_at"]):
+            raise Refused("this request ran out of time: ask for a fresh check first")
+        words, card = final_words(row, body, subject)
+        hold = iso(now + timedelta(seconds=HOLD_SECONDS))
+        act.move(conn, event_id, "proposed", {"state": "approved", "approved_by": by, "approved_at": iso(now), "hold_until": hold,
+                                              "body": words, "card": json.dumps(card, ensure_ascii=False)})
+        store.run("INSERT OR REPLACE INTO releases VALUES (?, ?, ?)", person, event_id, time.time() + HOLD_SECONDS)
+        return shown(act.get_event(conn, event_id))
+
+
+def final_words(row, body, subject):
+    """The text and the facts exactly as approved, with the person's own changes in them."""
+    card = json.loads(row["card"] or "{}")
+    words = row["body"] if body is None else body.strip()
+    if words != row["body"] or (subject is not None and subject.strip() != (card.get("subject") or "")):
+        card["changed_by_person"] = True
+    if subject is not None:
+        card["subject"] = subject.strip()
+    if row["kind"] in act.WORDED and not words:
+        raise Refused("there are no words to send yet")
+    if row["kind"] == "connect" and len(words) > CONNECT_LIMIT:
+        raise Refused(f"LinkedIn allows {CONNECT_LIMIT} characters; this has {len(words)}")
+    if row["kind"] == "email_send" and not card.get("subject"):
+        raise Refused("an email needs a subject")
+    if row["kind"] == "apply" and words:
+        empty = [field["q"] for field in json.loads(words)["fields"] if not str(field.get("a") or "").strip() and not field.get("optional")]
+        if empty:
+            raise Refused(f"still empty: {', '.join(empty[:3])}")
+    return words, card
+
+
+def undecide(person, event_id):
+    """Call a yes back while it is held, or take back a no."""
+    now = utc_now()
+    with opened(person) as conn:
+        row = act.get_event(conn, event_id)
+        if row["state"] == "approved":
+            if row["started_at"] or not row["hold_until"] or now >= parse(row["hold_until"]):
+                raise Refused("too late: it is already on its way")
+        elif row["state"] != "rejected":
+            raise Refused(f"it is {row['state']}: nothing to take back")
+        act.move(conn, event_id, row["state"], {"state": "proposed", "approved_by": None, "approved_at": None, "hold_until": None})
+    store.run("DELETE FROM releases WHERE person = ? AND event = ?", person, event_id)
+
+
+def send_own(person, by, kind, target, body, reason, card, subject=None):
+    """The person starts something themselves (a referral ask from a job): asked and answered in one step."""
+    if kind not in OWN_KINDS:
+        raise Refused(f"{kind} cannot be started from the app")
+    rules = {**policy(person), "modes": {}}
+    with opened(person) as conn:
+        result = act.propose_event(conn, rules, kind, target, reason, None, utc_now(), body.strip(), reason, json.dumps(card, ensure_ascii=False))
+        if result["state"] != "proposed":
+            raise Refused("you already sent this, or it is on its way")
+        return decide(person, result["id"], True, by, body, subject)
+
+
+def due_releases():
+    return store.every("SELECT person, event FROM releases WHERE at <= ?", time.time())
+
+
+def adopt(person, jh_db):
+    """Bring in the outward events of a ledger that lived in the bot's own jh.db, with their ids. Once per person."""
+    import sqlite3
+    source = sqlite3.connect(f"file:{jh_db}?mode=ro", uri=True)
+    source.row_factory = sqlite3.Row
+    with opened(person) as conn:
+        columns = [column[1] for column in conn.execute("PRAGMA table_info(events)")]
+        rows = source.execute("SELECT * FROM events WHERE direction = 'out'").fetchall()
+        for row in rows:
+            values = [row[name] if name in row.keys() else None for name in columns]
+            conn.execute(f"INSERT OR IGNORE INTO events ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})", values)
+        # New ids start well above every id the old ledger could still show in a chat.
+        conn.execute("INSERT OR IGNORE INTO events (id, created_at, direction, kind, state) VALUES (1000, ?, 'in', 'moved_here', 'logged')", (iso(utc_now()),))
+    source.close()
+    return len(rows)

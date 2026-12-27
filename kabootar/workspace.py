@@ -1,0 +1,528 @@
+"""What the app shows from one person's workspace: jobs, people, documents, settings. Read and written as that person."""
+
+import hashlib
+import json
+import re
+import shutil
+import sqlite3
+import subprocess
+import time
+import tomllib
+import zipfile
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+from jh import cdp, cmd_people, prefs, remote, resume, vetting
+from jh import jobs_store as jobs_store
+from jh.shared import UsageError, open_db
+from jh.timeutil import iso, utc_now
+
+YEARS = re.compile(r"(\d+)\s*(?:\+|(?:-|–|to)\s*(\d+))?\s*(?:\+\s*)?(?:years|yrs)", re.IGNORECASE)
+PART = re.compile(r"(\w+) (\d+)/(\d+): (.*)")
+MOST_JOBS, MOST_PEOPLE, MOST_TEXT = 60, 8, 12_000
+DOC = re.compile(r"(cv|app|letter)-([\w.-]{1,80})")
+KEEP_VERSIONS = 30
+SAME_EDIT = 20  # seconds: typing is one change, not one per pause
+LETTER = """<!doctype html><html><head><meta charset="utf-8"><style>@page{{size:{page};margin:.8in .9in}}
+body{{font:10.5pt/1.55 "Liberation Sans",Arial,sans-serif;color:#14181f}}h1{{font-size:18pt;margin:0;text-align:center}}
+.c{{text-align:center;font-size:8.8pt;color:#333;border-bottom:1px solid #888;padding:4px 0 10px;margin-bottom:26px}}p{{margin:0 0 12pt;white-space:pre-line}}</style></head>
+<body><h1>{name}</h1><div class="c">{contact}</div>{body}</body></html>"""
+
+
+class NotFound(LookupError):
+    pass
+
+
+class Stale(Exception):
+    """The document changed since the app read it."""
+
+
+# ---------------------------------------------------------------- jobs
+
+def asked_years(job):
+    """The most years the posting asks for: its label, else its text."""
+    label = YEARS.search(job["exp_text"] or "")
+    if label:
+        return job["exp_text"], int(label[1])
+    found = [match for match in YEARS.finditer(job["description"] or "") if int(match[1]) <= 20]
+    top = max(found, key=lambda match: int(match[1]), default=None)
+    return (top[0].strip(), int(top[1])) if top else (None, None)
+
+
+def jobs(home, wanted):
+    """Every job the bot may suggest, best first, and the ones the app needs by id (behind a request, saved, turned down)."""
+    now = utc_now()
+    vetting.rescore_if_changed(home, now)
+    found = {job["id"]: job for job in vetting.jobs_with_gaps(home, now)}
+    ready = sorted((job for job in found.values() if not job["missing"]), key=lambda job: (-(job["fit"] or 0), job["id"]))[:MOST_JOBS]
+    with open_db(home) as conn:
+        asked_for = {row["id"] for row in conn.execute("SELECT id FROM jobs WHERE status = 'shortlisted' OR label IS NOT NULL OR status = 'applying'")}
+        more = [vetting.job_with_company(conn, job_id) for job_id in sorted({*wanted, *asked_for} - {job["id"] for job in ready}) if exists(conn, job_id)]
+        ready_ids = {job["id"] for job in ready}
+        return [one_job(conn, home, job, job["id"] in ready_ids) for job in [*ready, *more]]
+
+
+def exists(conn, job_id):
+    return conn.execute("SELECT 1 FROM jobs WHERE id = ?", (job_id,)).fetchone() is not None
+
+
+def one_job(conn, home, job, ready):
+    reasons = json.loads(job["reasons"] or "{}").get("fit", [])
+    parts = [{"name": match[1], "got": int(match[2]), "of": int(match[3]), "why": match[4]} for match in map(PART.match, reasons) if match]
+    text, years = asked_years(job)
+    company = conn.execute("SELECT * FROM companies WHERE id = ?", (job["company_id"],)).fetchone()
+    ratings = conn.execute("SELECT source, rating, reviews FROM company_ratings WHERE company_id = ? AND rating IS NOT NULL AND NOT wrong",
+                           (job["company_id"],)).fetchall()
+    application = conn.execute("SELECT stage, updated_at FROM applications WHERE job_id = ?", (job["id"],)).fetchone()
+    stated = any(part["name"] == "experience" and part["why"] == "not stated" for part in parts)
+    return {
+        "id": job["id"], "title": job["title"], "company": company["name"] if company else "Unknown company", "where": job["location"] or "Place not stated",
+        "pay": job["comp_text"], "fit": job["fit"] or 0, "note": job["judge_note"], "parts": parts, "asks": text, "asksN": years, "expMissed": bool(years and stated),
+        "url": job["employer_url"] or job["canonical_url"], "checked": job["verified_at"], "text": (job["description"] or "").strip()[:MOST_TEXT],
+        "rating": company and company["rating"], "culture": company and company["culture"], "outlook": company and company["outlook"],
+        "intel": company and company["intel_note"], "ratings": [dict(row) for row in ratings], "ready": ready, "seenAt": job["first_seen"],
+        "saved": job["status"] == "shortlisted", "no": job["label"] == -1, "stage": application and application["stage"], "stageAt": application and application["updated_at"],
+        "people": people_at(conn, job["company_id"]),
+    }
+
+
+def people_at(conn, company_id):
+    if company_id is None:
+        return []
+    _, members = jobs_store.group_of(conn, company_id)
+    rows = conn.execute(f"{cmd_people.CONTACT_SELECT} WHERE c.company_id IN ({', '.join('?' for _ in members)}) AND c.do_not_contact = 0",
+                        [row["id"] for row in members]).fetchall()
+    rows = sorted(rows, key=lambda row: cmd_people.referral_key(row, company_id))[:MOST_PEOPLE]
+    return [{"id": row["id"], "name": row["name"], "title": row["title"] or "", "kind": row["kind"] or "", "company": row["company"],
+             "connected": row["connected"], "asOf": row["connected_as_of"], "url": row["profile_url"]} for row in rows]
+
+
+def applied(home):
+    with open_db(home) as conn:
+        rows = conn.execute("""SELECT a.id, j.id AS job, j.title, c.name AS company, a.stage, a.updated_at AS at FROM applications a JOIN jobs j ON j.id = a.job_id
+                               LEFT JOIN companies c ON c.id = j.company_id WHERE a.stage != 'preparing' ORDER BY a.updated_at DESC""").fetchall()
+    return [dict(row) for row in rows]
+
+
+def mark_job(home, job_id, act, why=""):
+    """save, unsave, no (with a reason), undo-no: what the person thinks of a job, where the bot's ranking reads it."""
+    changes = {"save": {"status": "shortlisted", "label": 1}, "unsave": {"status": "new", "label": None},
+               "no": {"label": -1, "status": "archived"}, "yes": {"label": None, "status": "new"}}[act]
+    with open_db(home) as conn:
+        job = jobs_store.get_row(conn, "jobs", job_id, "job")
+        if job["status"] == "applied":
+            changes.pop("status")
+        jobs_store.update_row(conn, "jobs", job_id, changes)
+        from jh import act as ledger
+        ledger.log_event(conn, "job_label", target=f"job:{job_id}", summary=f"in the app: {act}{f' ({why})' if why else ''}")
+    if act == "no" and why:
+        with (home / "profile" / "lessons.md").open("a", encoding="utf-8") as file:
+            file.write(f"- {iso(utc_now())[:10]}: turned down job {job_id}, {job['title']}: {why}\n")
+    return {}
+
+
+# ---------------------------------------------------------------- documents
+
+def doc_file(home, doc):
+    """(path, template or None, {name, kind, look}) of a document id: cv-NAME, app-EVENT (its resume), letter-EVENT."""
+    match = DOC.fullmatch(doc)
+    if not match:
+        raise NotFound("no such document")
+    kind, name = match[1], match[2]
+    if kind == "cv":
+        path = home / "profile" / "resume" / f"{name}.json"
+        about = library(home).get(name, {})
+        return path, about.get("template") or guess_template(home, name), about.get("name") or pretty(name)
+    event = remote.call("get", id=int(name))
+    form, job = json.loads(event["body"] or "{}"), event["card"].get("job") or {}
+    wanted = form.get("resume" if kind == "app" else "letter")
+    if not wanted:
+        raise NotFound("this application has no such document")
+    path = inside(home, wanted)
+    label = f"{'Resume' if kind == 'app' else 'Cover letter'} for {job.get('company') or 'this job'}"
+    return path, (form.get("template") or guess_template(home, "")) if kind == "app" else None, label
+
+
+def inside(home, path):
+    """A path the bot wrote in a form, but only when it is a file of this workspace."""
+    full = (home / path).resolve()
+    if not full.is_relative_to(home.resolve()) or not full.is_file():
+        raise NotFound(f"{path} is not in the workspace")
+    return full
+
+
+def library(home):
+    """profile/resume/library.json: the name and the design of each resume."""
+    path = home / "profile" / "resume" / "library.json"
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def describe_doc(home, name, **about):
+    path = home / "profile" / "resume" / "library.json"
+    path.parent.mkdir(exist_ok=True)
+    known = library(home)
+    known[name] = {**known.get(name, {}), **about}
+    path.write_text(json.dumps(known, indent=1, ensure_ascii=False))
+
+
+def pretty(name):
+    return re.sub(r"[-_]+", " ", name).strip().capitalize()
+
+
+def guess_template(home, name):
+    """The design whose id is part of the resume's file name, else the usual one, else the person's first, else a gallery one."""
+    mine = [folder.name for where, folder in resume.template_folders(home) if where == "mine"]
+    usual = prefs.load(home)["resume"]["template"]
+    return next((template for template in mine if template in name), None) or usual or (mine[0] if mine else "modern")
+
+
+def docs(home, events):
+    """The list of documents: the person's resumes, then the ones made for an application that waits."""
+    folder = home / "profile" / "resume"
+    found = [{"id": f"cv-{path.stem}", "kind": "resume"} for path in sorted(folder.glob("*.json")) if path.stem != "library"] if folder.is_dir() else []
+    for event in events:
+        form = json.loads(event["body"] or "{}")
+        found += [{"id": f"{kind}-{event['id']}", "kind": "letter" if kind == "letter" else "resume", "event": event["id"]}
+                  for kind, key in (("app", "resume"), ("letter", "letter")) if form.get(key)]
+    listed = []
+    for doc in found:
+        try:
+            listed.append({**doc, **read_doc(home, doc["id"])})
+        except (NotFound, UsageError, ValueError, remote.GateError) as error:
+            print(f"document {doc['id']}: {error}", flush=True)
+    return listed
+
+
+def read_content(path):
+    if path.suffix == ".json":
+        return resume.load_content(path)
+    return {"p": [part.strip() for part in re.split(r"\n\s*\n", path.read_text(encoding="utf-8")) if part.strip()]}
+
+
+def write_content(path, data):
+    text = json.dumps(data, indent=2, ensure_ascii=False) if path.suffix == ".json" else "\n\n".join(data["p"]) + "\n"
+    draft = path.with_name(f".{path.name}.new")
+    draft.write_text(text, encoding="utf-8")
+    draft.replace(path)
+
+
+def version(data):
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def past_file(path):
+    return path.parent / ".history" / f"{path.name}.json"
+
+
+def read_past(path):
+    file = past_file(path)
+    return json.loads(file.read_text()) if file.exists() else {"now": None, "past": []}
+
+
+def read_doc(home, doc):
+    path, template, name = doc_file(home, doc)
+    data, known = read_content(path), read_past(path)
+    if known["now"] is not None and version(known["now"]) != version(data):  # the bot wrote it since
+        known["past"] = [*known["past"], {"at": time.time() * 1000, "why": "I changed it", "data": known["now"]}][-KEEP_VERSIONS:]
+        save_past(path, data, known["past"])
+    return {"name": name, "look": template, "data": data, "rev": version(data), "past": known["past"]}
+
+
+def save_past(path, now, past):
+    file = past_file(path)
+    file.parent.mkdir(exist_ok=True)
+    file.write_text(json.dumps({"now": now, "past": past}, ensure_ascii=False))
+
+
+def save_doc(home, doc, data, why, rev):
+    """Keep the person's edit, and the version before it."""
+    path, _, _ = doc_file(home, doc)
+    before = read_doc(home, doc)
+    if before["rev"] != rev:
+        raise Stale
+    if not isinstance(data, dict) or (path.suffix == ".json" and not (data.get("basics") or {}).get("name")) or (path.suffix != ".json" and not isinstance(data.get("p"), list)):
+        raise UsageError("that is not a document")
+    past = before["past"]
+    if not (past and past[-1]["why"] == why and time.time() * 1000 - past[-1]["at"] < SAME_EDIT * 1000):
+        past = [*past, {"at": time.time() * 1000, "why": why[:120], "data": before["data"]}][-KEEP_VERSIONS:]
+    write_content(path, data)
+    save_past(path, data, past)
+    return {"rev": version(data), "past": past}
+
+
+def undo_doc(home, doc):
+    path, _, _ = doc_file(home, doc)
+    before = read_doc(home, doc)
+    if not before["past"]:
+        return before
+    last = before["past"][-1]
+    write_content(path, last["data"])
+    save_past(path, last["data"], before["past"][:-1])
+    return {**read_doc(home, doc), "undone": last["why"]}
+
+
+def copy_doc(home, doc, name):
+    path, template, _ = doc_file(home, doc)
+    stem = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:50] or "copy"
+    target = home / "profile" / "resume" / f"{stem}.json"
+    if target.exists():
+        raise UsageError("you already have a resume with that name")
+    target.parent.mkdir(exist_ok=True)
+    shutil.copyfile(path, target)
+    describe_doc(home, stem, name=name[:80], template=template)
+    return {"id": f"cv-{stem}"}
+
+
+def looks(home):
+    """Every design the person can pick, with a picture where there is one."""
+    return [{"id": about["id"], "name": about["name"], "about": about["description"], "mine": about["where"] == "mine", "picture": bool(about["preview"])}
+            for about in (resume.describe(where, folder) for where, folder in resume.template_folders(home))]
+
+
+def set_look(home, doc, template):
+    resume.find_template(home, template)
+    if doc.startswith("cv-"):
+        describe_doc(home, doc[3:], template=template)
+        return {}
+    raise UsageError("the design of an application's resume is set by its form")
+
+
+# ---------------------------------------------------------------- PDF and Word
+
+def made_folder():
+    folder = Path.home() / ".cache" / "kabootar"
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.iterdir():
+        if time.time() - old.stat().st_mtime > 6 * 3600:
+            old.unlink()
+    return folder
+
+
+def print_doc(home, doc, data, pdf):
+    path, template, _ = doc_file(home, doc)
+    if path.suffix == ".json":
+        page = prefs.load(home)["resume"]["page"]
+        resume.render(data, resume.find_template(home, template), pdf, page=page if page in resume.PAGES else None)
+        return
+    pdf.write_bytes(cdp.print_pdf(letter_html(home, data)))
+
+
+def letter_html(home, data):
+    import html
+    me = basics(home)
+    bold = lambda text: re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(text))  # noqa: E731
+    contact = " &nbsp;•&nbsp; ".join(html.escape(me[key]) for key in ("email", "phone") if me.get(key))
+    return LETTER.format(page="A4", name=html.escape(me.get("name", "")), contact=contact, body="".join(f"<p>{bold(part)}</p>" for part in data["p"]))
+
+
+def basics(home):
+    folder = home / "profile" / "resume"
+    files = sorted((path for path in folder.glob("*.json") if path.stem != "library"), key=lambda path: -path.stat().st_mtime) if folder.is_dir() else []
+    return resume.load_content(files[0])["basics"] if files else {}
+
+
+def show_doc(home, doc):
+    """The document as its real PDF: a picture of each page, and where each line of text sits on it (percent)."""
+    import html
+    path, template, _ = doc_file(home, doc)
+    data = read_content(path)
+    tag = hashlib.sha256(json.dumps([doc, template, prefs.load(home)["resume"]["page"], data], sort_keys=True).encode()).hexdigest()[:20]
+    folder = made_folder()
+    pdf = folder / f"{tag}.pdf"
+    if not pdf.exists():
+        print_doc(home, doc, data, pdf)
+        subprocess.run(["pdftoppm", "-r", "160", "-png", str(pdf), str(folder / tag)], check=True, timeout=60)
+    pages = sorted(folder.glob(f"{tag}-*.png"))
+    boxes = resume.run_tool("pdftotext", "-bbox-layout", str(pdf), "-")
+    lines, ratio = [], 1.294
+    for number, page in enumerate(re.findall(r"<page (.*?)</page>", boxes, re.DOTALL)):
+        width, height = (float(value) for value in re.search(r'width="([\d.]+)" height="([\d.]+)"', page).groups())
+        ratio = height / width
+        for x0, y0, x1, y1, words in re.findall(r'<line xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">(.*?)</line>', page, re.DOTALL):
+            text = html.unescape(" ".join(re.findall(r"<word[^>]*>(.*?)</word>", words)))
+            left, top, right, bottom = float(x0), float(y0), float(x1), float(y1)
+            lines.append({"p": number, "x": left / width * 100, "y": top / height * 100, "w": (right - left) / width * 100, "h": (bottom - top) / height * 100, "t": text})
+    return {"pdf": pdf.name, "pages": [page.name for page in pages], "ratio": ratio, "lines": lines, "rev": version(data)}
+
+
+def made(name):
+    if not re.fullmatch(r"[0-9a-f]{20}(-\d+\.png|\.pdf|\.docx)", name):
+        raise NotFound("no such file")
+    path = made_folder() / name
+    if not path.is_file():
+        raise NotFound("no such file")
+    return path.read_bytes()
+
+
+def finish_application(home, event_id):
+    """Right before the yes: the PDFs that will be uploaded, made from the text as it is now. Returns the form with their
+    paths and fingerprints, so what is sent can be held against what was approved."""
+    form = json.loads(remote.call("get", id=event_id)["body"] or "{}")
+    for kind, key in (("app", "resume"), ("letter", "letter")):
+        if form.get(key):
+            path = inside(home, form[key])
+            pdf = path.with_suffix(".pdf")
+            print_doc(home, f"{kind}-{event_id}", read_content(path), pdf)
+            form[f"{key}_pdf"] = str(pdf.relative_to(home.resolve()))
+            form[f"{key}_sha256"] = hashlib.sha256(pdf.read_bytes()).hexdigest()
+    return form
+
+
+def word_doc(home, doc):
+    """The text as a plain Word file, for a site or a person that wants one."""
+    path, _, name = doc_file(home, doc)
+    data = read_content(path)
+    out = made_folder() / f"{hashlib.sha256(json.dumps([doc, data], sort_keys=True).encode()).hexdigest()[:20]}.docx"
+    write_docx(out, doc_lines(data))
+    return {"file": out.name, "name": f"{name}.docx"}
+
+
+def doc_lines(data):
+    """(style, text) for each paragraph."""
+    if "p" in data:
+        return [("Normal", part) for part in data["p"]]
+    me = data["basics"]
+    lines = [("Title", me["name"]), ("Normal", me.get("label", "")), ("Normal", " | ".join(me[key] for key in ("email", "phone", "url") if me.get(key)))]
+    if me.get("summary"):
+        lines += [("Heading1", "Summary"), ("Normal", me["summary"])]
+    dates = lambda item: " - ".join(part for part in (item.get("startDate"), item.get("endDate") or ("Present" if item.get("startDate") else "")) if part)  # noqa: E731
+    for heading, key, title in (("Experience", "work", ("position", "name")), ("Projects", "projects", ("name",)), ("Education", "education", ("studyType", "area", "institution"))):
+        if data.get(key):
+            lines.append(("Heading1", heading))
+        for item in data.get(key) or []:
+            lines.append(("Heading2", ", ".join(item[part] for part in title if item.get(part)) + (f"  ({dates(item)})" if dates(item) else "")))
+            lines += [("Normal", item[part]) for part in ("description", "summary") if item.get(part)]
+            lines += [("ListBullet", bullet) for bullet in item.get("highlights") or []]
+    if data.get("skills"):
+        lines += [("Heading1", "Skills"), *(("Normal", f"**{group['name']}:** {', '.join(group.get('keywords') or [])}") for group in data["skills"])]
+    if data.get("certificates"):
+        lines += [("Heading1", "Certificates"), *(("ListBullet", ", ".join(part for part in (item.get("name"), item.get("issuer")) if part)) for item in data["certificates"])]
+    return [(style, text) for style, text in lines if text]
+
+
+def write_docx(out, lines):
+    names = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    sizes = {"Title": 36, "Heading1": 26, "Heading2": 22}
+
+    def paragraph(style, text):
+        runs = "".join(f'<w:r><w:rPr>{"<w:b/>" if bold or style in sizes else ""}<w:sz w:val="{sizes.get(style, 21)}"/></w:rPr><w:t xml:space="preserve">{escape(part)}</w:t></w:r>'
+                       for part, bold in ((piece, index % 2 == 1) for index, piece in enumerate(text.split("**"))) if part)
+        bullet = '<w:ind w:left="360" w:hanging="200"/>' if style == "ListBullet" else ""
+        dot = '<w:r><w:t xml:space="preserve">•  </w:t></w:r>' if style == "ListBullet" else ""
+        return f'<w:p><w:pPr><w:spacing w:before="{160 if style.startswith("Heading") else 0}" w:after="80"/>{bullet}</w:pPr>{dot}{runs}</w:p>'
+
+    body = "".join(paragraph(style, text) for style, text in lines)
+    head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as file:
+        file.writestr("[Content_Types].xml", head + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+        file.writestr("_rels/.rels", head + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+        file.writestr("word/document.xml", f'{head}<w:document {names}><w:body>{body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1000" w:right="1100" w:bottom="1000" w:left="1100"/></w:sectPr></w:body></w:document>')
+
+
+# ---------------------------------------------------------------- settings
+
+SETTINGS = {  # what the app calls it: (file, table, key)
+    "roles": ("preferences.toml", "search", "roles"), "places": ("preferences.toml", "search", "locations"), "remote": ("preferences.toml", "search", "remote_ok"),
+    "pay": ("preferences.toml", "search", "comp_floor"), "currency": ("preferences.toml", "search", "comp_currency"), "skills": ("preferences.toml", "search", "skills"),
+    "countries": ("preferences.toml", "search", "countries"), "home_country": ("preferences.toml", "search", "home_country"), "avoid": ("preferences.toml", "search", "dealbreakers"),
+    "min_years": ("preferences.toml", "search", "min_years"), "max_years": ("preferences.toml", "search", "max_years"), "timezone": ("preferences.toml", None, "timezone"),
+    "page": ("preferences.toml", "resume", "page"), "design": ("preferences.toml", "resume", "template"),
+    "notice": ("answers.toml", None, "notice_period"), "current_pay": ("answers.toml", None, "current_pay_script"), "expected_pay": ("answers.toml", None, "expected_pay_script"),
+    "authorised": ("answers.toml", None, "work_authorisation"), "sponsorship": ("answers.toml", None, "sponsorship_needed"), "relocation": ("answers.toml", None, "relocation"),
+}
+
+
+def get_settings(home):
+    read = {}
+    for name in ("preferences.toml", "answers.toml"):
+        path = home / "profile" / name
+        read[name] = tomllib.loads(path.read_text()) if path.exists() else {}
+    found = {name: ((read[file].get(table) or {}) if table else read[file]).get(key) for name, (file, table, key) in SETTINGS.items()}
+    voice = home / "profile" / "voice.md"
+    return {**found, "voice": voice.read_text() if voice.exists() else ""}
+
+
+def put_settings(home, changes):
+    for name, value in changes.items():
+        if name == "voice":
+            (home / "profile" / "voice.md").write_text(str(value)[:8000])
+            continue
+        if name not in SETTINGS:
+            raise UsageError(f"no setting {name!r}")
+        file, table, key = SETTINGS[name]
+        path = home / "profile" / file
+        text = path.read_text() if path.exists() else "# Standing answers for application forms. A question not listed here is asked, never guessed.\n"
+        path.write_text(set_toml(text, table, key, value))
+    return {}
+
+
+def toml_value(value):
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, list):
+        return f"[{', '.join(toml_value(str(item)) for item in value)}]"
+    return json.dumps(str(value), ensure_ascii=False)  # a JSON string is a TOML string
+
+
+def set_toml(text, table, key, value):
+    """The same file with one value changed; every other line, comments included, stays."""
+    lines = text.splitlines()
+    heads = [number for number, line in enumerate(lines) if re.match(r"\s*\[", line)]
+    if table is None:
+        start, end = 0, heads[0] if heads else len(lines)
+    else:
+        begin = next((number for number in heads if re.match(rf"\s*\[{re.escape(table)}\]", lines[number])), None)
+        if begin is None:
+            lines += ["", f"[{table}]"]
+            begin = len(lines) - 1
+            heads.append(begin)
+        start, end = begin + 1, next((number for number in heads if number > begin), len(lines))
+    new = f"{key} = {toml_value(value)}"
+    at = next((number for number in range(start, end) if re.match(rf"\s*{re.escape(key)}\s*=", lines[number])), None)
+    if at is None:
+        while end > start and not lines[end - 1].strip():
+            end -= 1
+        lines.insert(end, new)
+    else:
+        last = at
+        while not whole_value("\n".join(lines[at:last + 1])):  # a list over several lines
+            last += 1
+        comment = re.search(r"\s+#[^\"\]]*$", lines[last])
+        lines[at:last + 1] = [new + (comment[0] if comment else "")]
+    changed = "\n".join(lines) + "\n"
+    tomllib.loads(changed)
+    return changed
+
+
+def whole_value(text):
+    try:
+        tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return False
+    return True
+
+
+# ---------------------------------------------------------------- the conversation
+
+def talk(bot_dir, after, limit=80):
+    """What the person and the bot said to each other, in the app and in Telegram: one conversation."""
+    path = bot_dir / "bot.sqlite"
+    if not path.exists():
+        return []
+    log = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+    log.row_factory = sqlite3.Row
+    try:
+        rows = log.execute("""SELECT id, kind, at, message, from_me, text, channel, raw FROM gw_events WHERE kind IN ('message', 'edit') AND text IS NOT NULL AND id > ?
+                              ORDER BY id DESC LIMIT ?""", (after, limit)).fetchall()
+    finally:
+        log.close()
+    said = {}
+    for row in reversed(rows):
+        entry = {"n": row["id"], "me": not row["from_me"], "t": row["text"], "at": row["at"], "via": row["channel"], "key": row["message"]}
+        if row["kind"] == "edit" and row["message"] in said:
+            said[row["message"]] |= {"n": row["id"], "t": row["text"]}
+        else:
+            said[row["message"]] = entry
+    return [*said.values()]

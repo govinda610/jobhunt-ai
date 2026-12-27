@@ -232,6 +232,10 @@ INSERT INTO company_ratings (company_id, source, rating, reviews, fetched_at)
 """,
     one_row_per_person,
     "ALTER TABLE events ADD COLUMN started_at TEXT;  -- the bot began the approved action: set once, so it never acts twice",
+    """
+ALTER TABLE events ADD COLUMN card TEXT;        -- JSON: who, which job, subject, attachments; what a person needs to decide
+ALTER TABLE events ADD COLUMN hold_until TEXT;  -- after a yes, the person can still call it back until then
+""",
 ]
 
 

@@ -1,0 +1,353 @@
+"""Telegram, for everyone, through one bot whose real token only this service holds.
+
+Each person's Pots connects here instead of to Telegram, with a made-up token (deploy/telegram-here.mjs points it at this
+server). It gets that person's messages and can write only to them. Taps on a request never reach the bot: they are
+answered here, from Telegram's own report of who tapped which message, so the bot can neither make a yes nor fake one."""
+
+import hashlib
+import hmac
+import html
+import json
+import re
+import secrets
+import threading
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qsl
+
+from kabootar import ledger, store
+
+API = "https://api.telegram.org"
+LONGEST_ASK = 3300  # longer than this is not shown whole, so it cannot be approved from the chat
+MOST_ASKS = 3  # more open requests than this become one line with a count
+MINE = re.compile(r"jh:(\d+):([aru])")
+UPDATES = ["message", "edited_message", "message_reaction", "my_chat_member", "callback_query"]
+WITHOUT_CHAT = ("getMe", "getFile", "answerCallbackQuery")
+FORM_FIELD = re.compile(rb'name="(chat_id|from_chat_id|message_id)"\r\n(?:[^\r\n]+\r\n)*\r\n([^\r\n]*)')
+NAMES = {"connect": "Connection request", "email_send": "Email", "apply": "Job application", "referral_ask": "Referral ask"}
+IST = timezone(timedelta(hours=5, minutes=30))
+ARRIVED = threading.Condition()
+
+
+class TelegramError(Exception):
+    pass
+
+
+def raw(token, method, body=b"", kind="application/json", timeout=70):
+    """One call to Telegram: (status, answer bytes)."""
+    ask = urllib.request.Request(f"{API}/bot{token}/{method}", body or None, {"Content-Type": kind})
+    try:
+        with urllib.request.urlopen(ask, timeout=timeout) as answer:
+            return answer.status, answer.read()
+    except urllib.error.HTTPError as error:
+        return error.code, error.read()
+
+
+def verify_app(token, init_data, longest=3600):
+    """The Telegram account that opened the app inside Telegram, checked with the bot's token; None when it is not genuine."""
+    fields = dict(parse_qsl(init_data, keep_blank_values=True))
+    given = fields.pop("hash", "")
+    text = "\n".join(f"{key}={value}" for key, value in sorted(fields.items()))
+    key = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
+    fresh = abs(time.time() - int(fields.get("auth_date") or 0)) < longest
+    if not fresh or not hmac.compare_digest(hmac.new(key, text.encode(), hashlib.sha256).hexdigest(), given):
+        return None
+    return json.loads(fields.get("user") or "{}").get("id")
+
+
+class Telegram:
+    def __init__(self, hub, token, public_url):
+        self.hub, self.token, self.url = hub, token, public_url
+        self.name = None
+
+    def call(self, method, **fields):
+        status, answer = raw(self.token, method, json.dumps(fields).encode())
+        answer = json.loads(answer)
+        if not answer.get("ok"):
+            raise TelegramError(f"{method}: {answer.get('description', status)}")
+        return answer["result"]
+
+    def run(self):
+        """Fetch everything the bot gets, forever. An update is confirmed to Telegram only after it was dealt with."""
+        wait = 1
+        while True:
+            try:
+                self.name = self.name or self.call("getMe")["username"]
+                offset = int(store.get_meta("telegram_offset") or 0)
+                for update in self.call("getUpdates", offset=offset, timeout=50, allowed_updates=UPDATES):
+                    try:
+                        self.receive(update)
+                    except Exception as error:  # noqa: BLE001 - one odd update must not stop the rest
+                        print(f"telegram update {update['update_id']}: {error}", flush=True)
+                    store.put_meta("telegram_offset", str(update["update_id"] + 1))
+                wait = 1
+            except (OSError, ValueError, TelegramError) as error:
+                print(f"telegram: {error}", flush=True)
+                time.sleep(wait)
+                wait = min(60, wait * 2)
+
+    # ------------------------------------------------------------ what comes in
+
+    def receive(self, update):
+        tap = update.get("callback_query")
+        message = update.get("message") or update.get("edited_message") or update.get("my_chat_member") or update.get("message_reaction")
+        chat = (tap["message"]["chat"] if tap and tap.get("message") else message["chat"] if message else {})
+        if chat.get("type") != "private":
+            return
+        sender = tap["from"] if tap else message.get("from") or message.get("user") or {}
+        link = store.one("SELECT * FROM telegram_links WHERE chat = ?", sender.get("id"))
+        text = (update.get("message") or {}).get("text", "")
+        begin = re.fullmatch(r"/start ([\w-]{10,64})", text)
+        if begin:
+            return self.begin(begin[1], sender, link)
+        if tap and str(tap.get("data", "")).startswith("kb:in:"):
+            return self.confirm_sign_in(tap, link)
+        if link is None:
+            if text:
+                self.call("sendMessage", chat_id=sender["id"], text="I carry letters for people who were invited. If that's you, open the app and pick Connect Telegram.")
+            return
+        mine = MINE.fullmatch(tap.get("data") or "") if tap else None
+        if mine:
+            return self.tapped(link["person"], tap, int(mine[1]), mine[2])
+        store.run("INSERT OR IGNORE INTO telegram_updates VALUES (?, ?, ?)", link["person"], update["update_id"], json.dumps(update))
+        with ARRIVED:
+            ARRIVED.notify_all()
+
+    def begin(self, code, sender, link):
+        """/start CODE: connect this Telegram account to a person, or sign that person in to the app."""
+        found = self.hub.codes.take(code, ("telegram-link", "telegram-in"))
+        chat = sender["id"]
+        if found is None:
+            return self.call("sendMessage", chat_id=chat, text="That link has expired. Ask the app for a new one.")
+        kind, data = found
+        if kind == "telegram-link":
+            if link and link["person"] != data["person"]:
+                return self.call("sendMessage", chat_id=chat, text="This Telegram account already belongs to someone else here.")
+            store.run("UPDATE telegram_links SET chat = ? WHERE person = ?", chat, data["person"])
+            store.run("INSERT OR REPLACE INTO logins (kind, subject, person, label, created_at) VALUES ('telegram', ?, ?, ?, ?)",
+                      str(chat), data["person"], sender.get("username") or sender.get("first_name"), time.time())
+            self.call("sendMessage", chat_id=chat, text="Connected. When something needs your yes, I'll bring it here too.")
+            return self.hub.telegram_linked(data["person"], chat)
+        if link is None:
+            return self.call("sendMessage", chat_id=chat, text="I don't know this Telegram account yet. Sign in to the app another way, then pick Connect Telegram.")
+        others = [data["number"]]
+        while len(others) < 3:
+            number = str(secrets.randbelow(90) + 10)
+            others += [number] if number not in others else []
+        self.hub.codes.put(code, "telegram-number", {**data, "person": link["person"]}, 300)
+        self.call("sendMessage", chat_id=chat, text=f"Someone is signing in to Kabootar on {data['device']}. Which number is on that screen?\n\nNot you? Then tap nothing.",
+                  reply_markup={"inline_keyboard": [[{"text": number, "callback_data": f"kb:in:{number}:{code}"[:64]} for number in sorted(others)]]})
+
+    def confirm_sign_in(self, tap, link):
+        _, _, number, code = tap["data"].split(":", 3)
+        found = self.hub.codes.take(code, ("telegram-number",))
+        fine = found and link and found[1]["person"] == link["person"] and hmac.compare_digest(found[1]["number"], number)
+        if fine:
+            self.hub.codes.put(found[1]["browser"], "telegram-ok", {"person": link["person"]}, 120)
+        self.call("editMessageText", chat_id=tap["from"]["id"], message_id=tap["message"]["message_id"],
+                  text="You're in." if fine else "That wasn't the number, or it took too long. Nobody was signed in.")
+
+    def tapped(self, person, tap, event_id, letter):
+        """A tap on a request. It counts only on the message this service sent for it, which shows the exact words."""
+        chat, message = tap["from"]["id"], tap["message"]["message_id"]
+        ask = store.one("SELECT * FROM telegram_asks WHERE person = ? AND event = ? AND message = ?", person, event_id, message)
+        note = ""
+        if ask is None:
+            self.call("editMessageReplyMarkup", chat_id=chat, message_id=message)
+            note = "That was an old message. I'm sending you the current one."
+            self.refresh(person, event_id)
+        else:
+            try:
+                if letter == "u":
+                    self.hub.undecide(person, event_id)
+                else:
+                    self.hub.decide(person, event_id, letter == "a", f"telegram:@{chat}")
+            except (ledger.Refused, LookupError) as error:
+                note = str(error)
+                self.refresh(person, event_id)
+        self.call("answerCallbackQuery", callback_query_id=tap["id"], **({"text": note[:190], "show_alert": True} if note else {}))
+
+    # ------------------------------------------------------------ what goes out
+
+    def chat(self, person):
+        link = store.one("SELECT chat FROM telegram_links WHERE person = ?", person)
+        return link and link["chat"]
+
+    def ask(self, person, event, again=False):
+        """Show one request with its exact words. When several wait already, only count them."""
+        chat = self.chat(person)
+        if not chat:
+            return
+        others = store.one("SELECT COUNT(*) FROM telegram_asks WHERE person = ? AND event > 0 AND event != ?", person, event["id"])[0]
+        if others >= MOST_ASKS and not again:
+            return self.count_waiting(person, chat)
+        text, whole = describe(event)
+        read = {"text": "Open and edit" if whole else "Read it in the app", "web_app": {"url": f"{self.url}/tg/approve/{event['id']}"}}
+        rows = [[{"text": f"✅ {verb(event)}", "callback_data": f"jh:{event['id']}:a"}, {"text": "Skip", "callback_data": f"jh:{event['id']}:r"}]] if whole else []
+        sent = self.call("sendMessage", chat_id=chat, text=text, parse_mode="HTML", link_preview_options={"is_disabled": True},
+                         reply_markup={"inline_keyboard": [*rows, [read]]})
+        store.run("INSERT OR REPLACE INTO telegram_asks VALUES (?, ?, ?, ?)", person, event["id"], sent["message_id"], text)
+
+    def count_waiting(self, person, chat):
+        waiting = self.hub.waiting(person)
+        text = f"<b>{waiting} things are waiting for your yes.</b>\nThey're easier to read in the app."
+        old = store.one("SELECT message FROM telegram_asks WHERE person = ? AND event = 0", person)
+        if old:  # one such line at a time, always the newest message
+            self.quietly("deleteMessage", chat_id=chat, message_id=old["message"])
+        sent = self.call("sendMessage", chat_id=chat, text=text, parse_mode="HTML",
+                         reply_markup={"inline_keyboard": [[{"text": "See them all", "web_app": {"url": f"{self.url}/tg/approve/all"}}]]})
+        store.run("INSERT OR REPLACE INTO telegram_asks VALUES (?, 0, ?, ?)", person, sent["message_id"], text)
+
+    def settle(self, person, event_id, line, undo=False, final=True):
+        """Write what became of a request under its message, wherever it was decided."""
+        ask, chat = store.one("SELECT * FROM telegram_asks WHERE person = ? AND event = ?", person, event_id), self.chat(person)
+        if not ask or not chat:
+            return
+        keys = [[{"text": "Call it back", "callback_data": f"jh:{event_id}:u"}]] if undo else []
+        self.quietly("editMessageText", chat_id=chat, message_id=ask["message"], text=f"{ask['text']}\n\n<b>{html.escape(line)}</b>",
+                     parse_mode="HTML", link_preview_options={"is_disabled": True}, reply_markup={"inline_keyboard": keys})
+        if final:
+            store.run("DELETE FROM telegram_asks WHERE person = ? AND event = ?", person, event_id)
+
+    def refresh(self, person, event_id):
+        """Send the current version of a request, or say what became of it."""
+        try:
+            event = ledger.get(person, event_id)
+        except LookupError:
+            return
+        if event["state"] == "proposed" and not expired(event):
+            self.ask(person, event, again=True)
+        else:
+            self.settle(person, event_id, {"proposed": "This one ran out of time.", "approved": "You said yes.", "done": "Done.",
+                                           "rejected": "You skipped it.", "expired": "Taken back."}[event["state"]])
+
+    def quietly(self, method, **fields):
+        try:
+            self.call(method, **fields)
+        except TelegramError as error:  # the message was deleted, or already says this
+            print(f"telegram: {error}", flush=True)
+
+
+def expired(event):
+    return event["expires_at"] and event["expires_at"] < datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def clock(moment=None):
+    return (moment or datetime.now(IST)).strftime("%H:%M")
+
+
+def verb(event):
+    return "Apply" if event["kind"] == "apply" else "Send"
+
+
+def describe(event):
+    """(message, whether all of it is shown). The reason first, then the exact words."""
+    card, body = event["card"], event["body"] or ""
+    who, job = card.get("who") or card.get("to") or "", card.get("job") or {}
+    if event["kind"] == "apply":
+        head = f"Apply: {job.get('title') or event['summary'] or 'a job'}" + (f", {job['company']}" if job.get("company") else "")
+        try:
+            fields = json.loads(body)["fields"]
+        except (ValueError, KeyError, TypeError):
+            fields = []
+        lines = "\n".join(f"{field['q']}: {field.get('a') or 'needs your answer'}" for field in fields)
+        lines += "\n\nThe resume is in the app." if fields else "The form isn't filled in yet."
+        whole = False  # nobody says yes to a resume they have not seen
+    else:
+        head = f"{NAMES.get(event['kind'], 'Message')}" + (f" to {who}" if who else "")
+        lines, whole = body or "There are no words yet.", bool(body)
+        if card.get("subject"):
+            lines = f"Subject: {card['subject']}\n\n{lines}"
+        if card.get("attachments"):
+            lines += f"\n\nAttached: {', '.join(path.rsplit('/', 1)[-1] for path in card['attachments'])}"
+    if len(lines) > LONGEST_ASK:
+        lines, whole = lines[:LONGEST_ASK].rsplit(" ", 1)[0] + "...", False
+    reason = event["reason"] or (event["summary"] if event["kind"] != "apply" else "") or ""
+    return f"<b>{html.escape(head)}</b>\n{html.escape(reason)}\n\n<blockquote>{html.escape(lines)}</blockquote>", whole
+
+
+# ---------------------------------------------------------------- the bots' side
+
+class ForBots(BaseHTTPRequestHandler):
+    """Telegram's Bot API as one person's bot may use it: their own chat, their own messages."""
+    protocol_version = "HTTP/1.1"
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        found = re.fullmatch(r"/bot([\w:-]+)/(\w+)", self.path)
+        link = found and store.one("SELECT * FROM telegram_links WHERE token = ?", found[1])
+        if not link:
+            return self.reply(401, {"ok": False, "error_code": 401, "description": "Unauthorized"})
+        method, kind = found[2], self.headers.get("Content-Type") or "application/json"
+        if method == "getUpdates":
+            return self.reply(200, {"ok": True, "result": self.updates(link["person"], json.loads(body or b"{}"))})
+        if method in ("deleteWebhook", "setMyCommands"):
+            return self.reply(200, {"ok": True, "result": True})
+        if kind.startswith("application/json"):
+            fields = json.loads(body or b"{}")
+            body = json.dumps(fields).encode()  # what was checked is what is sent
+        else:
+            fields = [(name.decode(), value.decode()) for name, value in FORM_FIELD.findall(body)]
+        problem = not_allowed(link, method, fields)
+        if problem:
+            return self.reply(403, {"ok": False, "error_code": 403, "description": f"Forbidden: {problem}"})
+        status, answer = raw(self.server.token, method, body, kind)
+        self.reply(status, answer)
+
+    def do_GET(self):
+        """GET /file/bot<token>/<path>: a file someone sent the bot."""
+        found = re.fullmatch(r"/file/bot([\w:-]+)/([\w./-]+)", self.path)
+        if not found or ".." in found[2] or not store.one("SELECT 1 FROM telegram_links WHERE token = ?", found[1]):
+            return self.do_POST() if self.path.startswith("/bot") else self.reply(404, {"ok": False})
+        try:
+            with urllib.request.urlopen(f"{API}/file/bot{self.server.token}/{found[2]}", timeout=120) as answer:
+                self.reply(200, answer.read(), "application/octet-stream")
+        except urllib.error.HTTPError as error:
+            self.reply(error.code, {"ok": False})
+
+    def updates(self, person, asked):
+        """Long polling, like Telegram's: an update is forgotten once the bot asks for the ones after it."""
+        offset, until = int(asked.get("offset") or 0), time.time() + min(50, int(asked.get("timeout") or 0))
+        store.run("DELETE FROM telegram_updates WHERE person = ? AND id < ?", person, offset)
+        while True:
+            rows = store.every("SELECT body FROM telegram_updates WHERE person = ? AND id >= ? ORDER BY id LIMIT 100", person, offset)
+            left = until - time.time()
+            if rows or left <= 0:
+                return [json.loads(row["body"]) for row in rows]
+            with ARRIVED:
+                ARRIVED.wait(min(left, 5))
+
+    def reply(self, status, answer, kind="application/json"):
+        data = answer if isinstance(answer, bytes) else json.dumps(answer).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+def not_allowed(link, method, fields):
+    """Why this person's bot may not make this call, or None."""
+    if method in WITHOUT_CHAT:
+        return None
+    pairs = [*fields.items()] if isinstance(fields, dict) else fields
+    chats = [value for name, value in pairs if name in ("chat_id", "from_chat_id")]
+    messages = [value for name, value in pairs if name == "message_id" and value]
+    if not link["chat"] or not chats or any(str(chat).lstrip("@") != str(link["chat"]) for chat in chats):
+        return "this bot writes only to its own person"
+    if any(store.one("SELECT 1 FROM telegram_asks WHERE person = ? AND message = ?", link["person"], int(message)) for message in messages):
+        return "this message shows a request for the person's yes; only the approval service changes it"
+    return None
+
+
+def serve_bots(token, port):
+    server = ThreadingHTTPServer(("127.0.0.1", port), ForBots)
+    server.token, server.daemon_threads = token, True
+    threading.Thread(target=server.serve_forever, daemon=True, name="telegram for bots").start()
+    return server
