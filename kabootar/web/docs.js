@@ -481,7 +481,6 @@ async function draft(m, how) {
     me = D.basics,
     context = [
       `What this ${m.kind} to ${m.who} is for: ${m.about}`,
-      m.reason && `Background for you only, never repeat it in the message: ${m.reason}`,
       m.person && `Who they are: ${m.person.title}, ${m.person.company}`,
       m.job && `The job: ${m.job.title} at ${m.job.company}`,
       m.known !== null && "They are already connected.",

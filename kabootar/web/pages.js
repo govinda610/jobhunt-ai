@@ -39,7 +39,20 @@ const everyItem = () => [...S.asks, ...D.items];
 const itemById = (id) => everyItem().find((x) => x.id === String(id));
 const textOf = (m) => S.text[m.id] ?? m.text ?? "";
 const subjectOf = (m) => S.subject[m.id] ?? m.subject ?? "";
-const answer = (app, field) => S.form[`${app.id}:${field.id}`] ?? field.a ?? "";
+const STANDING = [
+  [/notice/i, "notice"],
+  [/expect\w*.*(pay|salary|ctc|compensation)|(pay|salary|ctc|compensation).*expect/i, "expected_pay"],
+  [/(current|present|last).*(pay|salary|ctc|compensation)/i, "current_pay"],
+  [/(authori[sz]ed|allowed|eligible|right) to work|work (permit|authori[sz]ation)/i, "authorised"],
+  [/sponsor/i, "sponsorship"],
+  [/relocat/i, "relocation"],
+];
+/* what they told us once, for a question the bot left empty; a drop-down takes it only when it is one of its choices */
+function standing(field) {
+  const known = D.settings.questions?.[field.q] ?? D.settings[STANDING.find(([ask]) => ask.test(field.q))?.[1]] ?? "";
+  return field.options?.length && !field.options.includes(known) ? "" : known;
+}
+const answer = (app, field) => S.form[`${app.id}:${field.id}`] ?? (field.a || standing(field));
 const gaps = (app) => app.form.filter((field) => !field.optional && !String(answer(app, field)).trim());
 const old = (x) => x.expires && Date.parse(x.expires) < Date.now();
 const waiting = () => everyItem().filter((x) => x.state === "proposed");
@@ -50,7 +63,8 @@ const live = () =>
     .filter((x) => !old(x))
     .sort((a, b) => ready(b) - ready(a) || b.asked - a.asked);
 const decidedOf = (yes) => D.items.filter((x) => (yes ? ["approved", "done"] : ["rejected"]).includes(x.state)).sort((a, b) => b.at - a.at);
-const applied = (job) => job.stage && job.stage !== "preparing";
+const sentFor = (job) => D.items.find((x) => isApp(x) && x.job?.id === job.id && ["approved", "done"].includes(x.state));
+const applied = (job) => (job.stage && job.stage !== "preparing") || sentFor(job);
 const waitingFor = (job) => waiting().find((x) => isApp(x) && x.job?.id === job.id && !old(x));
 const connected = (person) => person.connected === "yes";
 const friends = (job) => job.people.filter(connected);
@@ -157,7 +171,8 @@ function ago(t) {
 }
 
 /* ---------- today ---------- */
-const isPreparing = (job) => S.preparing[job.id] > Date.now() - 864e5 && !waitingFor(job) && !applied(job);
+const isPreparing = (job) =>
+  S.preparing[job.id] > Date.now() - 864e5 && !D.items.some((x) => isApp(x) && x.job?.id === job.id && x.asked > S.preparing[job.id] - 60000);
 const preparing = () => D.jobs.filter(isPreparing);
 const openJobs = () => D.jobs.filter((job) => job.ready && !job.no && !applied(job) && !waitingFor(job) && !isPreparing(job));
 /* what the person asked for and does not see in Approve yet */
@@ -169,64 +184,85 @@ const inTheWorks = () =>
     )
     .join("");
 function today() {
-  const all = live(),
-    front = all.filter(ready),
-    back = all.filter((x) => !ready(x)),
-    asleep = waiting().filter(old).length,
-    small = SMALL(),
-    per = small ? 2 : 6,
+  const front = live().filter(ready),
+    back = live().filter((x) => !ready(x)),
+    asleep = waiting().filter(old).length;
+  (SMALL() ? todayOnPhone : todayWide)(front, back, asleep, `${count(back.length)} ${back.length === 1 ? "has" : "have"} no letter yet`);
+  land();
+}
+const restOfToday = () => `${bestJob()}<div class="two">${otherJobs()}${delivered()}</div>`;
+const goodbye = `<div class="bye"><p class="card">That's all. I'll be at the tea stall.</p></div>`;
+
+function todayWide(front, back, asleep, noLetter) {
+  const [title, line, , buttons] = greeting(front),
     rows = [];
-  for (let i = 0; i < Math.min(front.length, small ? 4 : 12); i += per) rows.push(front.slice(i, i + per));
-  const spots = (n) => (n === 1 ? [50] : small ? [27, 73] : Array.from({ length: n }, (_, i) => 14 + (i * 68) / Math.max(n - 1, 3)));
-  const [title, line, buttons] = greeting(front);
+  for (let i = 0; i < Math.min(front.length, 12); i += 6) rows.push(front.slice(i, i + 6));
+  const spots = (n) => (n === 1 ? [50] : Array.from({ length: n }, (_, i) => 14 + (i * 68) / Math.max(n - 1, 3)));
   const wires = rows.map(
     (row) => `<div class="wire front">${sagLine}${row.map((x, i) => onWire(x, spots(row.length)[i], poseOf(x), tie(x))).join("")}</div>`,
   );
-  const noLetter = `${count(back.length)} ${back.length === 1 ? "has" : "have"} no letter yet`;
-  $("#main").innerHTML = `<section class="hero"><div class="wrap top"><div><h1>${title}</h1><p>${line}</p>
-      <div class="row">${buttons}</div>${needsYou()}${inTheWorks()}</div>
-      ${
-        back.length
-          ? `<a class="wire back" href="#/approve/${back[0].id}">${sagLine}${back
-              .slice(0, 12)
-              .map(
-                (x, i, a) =>
-                  `<span class="bird" data-id="${x.id}" style="${place(a.length === 1 ? 50 : 8 + (i * 84) / (a.length - 1))}">${pg(poseOf(x))}</span>`,
-              )
-              .join(
-                "",
-              )}<span class="tie"><b>${noLetter}</b>I never wrote the words</span></a><a class="only-p more" href="#/approve/${back[0].id}">${noLetter}</a>`
-          : ""
-      }</div>
-    <div class="lines">${wires.join("") || idleWire()}</div>${asleep && small ? napping(asleep, "flat") : ""}</section>
-  <div class="wrap down">${bestJob()}<div class="two">${otherJobs()}${delivered()}</div></div>
-  <div class="bye"><p class="card">That's all. I'll be at the tea stall.</p></div>`;
-  land();
+  const empty = back
+    .slice(0, 12)
+    .map(
+      (x, i, a) =>
+        `<span class="bird" data-id="${x.id}" style="${place(a.length === 1 ? 50 : 8 + (i * 84) / (a.length - 1))}">${pg(poseOf(x))}</span>`,
+    );
+  $("#main").innerHTML =
+    `<section class="hero"><div class="wrap top"><div><h1>${title}</h1><p>${line}</p><div class="row">${buttons}</div>${needsYou()}${inTheWorks()}</div>
+      ${back.length ? `<a class="wire back" href="#/approve/${back[0].id}">${sagLine}${empty.join("")}<span class="tie"><b>${noLetter}</b>I never wrote the words</span></a>` : ""}</div>
+    <div class="lines">${wires.join("") || idleWire()}</div></section>
+  <div class="wrap down">${restOfToday()}</div>${goodbye}`;
 }
+
+/* On a phone the words and the birds take the upper half, and the lower half is the street: nothing covers it. What else waits
+   comes right below. */
+function todayOnPhone(front, back, asleep, noLetter) {
+  const [title, , short, buttons] = greeting(front),
+    n = front.length,
+    wire = `<div class="swipe"><div class="wire front" style="--w:${n * 128 + 20}px">${sagLine}${front.map((x, i) => onWire(x, ((i + 0.5) * 100) / n, poseOf(x), tie(x, true))).join("")}</div></div>`;
+  const also = [
+    back.length &&
+      `<li><a class="also" href="#/approve/${back[0].id}">${pg("look")}<span><b>${noLetter}</b><br><span class="small soft">I never wrote the words</span></span></a></li>`,
+    asleep &&
+      `<li><a class="also" href="#/approve/all">${pg("sleep")}<span><b>${asleep} fell asleep waiting</b><br><span class="small soft">Wake the ones that matter</span></span></a></li>`,
+  ].filter(Boolean);
+  const more = needsYou() + inTheWorks();
+  $("#main").innerHTML =
+    `<section class="hero"><div class="wrap top"><h1>${title}</h1><p>${short}</p><div class="row">${buttons}</div></div>${n ? wire : idleWire()}</section>
+  <div class="wrap down">${also.length || more ? `<section class="card alsos">${more}${also.length ? `<ul class="rows">${also.join("")}</ul>` : ""}</section>` : ""}${restOfToday()}</div>${goodbye}`;
+}
+/* [title, a line under it, the same in fewer words for a phone, buttons] */
 function greeting(front) {
-  const found = openJobs().filter((job) => !S.seen[job.id]).length;
+  const found = openJobs().filter((job) => !S.seen[job.id]).length,
+    link = (to, text, main) => `<a class="btn ${main ? "go" : "sky"}" href="#/${to}">${text}</a>`,
+    talk = link("chat", "Talk to me");
   if (front.length)
     return [
       `${count(front.length)} ${front.length === 1 ? "bird is" : "birds are"} ready to fly`,
       "Each one holds something I wrote for you. Read it, fix it, then let it go.",
-      `<a class="btn go" href="#/approve/${front[0].id}">Read the first one</a><a class="btn sky" href="#/approve/all">See everything waiting</a>`,
+      "Read it, fix it, then let it go.",
+      link(`approve/${front[0].id}`, "Read the first one", true) +
+        link("approve/all", '<span>See <span class="not-p">everything waiting</span><span class="just-p">all</span></span>'),
     ];
   if (found)
     return [
       `I found ${found === 1 ? "a job" : `${count(found).toLowerCase()} jobs`} for you`,
       "I read every word of the posting and checked it's still open. Tell me which ones to prepare.",
-      `<a class="btn go" href="#/jobs">Look at ${found === 1 ? "it" : "them"}</a><a class="btn sky" href="#/chat">Talk to me</a>`,
+      "All checked and still open.",
+      link("jobs", `Look at ${found === 1 ? "it" : "them"}`, true) + talk,
     ];
   if (D.items.length)
     return [
       "Nothing is waiting for you",
       "Nothing needs your yes. I'm out looking for more.",
-      `<a class="btn go" href="#/jobs">Look at the jobs</a><a class="btn sky" href="#/chat">Talk to me</a>`,
+      "I'm out looking for more.",
+      link("jobs", "Look at the jobs", true) + talk,
     ];
   return [
     "I'm out looking for you",
     "When I find something worth your time, I bring it here and ring. You can close the app; I don't sleep much.",
-    `<a class="btn go" href="#/docs">See your resume</a><a class="btn sky" href="#/chat">Talk to me</a>`,
+    "I ring when I find something. You can close the app.",
+    link("docs", "See your resume", true) + talk,
   ];
 }
 /* nobody is waiting: the birds on the wire are only passing the time */
@@ -450,7 +486,7 @@ function personRow(job, person) {
 function jobButtons(job) {
   const mine = waitingFor(job);
   if (applied(job))
-    return `<b class="good">Applied, ${ago(Date.parse(job.stageAt)).toLowerCase()}</b><a class="btn" href="#/sent">Everything I carried</a>`;
+    return `<b class="good">Applied, ${ago(sentFor(job)?.at || Date.parse(job.stageAt)).toLowerCase()}</b><a class="btn" href="#/sent">Everything I carried</a>`;
   if (job.no) return `<b>Turned down</b><button class="btn" data-do="unno" data-id="${job.id}">Put it back</button>`;
   if (mine) return `<a class="btn go" href="#/approve/${mine.id}">Read the application</a>`;
   if (isPreparing(job)) return `<b class="grow">I'm preparing this one. It lands in Approve.</b>`;
@@ -482,12 +518,22 @@ const missing = () =>
     `<div class="wrap all"><section class="card"><h1>That one is gone</h1><p>It was taken back, or replaced by a newer version.</p><div class="row after"><a class="btn go" href="#/approve">See what's waiting</a></div></section></div>`);
 
 /* already decided: what went out, and while there is time, the way back */
+const sentFiles = (x) =>
+  `<p class="files">${[
+    ["resume", "The resume"],
+    ["letter", "The cover letter"],
+  ]
+    .filter(([k]) => x.sent?.[`${k}_pdf`])
+    .map(([k, name]) => `<a class="btn" href="/api/sent/${x.id}/${k}" target="_blank" rel="noreferrer">${name}, PDF</a>`)
+    .join(
+      " ",
+    )}</p>${x.goesTo ? `<p class="soft">${x.state === "done" ? "Sent" : "Goes"} to <a href="${webLink(x.goesTo)}" target="_blank" rel="noreferrer">${esc(hostOf(x.goesTo))}</a></p>` : ""}`;
 function gone(x) {
   const yes = x.state !== "rejected",
     back = canCallBack(x) || !yes;
   const said = yes ? (x.state === "done" ? "This is what went out:" : "This is what goes out:") : "Nothing was sent.";
   const what = isApp(x)
-    ? `<dl class="facts sentform">${x.form.map((f) => `<div><dt>${esc(f.q)}</dt><dd>${esc(f.a)}</dd></div>`).join("")}</dl>${x.resume && D.docs[`app-${x.id}`] ? `<p><a href="#/docs/app-${x.id}">The resume</a></p>` : ""}`
+    ? `<dl class="facts sentform">${x.form.map((f) => `<div><dt>${esc(f.q)}</dt><dd>${esc(f.a)}</dd></div>`).join("")}</dl>${sentFiles(x)}`
     : `${x.subject ? `<p class="soft">Subject: ${esc(x.subject)}</p>` : ""}<div class="prose note plain">${esc(x.text) || esc(x.about)}</div>`;
   $("#main").innerHTML =
     `<div class="wrap all"><section class="card"><p class="soft">${kindName(x)}, ${stateOf(x).toLowerCase()} ${ago(x.at).toLowerCase()}</p><h1>${esc(titleOf(x))}</h1><p><b>${yes ? "You said yes." : "You skipped this."}</b> ${said}</p>${what}
@@ -570,8 +616,13 @@ function fromLine(app, field) {
     );
   if (changed)
     return `You wrote this. <button class="link" data-do="remember" ${key}>Use it on every form</button>${field.a ? ` <button class="link" data-do="mine" ${key}>Put mine back</button>` : ""}`;
-  return esc(field.from || "From your saved answers");
+  return esc((field.a && field.from) || "You told me this once. I use it on every form.");
 }
+const oddIn = (text) => {
+  const odd = newFigures(text || "", JSON.stringify(D.resume?.data || {}) + JSON.stringify(D.settings));
+  return odd.length ? `<p class="small warn">${esc(odd.join(", "))} ${odd.length > 1 ? "aren't" : "isn't"} in your resume. Is it right?</p>` : "";
+};
+const CHECK_ME = "I wrote this from your resume and the posting. Check that every sentence is true of you.";
 function formView(app) {
   const missingFirst = [...app.form].sort((a, b) => !String(b.a || "").trim() - !String(a.a || "").trim());
   return `<div class="form">${missingFirst
@@ -585,7 +636,7 @@ function formView(app) {
         : field.long || value.length > 70
           ? `<textarea ${attributes}>${esc(value)}</textarea>`
           : `<input type="text" ${attributes} value="${esc(value)}">`;
-      return `<div class="q ${need ? "need" : ""}"><label for="${id}">${esc(field.q)}</label>${box}<div class="from">${fromLine(app, field)}</div></div>`;
+      return `<div class="q ${need ? "need" : ""}"><label for="${id}">${esc(field.q)}</label>${box}<div class="from">${fromLine(app, field)}</div>${/^I wrote/i.test(field.from || "") ? `<p class="small soft">${CHECK_ME}</p>${oddIn(value)}` : ""}</div>`;
     })
     .join("")}</div>`;
 }
@@ -608,7 +659,7 @@ function appView(app) {
       ? formView(app)
       : tab === "posting"
         ? `<div class="prose">${esc(job.text || "I don't have the text of this one.")}</div>`
-        : `<div id="embed" data-doc="${docs.find(([k]) => k === tab)[2]}"></div>`;
+        : `${tab === "letter" ? `<div class="checkme"><p class="small soft">${CHECK_ME}</p>${oddIn(D.docs[`letter-${app.id}`].data.p.join(" "))}</div>` : ""}<div id="embed" data-doc="${docs.find(([k]) => k === tab)[2]}"></div>`;
   const best = (job.parts || [])
     .filter((p) => p.got === p.of)
     .map((p) => p.name)
@@ -707,7 +758,9 @@ async function undecide(id) {
     await DECIDING[id];
     const x = itemById(MOVED[id] || id);
     if (!x) return;
+    const wasYes = x.state === "approved";
     if (x.state !== "proposed") replaceItem((await api("undecide", { id: +x.id })).event);
+    if (wasYes) toast("Back on the wire. Nothing went out.", null, "", true);
     takeOff($("#perch") || $("#nav"), true);
     go(`#/approve/${x.id}`);
   } catch (error) {

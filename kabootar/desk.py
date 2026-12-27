@@ -285,7 +285,7 @@ def look_picture(template):
 class Answer(BaseHTTPRequestHandler):
     def do_GET(self):
         folder, _, name = self.path.strip("/").partition("/")
-        self.work({"made": workspace.made, "look": look_picture}.get(folder), name)
+        self.work({"made": workspace.made, "look": look_picture, "sent": lambda name: workspace.sent_file(HOME, name)}.get(folder), name)
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)

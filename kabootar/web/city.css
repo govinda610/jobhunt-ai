@@ -29,7 +29,7 @@ html {
   }
 }
 #city.pan .layer {
-  transition: transform 1.2s cubic-bezier(0.3, 0.1, 0.1, 1);
+  transition: transform var(--pace, 1.2s) cubic-bezier(0.3, 0.1, 0.1, 1), bottom 0.5s;
 }
 .art {
   position: absolute;
@@ -404,3 +404,13 @@ html {
     display: none !important;
   }
 }
+
+/* on a phone the view wanders along the whole city and back; the roofs, further away, move less */
+#city.roam .layer { animation: roam 52s cubic-bezier(0.45, 0.05, 0.55, 0.95) -26s infinite alternate; }
+#city.roam .roof { --reach-here: calc(var(--reach) * 0.86); }
+#city.roam .street { --reach-here: var(--reach); }
+@keyframes roam { from { translate: var(--reach-here) 0; } to { translate: calc(var(--reach-here) * -1) 0; } }
+@media (prefers-reduced-motion: reduce) { #city.roam .layer { animation: none; } }
+/* no tab bar during the opening scene: the road goes down to the edge */
+.opening #city .layer { bottom: 0; }
+.sea { position: absolute; left: 0; width: 100%; overflow: hidden; background: color-mix(in oklab, #2f7fb0, #10245c calc(var(--night) * 100%)); border-top: 2px solid #14264d; } .sea::before { content: ""; position: absolute; inset: 0 -60px; background: repeating-linear-gradient(90deg, transparent 0 14px, rgb(255 243 207 / 0.75) 14px 30px, transparent 30px 60px) 0 18% / 60px 2px repeat-x, repeating-linear-gradient(90deg, transparent 0 30px, rgb(255 243 207 / 0.6) 30px 52px, transparent 52px 90px) 0 48% / 90px 2px repeat-x, repeating-linear-gradient(90deg, transparent 0 8px, rgb(255 243 207 / 0.7) 8px 34px, transparent 34px 60px) 0 78% / 60px 3px repeat-x; animation: sea 4.5s ease-in-out infinite alternate; } @keyframes sea { to { transform: translateX(26px); } }

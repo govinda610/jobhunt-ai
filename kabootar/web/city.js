@@ -28,6 +28,7 @@ const CITIES = {
   },
   mum: {
     name: "Mumbai",
+    sea: [0.6, 0.835], // seen where the houses end: from the horizon down to the promenade
     lat: 19.08,
     lon: 72.88,
     road: ["taxi", "taxi", "double", "scooter", "car", "cycle", "taxi"],
@@ -89,10 +90,14 @@ const WALKERS = {
   office2: 0.126,
   pigeon: 0.05,
 };
-const CAMERA = { today: [0.36, 0], jobs: [0.14, 0.8], approve: [0.6, 0.12], docs: [0.84, 0.1], chat: [0.4, 1] }; // where each page stands: x in the painting, 0 roofs to 1 street
+// where each page stands: x in the painting, 0 roofs to 1 street
+const CAMERA = { today: [0.36, 0], jobs: [0.14, 0.8], approve: [0.6, 0.12], docs: [0.84, 0.1], chat: [0.4, 1], setup: [0.5, 0.2] };
+// on a phone the lower half of Today is the street with everyone in it, and the view wanders along it
+const ON_PHONE = { ...CAMERA, today: [0.5, 1], setup: [0.5, 1] };
+const ROAMING = ["today", "chat"];
 
 const City = (() => {
-  let id = load("city", "blr"),
+  let id = CITIES[load("city", "blr")] ? load("city", "blr") : "blr",
     hour = 12,
     mode = load("sky", "clock"),
     W = 0,
@@ -207,7 +212,7 @@ const City = (() => {
       img = (n) => `/img/city/${id}-${n}`;
     const layer = (
       n,
-    ) => `<div class="layer ${n}"><div class="art" aria-hidden="true"><img src="${img(n)}-day${z}.webp" alt=""><img class="n" src="${img(n)}-night${z}.webp" alt="">
+    ) => `<div class="layer ${n}">${n === "street" && c.sea ? `<i class="sea" style="top:${c.sea[0] * 100}%;height:${(c.sea[1] - c.sea[0]) * 100}%"></i>` : ""}<div class="art" aria-hidden="true"><img src="${img(n)}-day${z}.webp" alt=""><img class="n" src="${img(n)}-night${z}.webp" alt="">
       ${info[n].windows.map(([x, y, w, h], i) => `<i class="win" style="left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%;--t:${17 + ((i * 7.3) % 31)}s;--d:${-((i * 13.7) % 40)}s"></i>`).join("")}
       ${info[n].pieces.map((p, i) => `<span class="piece ${p.how}" style="left:${p.x * 100}%;top:${p.y * 100}%;width:${p.w * 100}%;height:${p.h * 100}%;transform-origin:${p.px * 100}% ${p.py * 100}%;--d:${-((i * 1.37) % 5)}s"><img src="${img(n)}-day-${i}.webp" alt=""><img class="n" src="${img(n)}-night-${i}.webp" alt=""></span>`).join("")}</div>
       ${
@@ -231,11 +236,12 @@ const City = (() => {
   function size() {
     const vw = innerWidth,
       vh = el.clientHeight || innerHeight;
-    W = Math.max(vw * 1.16, ((vh * 7) / 3) * (small() ? 0.66 : vh > vw ? 0.72 : 1));
+    W = Math.max(vw * 1.16, ((vh * 7) / 3) * (small() ? 0.54 : vh > vw ? 0.72 : 1));
     H = (W * 3) / 7;
     el.style.setProperty("--W", W + "px");
     el.style.setProperty("--H", H + "px");
     el.style.setProperty("--left", (vw - W) / 2 + "px");
+    el.style.setProperty("--reach", ((W - vw) / 2) * 0.94 + "px"); // how far the view can wander to either side
     aim();
   }
 
@@ -257,7 +263,9 @@ const City = (() => {
     }
   }
   function go(page, jump) {
-    const to = CAMERA[page] || CAMERA.today;
+    const all = small() ? ON_PHONE : CAMERA,
+      to = all[page] || all.today;
+    el.classList.toggle("roam", small() && ROAMING.includes(page));
     if (!jump && to !== cam && !CALM.matches) {
       el.classList.add("pan");
       clearTimeout(go.t);
@@ -330,7 +338,7 @@ const City = (() => {
     const n = busy(),
       now = performance.now(),
       all = $$(".mover", el).length;
-    if (all > (small() ? 9 : 14)) return;
+    if (all > (small() ? 12 : 14)) return;
     if (now > (traffic.a || 0)) {
       far();
       traffic.a = now + (3600 / n) * (0.8 + Math.random());
@@ -392,7 +400,22 @@ const City = (() => {
       .then(() => (c.className = "cat"));
   }
 
+  function crowd() {
+    // everybody out on the street at once
+    for (let i = 0; i < 6; i++) stroll(0.1 + Math.random() * 0.8);
+    far(0.2 + Math.random() * 0.3);
+    close(0.3 + Math.random() * 0.4);
+  }
+  /* the opening scene moves the view itself: to x, y in `ms` */
+  function look(x, y, ms) {
+    cam = [x, y];
+    el.style.setProperty("--pace", `${ms}ms`);
+    el.classList.toggle("pan", ms > 0);
+    aim();
+  }
+
   function start() {
+    if (el.isConnected) return;
     document.body.prepend(el);
     hour = target();
     build();
@@ -424,6 +447,8 @@ const City = (() => {
     el,
     start,
     go,
+    look,
+    crowd,
     aim,
     get id() {
       return id;

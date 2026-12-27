@@ -303,6 +303,8 @@ class Web(BaseHTTPRequestHandler):
             shown = "inline" if path.endswith(".pdf") else "attachment"
             extra = {"Content_Disposition": f"{shown}; filename*=UTF-8''{quote(query['name'][:90])}"} if "name" in query else {}
             return self.reply(200, hub.desk(person, path), kind, "private, max-age=600", **extra)
+        if re.fullmatch(r"sent/\d+/(resume|letter)", path):
+            return self.reply(200, hub.desk(person, path[::-1].replace("/", "-", 1)[::-1]), "application/pdf", "private, max-age=600")
         if re.fullmatch(r"look/[\w-]+", path):
             return self.reply(200, hub.desk(person, path), "image/png", "private, max-age=86400")
         self.json({"error": "no such thing"}, 404)

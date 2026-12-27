@@ -214,7 +214,7 @@ function siteView(name) {
   Object.assign(Site, { name, info: null, big: SMALL() });
   $("#main").innerHTML =
     `<div class="wrap site"><section class="card"><div class="between"><h1>Sign in to ${SITES[name]}</h1><a class="btn" href="${back}">Cancel</a></div>
-      <p class="soft">Below is a browser that belongs only to you. Tap a box in the picture, type in the field under this text, and sign in as you always do. Your password goes to ${SITES[name]}, and I don't keep it. To end it, sign out here the same way.</p>
+      <p class="soft">Below is a browser that belongs only to you. Tap a box in the picture, type here below, then tap the next box, as you always do. Enter works too. Your password goes to ${SITES[name]}, and I don't keep it. To end it, sign out here the same way.</p>
       <form id="typing" class="row tight"><input type="text" id="keys" class="masked" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Tap a box in the picture, then type here" aria-label="Text to type"><button class="btn">Type</button></form>
       <div class="row small keys"><button class="btn" data-site="show">Show typing</button><button class="btn" data-key="Tab">Next box</button><button class="btn" data-key="Enter">Enter</button><button class="btn" data-key="Backspace">Delete</button><button class="btn" data-site="scroll">Scroll</button><button class="btn" data-site="big" aria-pressed="${Site.big}">Bigger</button></div>
       <div class="row done"><button class="btn go" data-do="sitedone">I'm signed in</button><span class="soft small" id="sitesay" role="status">Press this when the picture shows your account.</span></div>
@@ -247,6 +247,14 @@ async function watchSite() {
     /* the page is changing: the next picture will do */
   }
   Site.timer = setTimeout(watchSite, document.hidden ? 5000 : 900);
+}
+/* what was typed and not sent yet belongs to the box that was tapped before */
+async function flushKeys() {
+  const box = $("#keys"),
+    text = box?.value;
+  if (!text) return;
+  box.value = "";
+  await siteAct({ act: "text", text });
 }
 async function siteAct(body) {
   try {

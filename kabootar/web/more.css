@@ -81,6 +81,26 @@ main:focus { outline: none; } .two > :only-child { grid-column: 1 / -1; } .bye p
 
 @media (max-width: 720px) { #nav .tabs a.to[aria-current], [data-dusk] #nav .tabs a.to[aria-current] { background: #ffc21a; color: #14264d; } }
 .tight input { min-width: 0; }
-@media (max-width: 720px) { .typing .site :is(.soft:not(#sitesay), .keys, .done) { display: none; } .typing .site #typing { margin-top: 0; position: sticky; top: calc(var(--bar) + 4px); z-index: 3; background: var(--page); padding: 6px 0; } }
+@media (max-width: 720px) { .typing .site :is(.soft:not(#sitesay), .keys) { display: none; } .typing .site #typing { margin-top: 0; position: sticky; top: calc(var(--bar) + 4px); z-index: 3; background: var(--page); padding: 6px 0; } }
 @media (max-width: 720px) { .btn { white-space: normal; } .hero h1 { font-size: min(clamp(2.2rem, 11.4vw, 3.4rem), 13vw); } }
 @media (min-width: 721px) { .label h1, .label p { max-width: calc(100% - 150px); } }
+
+/* the opening scene */
+#opening { position: fixed; z-index: 70; left: 0; right: 0; top: 15svh; text-align: center; font: 400 clamp(3.4rem, 17vw, 8.5rem) / 1 var(--display); color: var(--on-sky); pointer-events: none; animation: name-in 0.7s var(--out) both; }
+@keyframes name-in { from { opacity: 0; transform: translateY(22px) scale(0.94); } }
+.opening #nav { visibility: hidden; } .opening { cursor: pointer; }
+.arriving :is(main > *, #nav .wrap) { animation: arrive 0.5s var(--out); } @keyframes arrive { from { opacity: 0; } }
+.waking.card { font: 400 1.4rem / 1.2 var(--display); }
+
+/* Today on a phone: words and birds above, the living street below */
+.just-p { display: none; }
+@media (max-width: 720px) {
+  .just-p { display: inline; }
+  .hero { min-height: calc(100svh - var(--bar) - 66px - env(safe-area-inset-bottom) - 22px); height: auto; } .hero .top { display: block; padding-top: 4px; } .hero h1 { font-size: min(clamp(2rem, 9.8vw, 2.9rem), 13vw); } .hero .top p { margin: 6px 0 10px; font-size: 1.0625rem; } .hero .row { flex-wrap: nowrap; gap: 8px; } .hero .btn { padding-inline: 14px; } .swipe { margin-bottom: -26px; }
+  .swipe { overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; margin-top: 8px; pointer-events: auto; } .swipe .front { min-width: max(100%, var(--w)); } .front { --h: 70px; --sag: 9px; height: 172px; } .swipe .bird { scroll-snap-align: center; } .front .tie { font-size: .875rem; padding: 5px 10px 6px; margin-top: 12px; max-width: 122px; } .front .tie::before { height: 12px; } .front .tie b { font-size: .9375rem; }
+  .also { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 14px; align-items: center; padding: 12px 0; text-decoration: none; } .alsos { padding: 6px 18px; } .alsos .rows { border-top: 0; } .alsos .works { border: 0; padding: 10px 0; margin: 0; } .alsos .hush { margin: 12px 0 !important; }
+}
+[data-page="today"] main { pointer-events: none; } [data-page="today"] main > :not(.hero, .bye) { pointer-events: auto; }
+.read { margin-inline: auto; }
+@media (min-width: 721px) { #opening { top: 4svh; } }
+.checkme { padding: 4px 16px 0; } .files { margin: 14px 0; display: flex; gap: 10px; flex-wrap: wrap; } .sentform dd { overflow-wrap: anywhere; }

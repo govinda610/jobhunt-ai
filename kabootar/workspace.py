@@ -361,6 +361,15 @@ def made(name):
     return path.read_bytes()
 
 
+def sent_file(home, name):
+    """The PDF of an application exactly as approved: EVENT-resume or EVENT-letter."""
+    match = re.fullmatch(r"(\d{1,9})-(resume|letter)", name)
+    if not match:
+        raise NotFound("no such file")
+    form = json.loads(remote.call("get", id=int(match[1]))["body"] or "{}")
+    return inside(home, form.get(f"{match[2]}_pdf") or "nothing").read_bytes()
+
+
 def finish_application(home, event_id):
     """Right before the yes: the PDFs that will be uploaded, made from the text as it is now. Returns the form with their
     paths and fingerprints, so what is sent can be held against what was approved."""
@@ -446,6 +455,7 @@ def get_settings(home):
         read[name] = tomllib.loads(path.read_text()) if path.exists() else {}
     found = {name: ((read[file].get(table) or {}) if table else read[file]).get(key) for name, (file, table, key) in SETTINGS.items()}
     voice = home / "profile" / "voice.md"
+    found["questions"] = read["answers.toml"].get("questions") or {}
     return {**found, "voice": voice.read_text() if voice.exists() else ""}
 
 

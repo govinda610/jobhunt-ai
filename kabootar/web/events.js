@@ -336,7 +336,7 @@ document.addEventListener("click", (e) => {
     picture.animate([{ opacity: 0.6 }, { opacity: 1 }], 250);
     if (SMALL()) $("#typing").animate([{ outline: "4px solid var(--need-line)" }, { outline: "4px solid transparent" }], 900);
     else $("#keys").focus(); // what is typed next belongs to the box that was just tapped
-    return siteAct({ act: "click", x, y });
+    return flushKeys().then(() => siteAct({ act: "click", x, y }));
   }
   const button = e.target.closest("button, a");
   if (!button) return;
@@ -369,7 +369,7 @@ document.addEventListener("click", (e) => {
         () => (delete PDF[DOC], close(), route()),
         (error) => toast(error.message),
       );
-  if (d.key) return siteAct({ act: "key", key: d.key });
+  if (d.key) return (d.key === "Backspace" ? Promise.resolve() : flushKeys()).then(() => siteAct({ act: "key", key: d.key }));
   if (d.site === "scroll") return siteAct({ act: "scroll", x: 300, y: 300, dy: 400 });
   if (d.site === "big")
     return (
@@ -516,23 +516,21 @@ const SUBMIT = {
     if (!near) return ($("#near").textContent = "I don't know that town yet. Pick the city you like best.");
     City.move(near.id);
     $$("[data-city]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.city === near.id));
-    $("#near").textContent = near.km < 30 ? `Home it is: ${near.name}.` : `${near.name} it is, about ${near.km} km from home.`;
+    $("#near").textContent = near.km < 30 ? `Home it is: ${near.name}.` : `${near.name} it is, about ${near.km} km from home. It's only the picture.`;
   },
   say: () => say($("#t").value),
   addrole() {
     const role = $("#role").value.trim();
     if (!role) return;
     const a = Setup.answers;
-    a.roles = [...new Set([...(a.roles || []), role])];
-    a.offered = [...new Set([...(a.offered || []), role])];
+    const known = (a.offered || []).find((other) => other.toLowerCase() === role.toLowerCase()) || role;
+    a.roles = [...new Set([...(a.roles || []), known])];
+    a.offered = [...new Set([...(a.offered || []), known])];
     keepSetup();
     setup();
     $("#role").focus();
   },
-  typing() {
-    const text = $("#keys").value;
-    if (text) siteAct({ act: "text", text }).then(() => ($("#keys").value = ""));
-  },
+  typing: () => flushKeys(),
   invite: () => invite({ name: $("#who").value.trim() }, $("#who").value.trim() || "someone new"),
   async password() {
     $("#pwsay").textContent = "";
@@ -564,6 +562,8 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     return $("#sheet").open ? close() : find();
   }
+  if (t.id === "keys" && (e.key === "Enter" || e.key === "Tab"))
+    return (e.preventDefault(), flushKeys().then(() => siteAct({ act: "key", key: e.key })), e.key === "Enter" && t.blur());
   if (t.id === "t" && e.key === "Enter" && !e.shiftKey && innerWidth > 720) return (e.preventDefault(), say(t.value));
   if (t.classList?.contains("blk")) {
     const path = t.dataset.p,
@@ -595,6 +595,7 @@ function draw() {
     moved = here !== lastHash,
     side = $(".side")?.scrollTop || 0;
   if (top !== lastTop) S.show = "page"; // a document always opens as the PDF
+  if (moved && top === "approve") S.tab = "form"; // each application opens on what still needs an answer
   if (moved && $("#sheet").open) close();
   if (top !== "site") clearTimeout(Site.timer);
   DOC = null;
@@ -647,6 +648,7 @@ addEventListener("resize", turned);
 
 relink();
 City.start();
+if (KB.state.city && KB.state.city !== City.id && CITIES[KB.state.city]) City.move(KB.state.city); // chosen on another device
 draw();
 City.el.addEventListener("flip", () => {
   if (KB.me.state === "ready") nav();
