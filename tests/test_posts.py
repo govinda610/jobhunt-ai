@@ -28,6 +28,10 @@ class PostsTests(unittest.TestCase):
                          [("Asha Verma", "https://www.linkedin.com/in/asha/"), ("Dev Pillai", "https://www.linkedin.com/feed/update/urn:li:share:1/"), ("(unknown)", "(no link in the page)")])
         self.assertEqual((read[0]["links"], read[1]["about"]), (["https://lnkd.in/abc", "https://acme.test/jobs/7"], "Recruiter · Talent"))
 
+    def test_somebody_who_liked_a_post_did_not_write_it(self):
+        post = posts.parse("- author https://www.linkedin.com/in/asha/ · Asha Verma · Asha Verma likes this · 13h\n  We are hiring.\n")[0]
+        self.assertEqual((post["name"], post["through"], post["about"]), ("Somebody", "Asha Verma likes this", ""))
+
     def test_a_link_the_model_made_up_is_not_used(self):
         post = posts.parse(PRINTED)[0]
         self.assertEqual(posts.real_link("https://acme.test/jobs/7", post), "https://acme.test/jobs/7")

@@ -62,14 +62,17 @@ def person(contact):
 
 def at_hiring_companies(conn, jobs, busy):
     """(asks, companies where nobody is known): one connection for each hiring company, for its best job."""
+    parents = {row["id"]: row["parent_id"] for row in conn.execute("SELECT id, parent_id FROM companies")}
+    connections = {}
+    for row in conn.execute(f"{CONTACT_SELECT} WHERE c.company_id IS NOT NULL AND c.do_not_contact = 0 AND c.connected = 'yes'"):
+        connections.setdefault(store.root_of(parents, row["company_id"]), []).append(dict(row))
     asks, unknown, done = [], [], set()
     for job in jobs:
-        root, members = store.group_of(conn, job["company_id"])
-        if root["id"] in done:
+        group = store.root_of(parents, job["company_id"])
+        if group in done:
             continue
-        done.add(root["id"])
-        marks = ", ".join("?" for _ in members)
-        known = [dict(row) for row in conn.execute(f"{CONTACT_SELECT} WHERE c.company_id IN ({marks}) AND c.do_not_contact = 0 AND c.connected = 'yes'", [row["id"] for row in members])]
+        done.add(group)
+        known = connections.get(group, [])
         about = {"job": job["id"], "job_title": job["title"], "job_company": job["company"], "fit": job["fit"], "checked": not job["missing"]}
         if not known:
             unknown.append(about)
