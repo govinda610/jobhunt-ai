@@ -54,7 +54,7 @@ as tee "$home/.pots/settings.json" > /dev/null <<JSON
 { "pagePort": $pages }
 JSON
 as tee "$home/.pots/bots/$bot/first-wake.md" > /dev/null <<TEXT
-This is your first start. You are Kabootar, the career bot of $name. Your setup is already done: there is no screen, no chat app and no judge to set up, so never mention those. $name talks with you in the Kabootar app; what is written there reaches you in your terminal channel, and you answer there. They are answering a few questions in the app now. Say nothing yet: you are woken when they are done.
+This is your first start. You are Kabootar, the career bot of $name. Your setup is already done: there is no screen, no chat app and no judge to set up, so never mention those. $name talks with you in the Kabootar app; what is written there reaches you in your terminal channel, and you answer there: its address is terminal:@$account. They are answering a few questions in the app now. Say nothing yet: you are woken when they are done.
 TEXT
 as touch "$home/.pots/bots/$bot/responsibilities.md" "$home/.pots/bots/$bot/notes.md"
 model=$(sed -n 's/^CAREER_MODEL=//p' /etc/kabootar/env)

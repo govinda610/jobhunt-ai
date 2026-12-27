@@ -63,13 +63,17 @@ def chat(asked):
     return {"said": workspace.talk(BOT_DIR, int(asked.get("after") or 0)), **bot_status(), "jobs": workspace.jobs_stamp(HOME)}
 
 
+def me():
+    """The person's name in the bot's terminal channel, as Pots makes it from the account."""
+    return re.sub(r"[^\w-]+", "-", Path.home().name.lower())
+
+
 def say(asked):
     """What the person typed, into the bot's terminal channel: the same bot, the same memory as in Telegram."""
     text = str(asked.get("text") or "").strip()[:8000]
     if not text:
         raise UsageError("nothing to say")
-    me = re.sub(r"[^\w-]+", "-", Path.home().name.lower())
-    line = {"id": f"m-{uuid.uuid4()}", "type": "message", "at": int(time.time() * 1000), "place": f"dm-{me}", "person": me, "text": text}
+    line = {"id": f"m-{uuid.uuid4()}", "type": "message", "at": int(time.time() * 1000), "place": f"dm-{me()}", "person": me(), "text": text}
     folder = BOT_DIR / "terminal"
     folder.mkdir(exist_ok=True, mode=0o700)
     with (folder / "platform.jsonl").open("a", encoding="utf-8") as file:
@@ -130,11 +134,12 @@ def site(asked):
     if act in ("click", "text", "key", "scroll", "back", "close"):
         with ws("/ui/api/signin", {**{key: asked[key] for key in ("x", "y", "text", "key", "dy") if key in asked}, "type": act}):
             return {}
-    with ws("/ui/api/signin") as answer:
-        kind, content, info = answer.headers.get("Content-Type", ""), answer.read(), answer.headers.get("x-signin-info") or answer.headers.get("x-info")
-    if kind.startswith("application/json"):
-        return json.loads(content)
-    return {"picture": base64.b64encode(content).decode(), **(json.loads(info) if info else {})}
+    try:
+        with ws("/ui/api/signin", timeout=7) as answer:
+            content, info = answer.read(), json.loads(answer.headers["x-info"])
+    except OSError:  # no picture while a page is loading: the app asks again
+        return {"loading": True}
+    return {"picture": base64.b64encode(content).decode(), "width": info["width"], "height": info["height"], "url": info["url"]}
 
 
 # ---------------------------------------------------------------- setting up
@@ -170,7 +175,7 @@ def begin(asked):
     answers = asked["answers"]
     years = int(answers.get("years") or 0)
     settings = {key: answers[key] for key in ("roles", "places", "remote", "pay", "notice", "expected_pay", "current_pay", "authorised") if answers.get(key) not in (None, "", [])}
-    workspace.put_settings(HOME, {**settings, "min_years": max(0, years - 3), "max_years": years + 3, "countries": ["India"]})
+    workspace.put_settings(HOME, {**settings, "min_years": max(0, years - 5), "max_years": years + 3, "countries": ["India"]})
     profile = HOME / "profile" / "profile.md"
     if not profile.exists():
         profile.write_text(f"# {answers.get('name', '')}\n\n- Lives in: {answers.get('home', 'not said')}\n- Years of experience: {years}\n- What they said they want: {answers.get('want') or 'not said'}\n")
@@ -187,7 +192,7 @@ def begin(asked):
         done = subprocess.run(["sh", str(routines), BOT], capture_output=True, text=True, timeout=180, check=False)
         if done.returncode:
             print(f"routines: {done.stderr[-500:]}", flush=True)
-    return wake({"id": "first-day", "note": FIRST_DAY})
+    return wake({"id": "first-day", "note": FIRST_DAY.format(account=me())})
 
 
 def cv_text():
@@ -196,7 +201,7 @@ def cv_text():
 
 
 FIRST_DAY = ("The person just finished the first questions in the app. Their CV is in profile/resume/main.json and profile/master_cv.md, what they want is in "
-             "profile/preferences.toml and profile/profile.md. 1. Say hello in the terminal channel in two or three short sentences, by name: what you understood they want, and that you "
+             "profile/preferences.toml and profile/profile.md. 1. Say hello in the app, by name, in two or three short sentences (send to the address terminal:@{account}): what you understood they want, and that you "
              "are starting now. 2. Load the sources skill and set up sources for their roles and places. 3. Run jh scan, then vet and judge until at least three jobs are "
              "ready (discover skill). 4. Tell them in one short message what you found. Ask no question they already answered, and at most one question a day.")
 
@@ -357,7 +362,7 @@ def watch_browser():
         except (OSError, ValueError, remote.GateError) as error:
             print(f"browser approvals: {error}", flush=True)
             time.sleep(20)
-        time.sleep(2)
+        time.sleep(4)
 
 
 def main():
