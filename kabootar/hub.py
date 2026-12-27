@@ -79,6 +79,7 @@ class Hub:
             raise ledger.Refused(f"a bot cannot do {op!r}")
         result = getattr(ledger, op)(person, **fields)
         if op == "propose":
+            result["link"] = f"#/approve/{result['id']}"  # what the bot can link to in a chat of the app
             if "replaced" in result:
                 self.in_telegram("settle", person, result["replaced"], "Replaced by a newer version.")
             if result["needs_approval"] and not result["existing"]:
@@ -177,6 +178,15 @@ class Hub:
             store.run("INSERT INTO telegram_links (person, token) VALUES (?, ?)", person, f"{number}:here-{secrets.token_urlsafe(24)}")
             row = store.one("SELECT token FROM telegram_links WHERE person = ?", person)
         return row["token"]
+
+    def say_in_telegram(self, person, text):
+        """The person writes in their Telegram chat from the app. A bot can't post as them, so the chat shows what they wrote as
+        a quote, and their bot gets it like any other message of theirs."""
+        chat = self.telegram and self.telegram.chat(person)
+        if not chat or not text:
+            raise ledger.Refused("Telegram isn't connected yet" if text else "nothing to say")
+        self.telegram.from_app(person, chat, text)
+        return {}
 
     def telegram_linked(self, person, chat):
         self.desk(person, "telegram", {"token": self.telegram_link(person), "chat": chat})

@@ -32,7 +32,7 @@ WS = os.environ.get("WS_URL", "http://127.0.0.1:8765")
 SITES = {"linkedin": "https://www.linkedin.com/login", "naukri": "https://www.naukri.com/nlogin/login", "indeed": "https://secure.indeed.com/auth",
          "glassdoor": "https://www.glassdoor.co.in/profile/login_input.htm"}
 PRINTING, SEEN = threading.Lock(), {}
-LARGEST_FILE = 12_000_000
+LARGEST_FILE, LARGEST_ATTACHED = 12_000_000, 10_000_000  # Pots leaves a bigger attachment where it is
 APP = workspace.APP
 
 
@@ -42,7 +42,7 @@ def data(asked):
     """Everything the app shows, in one answer. `events`: the requests that wait, so their documents are listed too."""
     wanted = [int(job) for job in asked.get("jobs", []) if str(job).isdigit()]
     return {"jobs": workspace.jobs(HOME, wanted), "applied": workspace.applied(HOME), "docs": workspace.docs(HOME, asked.get("applications", [])),
-            "settings": workspace.get_settings(HOME), "looks": workspace.looks(HOME)}
+            "settings": workspace.get_settings(HOME), "looks": workspace.looks(HOME), "chats": workspace.chats(BOT_DIR)}
 
 
 def bot_status():
@@ -61,7 +61,7 @@ def bot_status():
 
 def chat(asked):
     """What is new: lines of the conversation, what the bot is doing, and `jobs`, which changes when the jobs do."""
-    return {"said": workspace.talk(BOT_DIR, int(asked.get("after") or 0)), **bot_status(), "jobs": workspace.jobs_stamp(HOME)}
+    return {"said": workspace.talk(BOT_DIR, int(asked.get("after") or 0)), **bot_status(), **workspace.doing(BOT_DIR), "jobs": workspace.jobs_stamp(HOME), "written": workspace.written_by_bot(HOME)}
 
 
 def me():
@@ -70,16 +70,44 @@ def me():
 
 
 def say(asked):
-    """What the person typed, into the bot's terminal channel: the same bot, the same memory as in Telegram."""
-    text = str(asked.get("text") or "").strip()[:8000]
-    if not text:
+    """What the person typed, into one chat of the bot's terminal channel: the same bot, the same memory everywhere."""
+    text, files = str(asked.get("text") or "").strip()[:12000], [attached(file) for file in (asked.get("files") or [])[:6]]
+    if not text and not files:
         raise UsageError("nothing to say")
-    write_line(me(), text, str(uuid.uuid4()))
+    write_line(me(), text or "(a file)", str(uuid.uuid4()), asked.get("chat"), files)
     return {}
 
 
-def write_line(person, text, name):
-    line = {"id": f"m-{name}", "type": "message", "at": int(time.time() * 1000), "place": f"dm-{me()}", "person": person, "text": text}
+def attached(file):
+    """A file `attach` kept, as a message names it."""
+    url = str(file["url"])
+    if not re.fullmatch(r"uploads/[0-9a-f-]{36}/[^/]+", url) or not (BOT_DIR / "terminal" / url).is_file():
+        raise UsageError("that file is gone: choose it again")
+    return {"name": url.rsplit("/", 1)[1], "type": str(file.get("type") or "application/octet-stream")[:100], "url": url, "size": (BOT_DIR / "terminal" / url).stat().st_size}
+
+
+def attach(asked):
+    """Keep a file for the next message, where the bot's terminal channel keeps them (Pots: terminal/dm.js, saveFile)."""
+    content = base64.b64decode(asked["content"])
+    if len(content) > LARGEST_ATTACHED:
+        raise UsageError("that file is too big: 10 MB is the most")
+    name = re.sub(r"[\x00-\x1f\x7f/\\]", "", str(asked["name"])).strip().lstrip(".")[-120:] or "file"
+    folder = f"uploads/{uuid.uuid4()}"
+    (BOT_DIR / "terminal" / folder).mkdir(parents=True, mode=0o700)
+    (BOT_DIR / "terminal" / folder / name).write_bytes(content)
+    return {"name": name, "type": str(asked.get("type") or "")[:100], "url": f"{folder}/{name}"}
+
+
+def place_of(chat):
+    if chat in (None, "", "main"):
+        return f"dm-{me()}"
+    if not workspace.CHAT.fullmatch(str(chat)):
+        raise UsageError("no such chat")
+    return f"dm-{me()}--{chat}"
+
+
+def write_line(person, text, name, chat=None, files=()):
+    line = {"id": f"m-{name}", "type": "message", "at": int(time.time() * 1000), "place": place_of(chat), "person": person, "text": text, **({"files": files} if files else {})}
     folder = BOT_DIR / "terminal"
     folder.mkdir(exist_ok=True, mode=0o700)
     with (folder / "platform.jsonl").open("a", encoding="utf-8") as file:
@@ -214,7 +242,7 @@ FIRST_DAY = ("The person just finished the first questions in the app. Their CV 
 def wake(asked):
     """A word from the app to the bot, in its own channel: a bot that is busy hears it while it works, one that is down when it is
     back. It is written as from "kabootar", so the conversation does not show it as the person's words (workspace.talk)."""
-    write_line(APP, str(asked["note"])[:6000], str(asked["id"]))
+    write_line(APP, str(asked["note"])[:6000], str(asked["id"]), asked.get("chat"))
     return {}
 
 
@@ -260,7 +288,9 @@ def locked(work):
 
 ROUTES = {
     "data": data, "chat": chat, "say": say, "status": status, "site": site, "upload": upload, "begin": begin, "wake": wake, "google": google, "telegram": telegram,
-    "ask": lambda asked: {"text": words.ask(asked)},
+    "attach": attach, "history": lambda asked: {"said": workspace.talk(BOT_DIR, chat=str(asked["chat"]), before=asked.get("before"), limit=60)},
+    "found": lambda asked: {"said": workspace.find_said(BOT_DIR, asked["words"])},
+    "ask": lambda asked: {"text": words.ask(asked)}, "title": lambda asked: {"title": words.title(str(asked["text"])[:2000])},
     "roles": lambda asked: {"roles": words.suggest_roles(str(asked.get("want") or "")[:1000], str(asked.get("now") or "")[:400], cv_text())},
     "job": lambda asked: workspace.mark_job(HOME, int(asked["id"]), asked["act"], str(asked.get("why") or "")[:200]),
     "settings": lambda asked: workspace.put_settings(HOME, asked["changes"]),

@@ -23,7 +23,7 @@ PAGES = Path(__file__).parent / "web"
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; "
        "manifest-src 'self'; worker-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 LARGEST = 17_000_000
-REMEMBERED = ("text", "form", "subject", "was", "asks", "seen", "tab", "city", "sky", "setup", "preparing")  # what may be kept in `state`
+REMEMBERED = ("text", "form", "subject", "was", "asks", "seen", "tab", "city", "sky", "setup", "preparing", "chats", "read")  # what may be kept in `state`
 LARGEST_STATE = 400_000
 PAST_DAYS = 45
 DECISIONS = ("approved", "done", "rejected")
@@ -357,7 +357,7 @@ class Web(BaseHTTPRequestHandler):
             job = int(asked["job"])
             return hub.desk(person, "wake", {"id": f"prepare-{job}-{int(time.time() // 3600)}", "note": (
                 f"[Kabootar app] The person asked you to prepare an application for job {job}. Mark it shortlisted, load the apply skill and do it now: tailored resume, every form field, then `jh act propose --kind apply`. "
-                "If the posting closed, or something only they know is missing, say so in one short message.")})
+                "If the posting closed, or something only they know is missing, say so in one short message."), "chat": chat_id(asked)})
         if path == "state":
             key, value = asked["key"], asked["value"]
             if key not in REMEMBERED or len(json.dumps(value)) > LARGEST_STATE:
@@ -394,7 +394,9 @@ class Web(BaseHTTPRequestHandler):
         if path == "begin":  # the last step of the setup
             hub.desk(person, "begin", {"answers": asked["answers"]})
             return store.set_person(person, state="ready")
-        if path in ("say", "site", "upload", "ask", "roles", "job", "settings", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/show", "doc/word"):
+        if path == "say" and asked.get("chat") == "telegram":
+            return hub.say_in_telegram(person, str(asked.get("text") or "").strip()[:3500])
+        if path in ("say", "attach", "history", "found", "title", "site", "upload", "ask", "roles", "job", "settings", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/show", "doc/word"):
             return hub.desk(person, path, asked)
         raise Refuse(404, "no such thing")
 
@@ -412,6 +414,10 @@ class Web(BaseHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
+
+
+def chat_id(asked):
+    return asked.get("chat") if asked.get("chat") != "telegram" else None
 
 
 def clean_card(card):

@@ -65,7 +65,8 @@ def jobs(home, wanted):
 
 def jobs_stamp(home):
     with open_db(home) as conn:
-        return "/".join(str(value) for value in conn.execute("SELECT (SELECT MAX(judged_at) FROM jobs), (SELECT COUNT(*) FROM jobs WHERE judged_at IS NOT NULL), (SELECT MAX(updated_at) FROM applications)").fetchone())
+        return "/".join(str(value) for value in conn.execute("SELECT (SELECT MAX(judged_at) FROM jobs), (SELECT COUNT(*) FROM jobs WHERE judged_at IS NOT NULL), (SELECT MAX(updated_at) FROM applications), "
+                                                                "(SELECT COUNT(*) FROM jobs WHERE label = -1), (SELECT COUNT(*) FROM jobs WHERE status = 'shortlisted'), (SELECT MAX(updated_at) FROM contacts)").fetchone())
 
 
 def exists(conn, job_id):
@@ -231,6 +232,8 @@ def read_doc(home, doc):
     if known["now"] is not None and version(known["now"]) != version(data):  # the bot wrote it since
         known["past"] = [*known["past"], {"at": time.time() * 1000, "why": "I changed it", "data": known["now"]}][-KEEP_VERSIONS:]
         save_past(path, data, known["past"])
+    elif known["now"] is None:  # from now on its changes are kept
+        save_past(path, data, [])
     return {"name": name, "look": template, "data": data, "rev": version(data), "past": known["past"]}
 
 
@@ -526,23 +529,112 @@ def whole_value(text):
 
 # ---------------------------------------------------------------- the conversation
 
-def talk(bot_dir, after, limit=80):
-    """What the person and the bot said to each other, in the app and in Telegram: one conversation."""
+# ---------------------------------------------------------------- the chats
+
+"""Each chat of the app is a place of its own in the bot's terminal channel: dm-ACCOUNT--ID. The one without an ID ("main") is
+where the bot writes on its own, and Telegram is a chat too. The bot is one and the same in all of them: it remembers."""
+CHAT = re.compile(r"[a-z0-9]{6,14}")
+IN_CHAT = "kind IN ('message', 'edit') AND text IS NOT NULL AND channel IN ('terminal', 'telegram') AND COALESCE(person, '') != 'terminal:@kabootar'"
+
+
+def chat_of(channel, place):
+    return "telegram" if channel == "telegram" else place.partition("--")[2] or "main"
+
+
+def where_chat(chat):
+    """(SQL, values) that finds one chat."""
+    if chat == "telegram":
+        return "channel = 'telegram'", ()
+    if chat == "main":
+        return "channel = 'terminal' AND place NOT LIKE '%--%'", ()
+    if not CHAT.fullmatch(str(chat)):
+        raise NotFound("no such chat")
+    return "channel = 'terminal' AND place LIKE ?", (f"%--{chat}",)
+
+
+def ask_log(bot_dir, sql, *values):
     path = bot_dir / "bot.sqlite"
     if not path.exists():
         return []
     log = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
     log.row_factory = sqlite3.Row
     try:
-        rows = log.execute("""SELECT id, kind, at, message, from_me, text, channel, raw FROM gw_events WHERE kind IN ('message', 'edit') AND text IS NOT NULL AND id > ? AND COALESCE(person, '') != ?
-                              ORDER BY id DESC LIMIT ?""", (after, f"terminal:@{APP}", limit)).fetchall()
+        return log.execute(sql, values).fetchall()
     finally:
         log.close()
+
+
+def talk(bot_dir, after=0, chat=None, before=None, limit=80):
+    """What was said after line `after`, in every chat or in one, oldest first."""
+    where, values = where_chat(chat) if chat else ("1", ())
+    rows = ask_log(bot_dir, f"""SELECT id, kind, at, message, from_me, text, channel, place, raw FROM gw_events WHERE {IN_CHAT} AND {where} AND id > ? AND id < ?
+                                ORDER BY id DESC LIMIT ?""", *values, after, before or 1 << 60, limit)
     said = {}
     for row in reversed(rows):
-        entry = {"n": row["id"], "me": not row["from_me"], "t": row["text"], "at": row["at"], "via": row["channel"], "key": row["message"]}
         if row["kind"] == "edit" and row["message"] in said:
             said[row["message"]] |= {"n": row["id"], "t": row["text"]}
         else:
-            said[row["message"]] = entry
+            line = {"n": row["id"], "c": chat_of(row["channel"], row["place"]), "me": not row["from_me"], "t": row["text"], "at": row["at"], "key": row["message"]}
+            files = json.loads(row["raw"] or "{}").get("files") if row["channel"] == "terminal" else None
+            said[row["message"]] = {**line, "files": [str(file.get("name")) for file in files]} if files else line
     return [*said.values()]
+
+
+def chats(bot_dir):
+    """Every chat: how it began, its last line."""
+    found = {}
+    for row in ask_log(bot_dir, f"SELECT channel, place, MIN(CASE WHEN from_me THEN NULL ELSE id END) AS first, MAX(id) AS last FROM gw_events WHERE {IN_CHAT} GROUP BY channel, place"):
+        lines = {line["id"]: line for line in ask_log(bot_dir, "SELECT id, at, text, from_me FROM gw_events WHERE id IN (?, ?)", row["first"], row["last"])}
+        last, chat = lines[row["last"]], chat_of(row["channel"], row["place"])
+        if chat not in found or found[chat]["n"] < last["id"]:
+            found[chat] = {"id": chat, "n": last["id"], "at": last["at"], "last": last["text"][:160], "me": not last["from_me"], "first": lines[row["first"]]["text"][:160] if row["first"] else ""}
+    return sorted(found.values(), key=lambda chat: -chat["at"])
+
+
+def find_said(bot_dir, words):
+    """The newest lines with all of these words."""
+    words = [word.replace("%", "").replace("_", "") for word in str(words).split()[:6]]
+    if not any(words):
+        return []
+    rows = ask_log(bot_dir, f"SELECT id, at, text, channel, place FROM gw_events WHERE {IN_CHAT} AND {' AND '.join('text LIKE ?' for _ in words)} ORDER BY id DESC LIMIT 40",
+                   *(f"%{word}%" for word in words))
+    return [{"n": row["id"], "c": chat_of(row["channel"], row["place"]), "at": row["at"], "t": row["text"][:400]} for row in rows]
+
+
+DOING = [(re.compile(pattern), words) for pattern, words in (
+    (r"jh act propose", "Getting it ready for your yes"), (r"jh act (start|done)", "Sending what you approved"), (r"jh resume|pdftoppm", "Making the PDF"),
+    (r"jh claims", "Checking every claim against your CV"), (r"jh contact|social_people|people_search", "Looking at who you know"), (r"jh (vet|judge|score)", "Checking a job"),
+    (r"jh (list|show|scan)", "Going through the jobs"), (r"ws (jobs|call jobs)|jobs_search", "Searching the job boards"), (r"ws browse|call browser", "Using the browser"),
+    (r"ws (fetch|read)|fetch_page", "Reading a web page"), (r"\bws\b", "Looking things up"), (r"gws gmail", "Looking through your email"), (r"gws calendar", "Looking at your calendar"),
+    (r"\bjh\b", "Checking my notes"))]
+TOOLS = {"read": "Reading", "grep": "Reading", "find": "Reading", "write": "Writing", "edit": "Writing", "task": "Giving a helper a job", "send": "Answering", "screen": "Looking at the screen"}
+
+
+def doing(bot_dir):
+    """{"chats": where the bot is working now, "doing": its step in a few words}, from the engine's own tables. The words are a
+    courtesy: when a new version of Pots keeps them differently, there are none."""
+    try:
+        places = [chat_of(row["place"].partition(":")[0], row["place"]) for row in ask_log(bot_dir, "SELECT DISTINCT place FROM bot_working")]
+        busy = ask_log(bot_dir, "SELECT conversation_id FROM pi_tasks WHERE status != 'terminal' AND kind IN ('pi.tool', 'pi.generation') ORDER BY id DESC LIMIT 1")
+        step = ""
+        if busy:
+            entries = ask_log(bot_dir, "SELECT record FROM pi_entries WHERE conversation_id = ? ORDER BY id DESC LIMIT 6", busy[0]["conversation_id"])
+            calls = (part for entry in entries for message in json.loads(entry["record"]).get("model") or [] if message.get("role") == "assistant" and isinstance(message.get("content"), list)
+                     for part in message["content"] if part.get("type") == "toolCall")
+            call = next(calls, None)
+            text = json.dumps(call.get("arguments")) if call else ""
+            step = next((words for pattern, words in DOING if pattern.search(text)), TOOLS.get(call["name"], "") if call else "") or "Thinking"
+        return {"chats": places, "doing": step}
+    except (sqlite3.Error, ValueError, KeyError, TypeError, AttributeError):
+        return {"chats": [], "doing": ""}
+
+
+def written_by_bot(home):
+    """Changes when the bot has changed a document since the app last read it: its file is newer than its history."""
+    files = [*(home / "profile" / "resume").glob("[!.]*.json"), *(home / "out").glob("*/[!.]*.json"), *(home / "out").glob("*/[!.]*.md")]
+    newer = []
+    for path in files:
+        kept = past_file(path)
+        if kept.exists() and path.stat().st_mtime_ns > kept.stat().st_mtime_ns:
+            newer.append(f"{path.name}{path.stat().st_mtime_ns}")
+    return hashlib.sha256("".join(sorted(newer)).encode()).hexdigest()[:12] if newer else ""

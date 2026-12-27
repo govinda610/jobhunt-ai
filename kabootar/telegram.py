@@ -109,9 +109,22 @@ class Telegram:
         mine = MINE.fullmatch(tap.get("data") or "") if tap else None
         if mine:
             return self.tapped(link["person"], tap, int(mine[1]), mine[2])
-        store.run("INSERT OR IGNORE INTO telegram_updates VALUES (?, ?, ?)", link["person"], update["update_id"], json.dumps(update))
+        self.hand_on(link["person"], update)
+
+    def hand_on(self, person, update):
+        """Put an update where the person's bot fetches it. Lines written in the app come in between Telegram's own, so the bot
+        gets numbers from here: always one more, never less than Telegram's."""
         with ARRIVED:
+            last = int(store.get_meta(f"telegram_given:{person}") or int(store.get_meta("telegram_offset") or 0) - 1)
+            number = max(last + 1, update.get("update_id", 0))
+            store.put_meta(f"telegram_given:{person}", str(number))
+            store.run("INSERT INTO telegram_updates VALUES (?, ?, ?)", person, number, json.dumps({**update, "update_id": number}))
             ARRIVED.notify_all()
+
+    def from_app(self, person, chat, text):
+        shown = self.call("sendMessage", chat_id=chat, text=f"<b>You, in the app</b>\n<blockquote>{html.escape(text)}</blockquote>", parse_mode="HTML", disable_notification=True)
+        me = {"id": chat, "is_bot": False, "first_name": store.person(person)["name"]}
+        self.hand_on(person, {"message": {"message_id": shown["message_id"], "from": me, "chat": {"id": chat, "type": "private", "first_name": me["first_name"]}, "date": int(time.time()), "text": text}})
 
     def begin(self, code, sender, link):
         """/start CODE: connect this Telegram account to a person."""
