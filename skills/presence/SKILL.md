@@ -34,7 +34,7 @@ description: "Makes the person findable and attractive to recruiters and clients
      employer is not in the master CV: fix it or remove it, then run again.
 6. **Propose.** `jh act propose --kind profile_edit --target "profile:<surface>:<field>" --summary "<surface> <field>:
    <new text, short>" --payload profile/presence/<surface>-<field>.diff.md --json`. If the result says
-   `needs_approval`, follow the approval flow in AGENTS.md; the Telegram message shows the exact new text.
+   `needs_approval`, stop (AGENTS rule 2); the exact new text goes in `--payload`, and the person reads it before they answer.
 7. **Apply after approval.** `jh act start ID --json` must succeed; use its `body`. Then `ws browse open URL`,
    `ws browse state --find WORD` for the field's [number], `ws browse type REF "TEXT"`, then the Save control's
    [number] with `ws browse click REF`. If the browser refuses a click, stop and tell the person; never use `--force`.
@@ -56,7 +56,7 @@ description: "Makes the person findable and attractive to recruiters and clients
 
 ## Approvals
 - Every profile edit, including the GitHub README, a featured item and the portfolio publish, is
-  `--kind profile_edit`. Nothing changes on a site until `jh act approve` has run for that exact text.
+  `--kind profile_edit`. Nothing changes on a site until the person said yes to that exact text and `jh act start` returned it.
 - Reading a profile needs no approval. Sending a connection request or a message is not this skill's job.
 - Account-level settings (for example turning "Open to work" on) are proposed the same way, with a summary that
   says so. No separate kind exists yet (see the report).

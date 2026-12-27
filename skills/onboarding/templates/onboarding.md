@@ -21,7 +21,7 @@ item reads `todo`. The morning brief reads this file.
 13. Resume layout (their own design or a gallery template): todo
 14. People: the warm map and recruiters worth reviving: todo
 15. Presence: LinkedIn and Naukri profiles (proposals only): todo
-16. Modes, caps and Telegram approval buttons (one test approval): todo
+16. What the bot may do without asking (set in the app): done, everything asks until they change it
 17. Strategy session (or skipped): todo
 18. Calibration: 15-20 labelled jobs, then `jh score --all`: todo
 

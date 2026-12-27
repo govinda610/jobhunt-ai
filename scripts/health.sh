@@ -12,7 +12,7 @@ if ! jh verify --sample 10 --json >/dev/null 2>&1; then
 fi
 
 if ! gws auth status 2>/dev/null | grep -q '"token_valid": true'; then
-    echo "health: Google sign-in is not valid; run: gws auth login" >&2
+    echo "health: Google sign-in has ended. Ask the person to open the app, tap the person icon, then Connect next to Google" >&2
     status=1
 fi
 

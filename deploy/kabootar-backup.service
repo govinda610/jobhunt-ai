@@ -1,0 +1,6 @@
+[Unit]
+Description=Kabootar: copy the ledgers and sign-ins to /var/backups/kabootar (14 days)
+
+[Service]
+Type=oneshot
+ExecStart=/opt/kabootar/app/deploy/backup.sh

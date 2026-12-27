@@ -182,6 +182,11 @@ def begin(asked):
             if given:
                 text = re.sub(rf"^({number}\. .*?): todo.*$", rf"\1: done {today} (in the app)", text, flags=re.MULTILINE)
         checklist.write_text(re.sub(r"^Started:.*$", f"Started: {today}", text, flags=re.MULTILINE))
+    routines = Path.home() / "jobhuntai" / "bot" / "routines.sh"
+    if routines.exists():  # the bot's daily rounds start once there is something to look for
+        done = subprocess.run(["sh", str(routines), BOT], capture_output=True, text=True, timeout=180, check=False)
+        if done.returncode:
+            print(f"routines: {done.stderr[-500:]}", flush=True)
     return wake({"id": "first-day", "note": FIRST_DAY})
 
 

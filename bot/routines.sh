@@ -35,7 +35,7 @@ r health --cron "0 9 * * 0" --run "sh $repo/scripts/health.sh" --timeout 15m
 # Backups and a monthly restore check.
 r backup --cron "0 2 * * *" --run "sh $repo/scripts/backup.sh $workspace $backups $pots_home/bots/$bot" --timeout 15m
 # Weekly off-server copy of the newest backup to Google Drive (keeps 8 weekly snapshots).
-r backup-drive --cron "30 3 * * 0" --run "sh $repo/scripts/backup_drive.sh $backups jobhuntai-backups-$bot 8" --timeout 15m
+r backup-drive --cron "30 3 * * 0" --run "sh $repo/scripts/backup_drive.sh $backups kabootar-backups-$bot 8" --timeout 15m
 # The bot's recent steps (thinking, commands, results) as a page: pots page link activity. No model call.
 r activity --every 2m --run "python3 $repo/scripts/activity_page.py $pots_home/bots/$bot/bot.sqlite $pots_home/bots/$bot/pages/activity"
 # Approvals audit: an outward browser action (send, submit, post, pay, connect) with no approval behind it messages the

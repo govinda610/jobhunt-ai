@@ -1,0 +1,7 @@
+[Unit]
+Description=Kabootar: make a place for someone new
+
+[Service]
+Type=oneshot
+ExecStart=/opt/kabootar/app/deploy/people.sh
+TimeoutStartSec=900

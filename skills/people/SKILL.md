@@ -67,8 +67,8 @@ The person's own connections come first; new people come after them. Being conne
    `jh act propose --kind KIND --target contact:ID --summary "One line: who, what" --why "REASON" --payload PATH --json`.
    `--payload` is a plain text file with only the words that will be sent (no JSON, no notes). `--why` is for the person, in one or two plain sentences: why this
    person, what we want from it, which job (with its id). Both are saved with the request and shown in it. Changed words
-   make a new request with a new id: send new buttons, and mark the old message as replaced.
-   Follow the approval flow in AGENTS.md. The Telegram message shows the exact text.
+   make a new request with a new id; the old one is marked as replaced for you.
+   Then stop (AGENTS rule 2): the person sees the exact text and answers.
 10. **After approval, send it yourself** (AGENTS rule 2): `jh act start ID --json` returns `body`, the approved words, once;
     send exactly those: a LinkedIn message, or a Gmail draft sent by `gws gmail users drafts send`; check its
     `--help` for the body shape). Then `jh act done ID`, then `jh contact touch CONTACT_ID`, then tell the person.
@@ -88,7 +88,7 @@ The person's own connections come first; new people come after them. Being conne
 | Connection request (the bot presses Send after approval) | `connect` | ask |
 | Day-3 or other follow-up in an existing thread | `follow_up` | ask |
 
-Target convention: `contact:<id>` for people, `job:<id>` for jobs. Caps per day are in `preferences.toml`
+Target convention: `contact:<id>` for people, `job:<id>` for jobs. Caps per day are set in the app
 (`[caps]`): connect 15, message 15, follow_up 20.
 
 For a connection request, after approval open the profile. If it shows `1st` or `Pending`, do not send: record it

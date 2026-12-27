@@ -116,12 +116,8 @@ Load the people skill. Use `jh contact path JOB_ID` once there are jobs to show.
 Shall I review your LinkedIn and Naukri profiles and propose changes? Each change needs your yes (presence skill). Add the
 daily Naukri refresh only on a yes.
 
-## 16. Modes, caps and buttons
-- Your Telegram approver id: ask for it; never guess it. Save as `approvers = ["telegram:ID"]`.
-- Each kind of action (apply, email, message, connect, proposal, follow-up, profile edit) stays on `ask` unless they say
-  `auto`. Keep the default caps in `[caps]`?
-- Test: one proposal (`jh act propose --kind profile_edit --target "test:buttons" --summary "Button test: nothing is changed
-  or sent"`), the inline buttons from AGENTS rule 2, and a tap. Then `jh act approve ID --by WHO`, `jh act start ID` and `jh act done ID`.
+## 16. What the bot may do alone
+- Set in the app by the person, never by you. Everything asks until they switch it on. Money, posts and first messages always ask.
 
 ## 17. Strategy
 Want a strategy session now, to choose the targets? If yes, the strategy skill. If no, `skipped: reason`.

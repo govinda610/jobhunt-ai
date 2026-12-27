@@ -1,0 +1,11 @@
+[Unit]
+Description=Keep each bot account off other people's browsers
+After=network-pre.target iptables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/kabootar/app/deploy/chrome-ports.sh
+
+[Install]
+WantedBy=multi-user.target

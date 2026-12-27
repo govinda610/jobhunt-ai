@@ -55,8 +55,7 @@ Work through these in order. Each item is done when its saved answers are in the
 
 2. **Sign-ins on the server.** For LinkedIn, Naukri, Indeed, Instahyre, Wellfound, Hirist and Glassdoor (the ones they use):
    `ws browse open URL`, then `ws browse state`. Signed in means their name or photo shows in the header and no Sign in
-   button does. If not: `pots page desktop --text "Sign in to SITE in this window, then press Done" --input password`
-   and send the link with one line (AGENTS rule 8). Never ask for a password in chat. After a checkpoint or an "unusual
+   button does. If not: ask them to tap the person icon in the app and then Sign in next to the site (AGENTS rule 8). Never ask for a password in chat. After a checkpoint or an "unusual
    activity" notice, stop automating that site for the day.
    Done when each site they use shows them signed in, or the item is skipped by them.
 
@@ -122,10 +121,8 @@ Work through these in order. Each item is done when its saved answers are in the
 15. **Presence.** Load the presence skill: LinkedIn and Naukri profile reviews, as proposals only. The daily Naukri
     refresh is added only on a yes. Done when the reviews are proposed, or skipped by them.
 
-16. **Modes, caps and buttons.** Ask for the Telegram approver id; never guess it. Save `approvers = ["telegram:ID"]`.
-    Keep `[modes]` on `ask` unless they name an action to automate. Then one test approval (guide, item 16): a proposal
-    with `--target "test:buttons"`, the buttons from AGENTS rule 2, a tap, `jh act approve ID --by WHO`, `jh act start ID`, `jh act done ID`.
-    Done when one tap has worked.
+16. **What you may do alone.** Set by the person in the app (person icon, "What I may do without asking"). Explain it once if they ask;
+    never push for more. Done from the start.
 
 17. **Strategy.** Offer the strategy session. If they want it, load the strategy skill. Otherwise `skipped: reason`.
     Done when the session is done or skipped.

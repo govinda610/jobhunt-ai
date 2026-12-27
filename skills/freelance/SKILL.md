@@ -58,7 +58,7 @@ Onboarding asks the questions; this section is what it sets up.
 6. **Propose.** `jh act propose --kind proposal --target gig:ID --summary "Proposal: GIG at CLIENT, RATE" --payload out/gig-ID/proposal.md --json`.
    Any spend (connects, boosted bids, paid InMail) is its own proposal: `--kind paid_action`, summary "Spend N connects on GIG".
    Follow the approval flow in AGENTS.md.
-7. **Submit on approve.** `jh act approve EVENT_ID --by WHO`. Re-check the posting is still open (`ws jobs --url "URL"`).
+7. **Submit on a yes** (AGENTS rule 2). Re-check the posting is still open (`ws jobs --url "URL"`).
    `ws browse open "URL"`, `ws browse state`, fill the proposal fields with `ws browse type REF "TEXT"`, `ws browse shot` the form,
    then `jh act start EVENT_ID` and `ws browse click REF` on submit. The browser gate passes because the approval is recorded. After a clean submit
    on a platform, save the open-and-fill steps as a procedure (AGENTS rule 14) and replay them next time; keep the

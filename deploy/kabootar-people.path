@@ -1,0 +1,10 @@
+# Someone took up an invite: make their account.
+[Unit]
+Description=Kabootar: watch for new people
+
+[Path]
+PathExistsGlob=/var/lib/kabootar/requests/*
+Unit=kabootar-people.service
+
+[Install]
+WantedBy=multi-user.target
