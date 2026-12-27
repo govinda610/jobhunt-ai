@@ -254,7 +254,12 @@ def experience_part(job, search, weight):
     if span is None:
         return scaled(weight, NEUTRAL), f"experience {scaled(weight, NEUTRAL)}/{weight}: not stated"
     points = scaled(weight, experience_fraction(span, search))
-    return points, f"experience {points}/{weight}: asks {span[0]:g}-{span[1]:g} years"
+    return points, f"experience {points}/{weight}: asks {years_asked(span)} years"
+
+
+def years_asked(span):
+    """"3-5", or "10+" for a posting that names one number."""
+    return f"{span[0]:g}+" if span[0] == span[1] else f"{span[0]:g}-{span[1]:g}"
 
 
 def experience_fraction(span, search):

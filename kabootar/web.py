@@ -404,7 +404,7 @@ class Web(BaseHTTPRequestHandler):
         if path == "begin":  # the last step of the setup
             hub.desk(person, "begin", {"answers": asked["answers"]})
             return store.set_person(person, state="ready")
-        if path in ("say", "site", "upload", "ask", "job", "settings", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/show", "doc/word"):
+        if path in ("say", "site", "upload", "ask", "roles", "job", "settings", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/show", "doc/word"):
             return hub.desk(person, path, asked)
         raise Refuse(404, "no such thing")
 

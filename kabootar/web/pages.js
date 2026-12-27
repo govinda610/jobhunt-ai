@@ -110,6 +110,16 @@ function initials(company) {
 const fitLine = (job) =>
   `<div class="fitline" role="img" aria-label="Fit ${job.fit} out of 100">${job.parts.map((p) => `<span class="${p.got / p.of < 0.5 ? "low" : ""}" style="--of:${p.of};--got:${p.got / p.of}" title="${esc(p.name)}: ${p.got} of ${p.of}"><i></i></span>`).join("")}</div>`;
 const SITE_NAMES = { ambitionbox: "AmbitionBox", glassdoor: "Glassdoor", indeed: "Indeed", comparably: "Comparably" };
+const flat = (text) =>
+  text
+    .toLowerCase()
+    .replace(/bangalore/g, "bengaluru")
+    .replace(/gurgaon/g, "gurugram");
+const AT_HOME = /remote|work from home|anywhere/i;
+function elsewhere(job) {
+  const places = D.settings.places || [];
+  return places.length && !AT_HOME.test(job.where) && !places.some((place) => flat(job.where).includes(flat(place)));
+}
 const tooSenior = (job) => job.asksN && job.asksN >= 8 && job.asksN > (D.settings.max_years < 60 ? D.settings.max_years : 7);
 function jobRow(job, on) {
   const mark = applied(job)
@@ -122,7 +132,7 @@ function jobRow(job, on) {
           ? ""
           : `<span class="new small">New</span>`;
   return `<li><a class="job" href="#/jobs/${job.id}" ${on === true ? 'aria-current="true"' : ""}><span class="box ${colour(job.company)}" aria-hidden="true">${esc(initials(job.company))}</span>
-    <span><b class="t">${esc(job.title)}</b><span class="soft">${esc(job.company)}, ${esc(job.where)}</span>${tooSenior(job) ? `<br><span class="warn small">Asks for ${esc(job.asks)}</span>` : ""}${mark ? `<br>${mark}` : ""}</span>
+    <span><b class="t">${esc(job.title)}</b><span class="soft">${esc(job.company)}, ${esc(job.where)}</span>${tooSenior(job) ? `<br><span class="warn small">Asks for ${esc(job.asks)}</span>` : ""}${elsewhere(job) ? `<br><span class="soft small">Not one of your places</span>` : ""}${mark ? `<br>${mark}` : ""}</span>
     <span class="f" aria-label="Fit ${job.fit}">${job.fit}</span></a></li>`;
 }
 const tie = (x, brief) =>
@@ -330,9 +340,17 @@ function jobs(id) {
     save("seen", S.seen);
   }
   const chips = [...FITS, ...(D.jobs.some((x) => x.no) ? [["no", "Turned down"]] : [])];
-  const empty = pool.length
-    ? "Nothing matches. Clear the search or pick All."
-    : "No jobs have passed my checks yet. I look every few hours, so come back later today.";
+  const empty = !pool.length
+    ? S.fit === "no"
+      ? "You haven't turned any down."
+      : "No jobs have passed my checks yet. I look every few hours, so come back later today."
+    : words.length
+      ? "Nothing matches that. Try fewer words, or pick All."
+      : {
+          kept: "Nothing saved yet. Save a job and it waits here.",
+          people: "You don't know anyone at these companies yet.",
+          good: "None of these is rated 4 or higher.",
+        }[S.fit] || "Nothing here.";
   $("#main").innerHTML =
     `<div class="wrap split ${id ? "has-one" : ""}"><section class="side card" aria-label="Jobs"><header><input type="search" id="q" placeholder="Title, company or posting" aria-label="Search jobs" value="${esc(S.q)}">
     <div class="chips">${chips.map(([k, t]) => `<button class="chip" data-fit="${k}" aria-pressed="${S.fit === k}">${t}</button>`).join("")}</div></header><ul>${list.map((x) => jobRow(x, x === job)).join("") || `<li class="empty">${empty}</li>`}</ul></section>
@@ -375,6 +393,7 @@ function jobView(job) {
   return `<header class="label ${colour(job.company)}"><a class="btn bare only-p tojobs" href="#/jobs">${icon("back")}Jobs</a><button class="btn bare only-p keep" data-do="keep" data-id="${job.id}" aria-pressed="${job.saved}">${job.saved ? "Saved" : "Save"}</button>
       <h1>${esc(job.title)}</h1><p>${esc(job.company)}, ${esc(job.where)}</p><div class="big">${job.fit}<small>fit out of 100</small></div></header>
     <div class="body">${tooSenior(job) ? `<p class="note bad"><b>They ask for ${esc(job.asks)}.</b> That's more than you have.${job.expMissed ? " My score missed that, so read it as lower." : ""}</p>` : ""}
+    ${elsewhere(job) ? `<p class="note">This is in ${esc(job.where)}, which isn't one of your places (${esc(D.settings.places.join(", "))}).</p>` : ""}
     <dl class="facts"><div><dt>Pay</dt><dd>${esc(job.pay || "Not stated")}</dd></div><div><dt>Experience</dt><dd>${esc(job.asks || "Not stated")}</dd></div>
       <div><dt>Employees say</dt><dd>${ratings}</dd>${job.culture ? `<dd class="soft small">My reading: culture ${job.culture} of 5, outlook ${job.outlook} of 5</dd>` : ""}</div>
       <div><dt>Still open</dt><dd>${job.checked ? `Yes, checked ${day(job.checked)}` : "Not checked"}</dd><dd class="soft small">${posted(job)}</dd><dd><a class="small" href="${webLink(job.url)}" target="_blank" rel="noreferrer">Open on ${esc(hostOf(job.url))}</a></dd></div></dl>
@@ -385,12 +404,18 @@ function jobView(job) {
             .join("")}</ul></section>`
         : ""
     }
-    <section><h2>Why I picked it</h2><p>${full.length ? `Full marks for ${esc(andList(full))}.` : ""}${low.length ? ` Weakest on ${esc(andList(low))}.` : ""}</p><div class="fits">${fitLine(job)}</div>
-      <table class="parts"><tbody>${job.parts.map((p) => `<tr><th scope="row">${esc(p.name)}</th><td class="num">${p.got} of ${p.of}</td><td class="soft">${esc(p.why)}</td></tr>`).join("")}</tbody></table>${job.note ? `<p class="small soft mynote">My note: ${esc(job.note)}</p>` : ""}</section>
+    ${job.parts.length || job.note ? whyPicked(job, full, low) : ""}
     ${job.people.length ? `<section class="people"><h2>People to ask</h2><ul class="rows">${job.people.map((p) => personRow(job, p)).join("")}</ul></section>` : ""}
     <section><h2>The posting</h2><div class="prose">${esc(job.text) || "I don't have the text of this one."}</div></section></div>
     <div class="dock">${jobButtons(job)}<button class="btn not-p" data-do="keep" data-id="${job.id}" aria-pressed="${job.saved}">${job.saved ? "Saved" : "Save"}</button><button class="btn bare" data-do="chatjob" data-id="${job.id}">Ask me</button></div>`;
 }
+const whyPicked = (job, full, low) =>
+  `<section><h2>Why I picked it</h2>${job.note ? `<p>${esc(job.note)}</p>` : ""}${
+    job.parts.length
+      ? `<p class="mynote">${full.length ? `Full marks for ${esc(andList(full))}.` : ""}${low.length ? ` Weakest on ${esc(andList(low))}.` : ""}</p><div class="fits">${fitLine(job)}</div>
+      <table class="parts"><tbody>${job.parts.map((p) => `<tr><th scope="row">${esc(p.name)}</th><td class="num">${p.got} of ${p.of}</td><td class="soft">${esc(p.why)}</td></tr>`).join("")}</tbody></table>`
+      : ""
+  }</section>`;
 function personRow(job, person) {
   const how = connected(person)
     ? "You're connected"
@@ -408,7 +433,7 @@ function jobButtons(job) {
   if (job.no) return `<b>Turned down</b><button class="btn" data-do="unno" data-id="${job.id}">Put it back</button>`;
   if (mine) return `<a class="btn go" href="#/approve/${mine.id}">Read the application</a>`;
   if (S.preparing[job.id] > Date.now() - 864e5) return `<b class="grow">I'm preparing this one. It lands in Approve.</b>`;
-  return `<button class="btn go" data-do="prepare" data-id="${job.id}">Prepare<span class="not-p">&nbsp;application</span></button><button class="btn" data-do="notme" data-id="${job.id}">Not for me</button>`;
+  return `<button class="btn go" data-do="prepare" data-id="${job.id}"><span>Prepare<span class="not-p"> application</span></span></button><button class="btn" data-do="notme" data-id="${job.id}">Not for me</button>`;
 }
 
 /* ---------- approve ---------- */
@@ -478,7 +503,7 @@ function msgView(m) {
 }
 const emailHead = (
   m,
-) => `<dl class="mail"><div><dt>To</dt><dd>${esc((m.to || m.who).replace(/^email:/, ""))}</dd></div><div><dt><label for="subj">Subject</label></dt><dd><input type="text" id="subj" data-subject="${m.id}" value="${esc(subjectOf(m))}"></dd></div>
+) => `<dl class="mail"><div><dt>To</dt><dd>${esc((m.to || m.who).replace(/^email:/, "")).replace("@", "@<wbr>")}</dd></div><div><dt><label for="subj">Subject</label></dt><dd><input type="text" id="subj" data-subject="${m.id}" value="${esc(subjectOf(m))}"></dd></div>
   ${m.attached.length ? `<div><dt>Attached</dt><dd>${esc(m.attached.map((path) => path.split("/").at(-1)).join(", "))}</dd></div>` : ""}</dl>`;
 function whyView(m, first) {
   const p = m.person,
@@ -614,7 +639,7 @@ async function decide(id, yes, stay) {
     saving = D.docs[`app-${id}`]?.saving || D.docs[`letter-${id}`]?.saving;
   if (yes) takeOff($("#perch"));
   Object.assign(x, { state: yes ? "approved" : "rejected", at: Date.now(), hold: yes ? Date.now() + 30000 : 0 });
-  toast(yes ? `Off to ${nameOf(x)}.` : `${nameOf(x)} skipped.`, () => undecide(id), yes ? "Call it back" : "Undo", true, yes ? 28000 : 8000);
+  toast(yes ? `Off to ${nameOf(x)}.` : `${nameOf(x)} skipped.`, () => undecide(id), yes ? "Call it back" : "Undo", true, yes ? 28000 : 15000);
   draw.focus = !stay;
   if (stay) route();
   else go(next ? `#/approve/${next.id}` : "#/today");

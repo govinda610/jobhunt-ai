@@ -4,7 +4,7 @@
 /* ---------- small windows ---------- */
 let undoTimer,
   toastStays = false; // a toast belongs to the page it appeared on, unless the page itself was changed by the same act
-function toast(text, undo, label = "Undo", stay = false, ms = 8000) {
+function toast(text, undo, label = "Undo", stay = false, ms = undo ? 15000 : 7000) {
   toastStays = stay;
   $("#toast").innerHTML = `<div><span>${esc(text)}</span>${undo ? `<button class="btn">${label}</button>` : "<span></span>"}</div>`;
   clearTimeout(undoTimer);
@@ -286,6 +286,8 @@ const DO = {
     ),
   share: () => navigator.share({ url: $("#link").value }).catch(() => {}),
   begin: (d, button) => begin(button),
+  suggest: (d, button) => suggest(button),
+  tookcv: tookSheet,
   pickcv: () => ((Setup.cv = null), setup()),
   pastecv() {
     const text = $("#cvtext").value.trim();
@@ -560,10 +562,11 @@ function draw() {
     moved = here !== lastHash,
     side = $(".side")?.scrollTop || 0;
   if (top !== lastTop) S.show = "page"; // a document always opens as the PDF
+  if (moved && $("#sheet").open) close();
   if (top !== "site") clearTimeout(Site.timer);
   DOC = null;
   $("#bar").hidden = true;
-  if (top !== "setup") nav();
+  if (top !== "setup" && KB.me.state === "ready") nav();
   document.body.dataset.page = top;
   const pages = {
     today,

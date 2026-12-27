@@ -31,7 +31,7 @@ const FIELDS = [
       ["notice", "Notice period", "text", "60 days"],
       ["current_pay", "Current pay, as you'd say it", "text", ""],
       ["expected_pay", "Expected pay, as you'd say it", "text", ""],
-      ["authorised", "Where you may work", "text", "Indian citizen"],
+      ["authorised", "Are you allowed to work in India?", "text", "Yes, I'm an Indian citizen"],
       ["relocation", "Would you move?", "text", "Yes, within India"],
     ],
   ],
@@ -157,7 +157,9 @@ const Push = {
     if (this.possible()) return "I ring when something needs you";
     if (/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone)
       return "On an iPhone, first add me to your Home Screen: tap Share, then Add to Home Screen";
-    return Notification?.permission === "denied" ? "You turned them off for this site in the browser's settings" : "This browser can't ring";
+    return Notification?.permission === "denied"
+      ? "Your browser blocks them. You can allow them from the lock icon next to the address"
+      : "This browser can't ring";
   },
   async look() {
     if (!("serviceWorker" in navigator)) return;
@@ -211,7 +213,7 @@ function siteView(name) {
   Object.assign(Site, { name, info: null, big: SMALL() });
   $("#main").innerHTML =
     `<div class="wrap site"><section class="card"><div class="between"><h1>Sign in to ${SITES[name]}</h1><a class="btn" href="${back}">Cancel</a></div>
-      <p class="soft">This is your own browser on my side, and only I use it. Tap a box in the picture, type below, then sign in as you always do. I never see or keep your password.</p>
+      <p class="soft">Below is a browser that belongs only to you. Tap a box in the picture, type in the field under this text, and sign in as you always do. Your password goes to ${SITES[name]}, and I don't keep it. To end it, sign out here the same way.</p>
       <form id="typing" class="row tight"><input type="text" id="keys" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Tap a box in the picture, then type here" aria-label="Text to type"><button class="btn">Type</button></form>
       <div class="row small keys"><button class="btn" data-key="Tab">Next box</button><button class="btn" data-key="Enter">Enter</button><button class="btn" data-key="Backspace">Delete</button><button class="btn" data-site="scroll">Scroll</button><button class="btn" data-site="big" aria-pressed="${Site.big}">Bigger</button><button class="btn" data-site="hide" aria-pressed="false">Hide typing</button></div>
       <div class="screen ${Site.big ? "big" : ""}"><p class="empty">Opening ${SITES[name]}</p></div>

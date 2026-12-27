@@ -99,10 +99,10 @@ def status(asked):
 # ---------------------------------------------------------------- the person's own browser on the server
 
 def ws(path, body=None, timeout=60):
+    """The browser server knows whose browser to use from the token. Without one it could answer as somebody else: never ask then."""
     token = os.environ.get("MCP_AUTH_TOKEN", "")
-    env = Path.home() / ".config" / "ws" / "env"
-    if not token and env.exists():
-        token = re.search(r"^MCP_AUTH_TOKEN=(.+)$", env.read_text(), re.MULTILINE)[1].strip().strip("'\"")
+    if not token:
+        raise UsageError("your own browser isn't set up yet")
     ask = urllib.request.Request(f"{WS}{path}", json.dumps(body).encode() if body is not None else None,
                                  {"Authorization": f"Bearer {token}", "x-requested-with": "web-search-ui", "Content-Type": "application/json"})
     return urllib.request.urlopen(ask, timeout=timeout)
@@ -144,7 +144,7 @@ def upload(asked):
     name = re.sub(r"[^\w. -]", "", Path(str(asked["name"])).name).strip(". ")[-80:] or "cv.txt"
     content = base64.b64decode(asked["content"])
     if len(content) > LARGEST_FILE:
-        raise words.NoWords("that file is too big. 12 MB is the most I can carry")
+        raise words.NoWords("That file is too big. 12 MB is the most I can carry.")
     folder = HOME / "profile" / "sources"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / name
@@ -188,6 +188,11 @@ def begin(asked):
         if done.returncode:
             print(f"routines: {done.stderr[-500:]}", flush=True)
     return wake({"id": "first-day", "note": FIRST_DAY})
+
+
+def cv_text():
+    path = HOME / "profile" / "master_cv.md"
+    return path.read_text(encoding="utf-8")[:6000] if path.exists() else ""
 
 
 FIRST_DAY = ("The person just finished the first questions in the app. Their CV is in profile/resume/main.json and profile/master_cv.md, what they want is in "
@@ -247,6 +252,7 @@ def locked(work):
 ROUTES = {
     "data": data, "chat": chat, "say": say, "status": status, "site": site, "upload": upload, "begin": begin, "wake": wake, "google": google, "telegram": telegram,
     "ask": lambda asked: {"text": words.ask(asked)},
+    "roles": lambda asked: {"roles": words.suggest_roles(str(asked.get("want") or "")[:1000], str(asked.get("now") or "")[:400], cv_text())},
     "job": lambda asked: workspace.mark_job(HOME, int(asked["id"]), asked["act"], str(asked.get("why") or "")[:200]),
     "settings": lambda asked: workspace.put_settings(HOME, asked["changes"]),
     "doc/save": lambda asked: workspace.save_doc(HOME, asked["id"], asked["data"], str(asked.get("why") or "You typed"), asked.get("rev")),

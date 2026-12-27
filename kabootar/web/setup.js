@@ -38,7 +38,7 @@ function homeStep() {
     "post",
     `Hello, ${esc(KB.me.name.split(" ")[0])}`,
     "I'm a pigeon. I find jobs, write your applications, and carry them once you say yes. First, where's home?",
-    `<form id="town"><label for="from">Your town</label><div class="row tight"><input type="text" id="from" list="towns" value="${esc(Setup.answers.home || "")}" placeholder="Pune, Lucknow, Kochi" autocomplete="off"><button class="btn">Find it</button></div><datalist id="towns">${towns}</datalist><p class="small soft" id="near" role="status">I'll live in the painted city nearest to you.</p></form>${cityButtons()}`,
+    `<form id="town"><label for="from">Your town</label><div class="row tight"><input type="text" id="from" list="towns" value="${esc(Setup.answers.home || "")}" placeholder="Pune, Lucknow, Kochi" autocomplete="off"><button class="btn">Find it</button></div><datalist id="towns">${towns}</datalist><p class="small soft" id="near" role="status">This is only the picture behind the app. Where you want to work comes later.</p></form>${cityButtons()}`,
     next(),
   );
 }
@@ -52,8 +52,8 @@ function cvStep() {
   const cv = Setup.cv;
   const body = cv
     ? `<div class="note plain"><p><b>${esc(cv.basics.name)}</b>${cv.basics.label ? `, ${esc(cv.basics.label)}` : ""}</p>${cv.work.map((w) => `<p class="soft">${esc([w.position, w.name].filter(Boolean).join(", "))}</p>`).join("")}</div>
-       ${cv.unsure.length ? `<p class="note bad">I wasn't sure of ${plural(cv.unsure.length, "number")}: ${esc(cv.unsure.slice(0, 6).join(", "))}. You can check them in Documents later.</p>` : ""}<button class="btn" data-do="pickcv">Use another file</button>`
-    : `<label class="drop-here" for="file">${icon("clip")}<b>Choose your CV</b><span class="soft">PDF or Word, any age, any design</span></label>
+       ${cv.unsure.length ? `<p class="note bad">I wasn't sure of ${plural(cv.unsure.length, "number")}: ${esc(cv.unsure.slice(0, 6).join(", "))}. You can check them in Documents later.</p>` : ""}<div class="row"><button class="btn" data-do="tookcv">See everything I took</button><button class="btn" data-do="pickcv">Use another file</button></div>`
+    : `<label class="drop-here" for="file">${icon("clip")}<b>Choose your CV</b><span class="soft">PDF, Word or plain text, any age, any design</span></label>
        <details class="paste"><summary>Or paste the text</summary><textarea id="cvtext" rows="6" aria-label="Your CV as text" placeholder="Paste your CV or your LinkedIn profile here"></textarea><button class="btn" data-do="pastecv">Read this</button></details>`;
   return card(
     cv ? "read" : "letter",
@@ -64,6 +64,29 @@ function cvStep() {
     `<input type="file" id="file" accept=".pdf,.docx,.txt,.md" hidden>${body}<p class="small" id="cvsay" role="status"></p>`,
     cv ? next() : `<button class="btn bare" data-step="1">I don't have one</button>`,
   );
+}
+function tookSheet() {
+  const cv = D.resume?.data || {},
+    part = (title, items) =>
+      items?.length ? `<h3>${title}</h3><ul class="intel">${items.map((text) => `<li>${bold(text)}</li>`).join("")}</ul>` : "";
+  const dates = (item) => [item.startDate, item.endDate || (item.startDate ? "now" : "")].filter(Boolean).join(" to ");
+  sheet(`<div class="stack"><h2 id="sheet-title">What I took from your CV</h2><p class="soft">Something wrong or missing? You can correct every word under Documents once you're in.</p>${cv.basics?.summary ? `<p>${bold(cv.basics.summary)}</p>` : ""}
+    ${(cv.work || []).map((job) => `<h3>${esc(job.position || "")}, ${esc(job.name || "")}</h3><p class="soft small">${esc(dates(job))}</p><ul class="intel">${(job.highlights || []).map((text) => `<li>${bold(text)}</li>`).join("")}</ul>`).join("")}
+    ${part(
+      "Projects",
+      (cv.projects || []).map((p) => [p.name, p.description].filter(Boolean).join(": ")),
+    )}${part(
+      "Skills",
+      (cv.skills || []).map((g) => `${g.name}: ${(g.keywords || []).join(", ")}`),
+    )}
+    ${part(
+      "Education",
+      (cv.education || []).map((e) => [e.studyType, e.area, e.institution, dates(e)].filter(Boolean).join(", ")),
+    )}${part(
+      "Certificates",
+      (cv.certificates || []).map((c) => [c.name, c.issuer].filter(Boolean).join(", ")),
+    )}
+    <div class="row"><button class="btn go" data-do="close">Good</button></div></div>`);
 }
 async function sendCv(name, bytes) {
   const say = (text) => $("#cvsay") && ($("#cvsay").textContent = text);
@@ -91,19 +114,39 @@ async function sendCv(name, bytes) {
 
 function wantStep() {
   const a = Setup.answers,
-    offered = [...new Set([...(a.offered || []), ...(a.roles || [])])];
+    picks = [...new Map([...(a.roles || []), ...(a.offered || [])].map((role) => [role.toLowerCase(), role])).values()];
+  a.places ??= [a.home].filter(Boolean);
   return card(
     "tie",
-    "What are you after?",
-    "Pick as many as you like. I look for all of them.",
-    `<fieldset><legend>Jobs</legend><div class="picks" id="roles">${offered.map((role) => `<button class="pick" data-role="${esc(role)}" aria-pressed="${(a.roles || []).includes(role)}">${esc(role)}</button>`).join("")}</div>
-      <form id="addrole" class="row tight"><input type="text" id="role" placeholder="Another job title" aria-label="Another job title" autocomplete="off"><button class="btn">Add</button></form></fieldset>
-     <div class="q"><label for="s-places">Where</label><input type="text" id="s-places" data-answer="places" value="${esc((a.places || []).join(", "))}" placeholder="Pune, Mumbai"><label class="switch"><input type="checkbox" data-answer="remote" ${a.remote === false ? "" : "checked"}><span>From home is fine too</span></label></div>
-     <div class="pair"><div class="q"><label for="s-years">Years you've worked</label><input type="text" inputmode="numeric" id="s-years" data-answer="years" value="${a.years ?? ""}"></div>
-     <div class="q"><label for="s-pay">Lowest pay a year</label><div class="unit"><input type="text" inputmode="decimal" id="s-pay" data-answer="pay" value="${a.pay ? +(a.pay / 1e5).toFixed(1) : ""}" placeholder="12"><span>lakh</span></div></div></div>
-     <div class="q"><label for="s-want">Anything else I should know?</label><textarea id="s-want" data-answer="want" rows="2" placeholder="For example: I want to move from support into analysis, and I can't do night shifts">${esc(a.want || "")}</textarea></div><p class="small warn" id="wantsay" role="status"></p>`,
+    "What would you like to do next?",
+    "Say it in your own words. I turn it into job titles, and you keep the ones that fit.",
+    `<div class="q"><textarea id="s-want" data-answer="want" rows="2" aria-label="What you would like to do next" placeholder="For example: I want to move from support into data analysis, and I can't do night shifts">${esc(a.want || "")}</textarea>
+      <button class="btn after" data-do="suggest">${picks.length ? "Suggest more jobs" : "Suggest jobs"}</button></div>
+     <fieldset><legend>Jobs I look for</legend><div class="picks" id="roles">${picks.map((role) => `<button class="pick" data-role="${esc(role)}" aria-pressed="${(a.roles || []).includes(role)}">${esc(role)}</button>`).join("") || `<p class="soft">None yet. Let me suggest some, or type your own.</p>`}</div>
+      <form id="addrole" class="row tight"><input type="text" id="role" placeholder="Type a job title" aria-label="Another job title" autocomplete="off"><button class="btn">Add</button></form></fieldset>
+     <div class="q"><label for="s-places">Where do you want to work?</label><input type="text" id="s-places" data-answer="places" value="${esc((a.places || []).join(", "))}" placeholder="For example: Pune, Mumbai"><label class="switch"><input type="checkbox" data-answer="remote" ${a.remote === false ? "" : "checked"}><span>From home is fine too</span></label></div>
+     <div class="pair"><div class="q"><label for="s-years">Years you've worked</label><input type="text" inputmode="numeric" id="s-years" data-answer="years" value="${a.years ?? ""}">${Setup.cv ? `<div class="from">Counted from your CV. Correct it if I'm off.</div>` : ""}</div>
+     <div class="q"><label for="s-pay">Lowest pay a year</label><div class="unit"><input type="text" inputmode="decimal" id="s-pay" data-answer="pay" value="${a.pay ? +(a.pay / 1e5).toFixed(1) : ""}" placeholder="For example: 6"><span>lakh</span></div></div></div>
+     <p class="small warn" id="wantsay" role="status"></p>`,
     next(),
   );
+}
+async function suggest(button) {
+  const a = Setup.answers;
+  if (!Setup.cv && !(a.want || "").trim()) return ($("#wantsay").textContent = "Tell me first what you'd like to do.");
+  button.disabled = true;
+  button.textContent = "Thinking";
+  try {
+    const { roles } = await api("roles", { want: a.want || "", now: (a.offered || []).join(", ") });
+    a.offered = [...roles, ...(a.offered || [])];
+    keepSetup();
+    setup();
+    $("#roles").scrollIntoView({ block: "center" });
+  } catch (error) {
+    button.disabled = false;
+    button.textContent = "Suggest jobs";
+    $("#wantsay").textContent = error.message;
+  }
 }
 function formStep() {
   const a = Setup.answers,
@@ -115,8 +158,8 @@ function formStep() {
     "Answer once and I fill them in for you. Leave any empty and I'll ask when a form needs it. I never guess.",
     ask("notice", "Notice period", "60 days") +
       ask("current_pay", "What do you earn now?", "18 lakh, or: I'd rather discuss it later") +
-      ask("expected_pay", "What do you expect?", "20 to 24 lakh") +
-      ask("authorised", "Where may you work?", "Indian citizen"),
+      ask("expected_pay", "What pay do you expect?", "20 to 24 lakh") +
+      ask("authorised", "Are you allowed to work in India?", "Yes, I'm an Indian citizen"),
     next(),
   );
 }
@@ -128,8 +171,8 @@ function linkStep(said) {
       : "";
   return card(
     "radio",
-    "Give me a few keys",
-    "The more I can open, the more I can do. Each one is optional, and you can take it back any time.",
+    "Shall I use your accounts?",
+    "You sign in yourself, once. I pass your password on and never keep it. Each one is optional, and you can undo it any time.",
     `${note}<ul class="rows" id="slinks"></ul>`,
     next(),
   );
