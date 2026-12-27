@@ -334,6 +334,8 @@ document.addEventListener("click", (e) => {
       x = ((e.clientX - box.left) / box.width) * Site.info.width,
       y = ((e.clientY - box.top) / box.height) * Site.info.height;
     picture.animate([{ opacity: 0.6 }, { opacity: 1 }], 250);
+    if (SMALL()) $("#typing").animate([{ outline: "4px solid var(--need-line)" }, { outline: "4px solid transparent" }], 900);
+    else $("#keys").focus(); // what is typed next belongs to the box that was just tapped
     return siteAct({ act: "click", x, y });
   }
   const button = e.target.closest("button, a");
