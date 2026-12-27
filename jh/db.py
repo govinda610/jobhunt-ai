@@ -259,6 +259,7 @@ CREATE TABLE tallies (                          -- what each stage did each day 
     PRIMARY KEY (day, stage)
 );
 """,
+    "ALTER TABLE jobs ADD COLUMN followed_at TEXT;  -- when the company's own posting was looked for",
 ]
 
 

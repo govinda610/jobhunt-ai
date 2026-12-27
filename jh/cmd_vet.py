@@ -15,6 +15,10 @@ from jh.shared import UsageError, open_db, require_workspace
 from jh.timeutil import iso, parse, utc_now
 from jh.vetting import (
     NEAR_BAR,
+    enrich_job,
+    jobs_with_company,
+    read_job,
+    wants_following,
     jobs_with_gaps,
     only_judgment_missing,
     rescore_if_changed,
@@ -39,13 +43,21 @@ def cmd_vet(args):
     if args.job_id is not None:
         with open_db(home) as conn:
             store.get_row(conn, "jobs", args.job_id, "job")
-        return vet_job(home, args.job_id, now, deep=True)
+        return vet_job(home, args.job_id, now)
     until = time.monotonic() + args.minutes * 60
-    results = []
-    with ThreadPoolExecutor(args.workers) as pool:
-        for result in pool.map(lambda job_id: vet_job(home, job_id, now) if time.monotonic() < until else None, due_for_vetting(home, args.due, now)):
-            results += [result] if result else []
-    report = {"vetted": len(results), "unreadable": sum("tries" in result for result in results), "results": results}
+
+    def line(work, job_ids, workers):
+        with ThreadPoolExecutor(workers) as pool:
+            return [result for result in pool.map(lambda job_id: work(home, job_id, now) if time.monotonic() < until else None, job_ids) if result]
+
+    # two lines side by side: the quick one reads postings, the slow one looks up employers of what was read
+    slow = max(1, args.workers // 3)
+    with ThreadPoolExecutor(1) as beside:
+        enriching = beside.submit(line, enrich_job, due_for_enriching(home, args.due), slow)
+        results = line(read_job, due_for_vetting(home, args.due, now), args.workers - slow or 1)
+        enriched = enriching.result()
+    enriched += line(enrich_job, due_for_enriching(home, args.due), args.workers)  # what was read just now
+    report = {"vetted": len(results), "unreadable": sum("tries" in result for result in results), "enriched": len(enriched), "results": results}
     if args.wake_if:
         fit_bar = preferences.load(home)["search"]["fit_bar"]
         waiting = [job for job in jobs_with_gaps(home, now) if only_judgment_missing(job) and job["fit"] >= fit_bar]
@@ -69,6 +81,15 @@ def due_for_vetting(home, limit, now):
     stale = [row["id"] for row in rows if row["vetted_at"] and (row["fit"] or 0) >= fit_bar - NEAR_BAR and (row["verified_at"] is None or parse(row["verified_at"]) < soon)]
     again = min(len(stale), max(limit // 3, limit - len(unread)))
     return [*unread[:limit - again], *stale[:again]]
+
+
+def due_for_enriching(home, limit):
+    """Read, open jobs near the fit bar whose employer was never looked up, or strong ones whose own posting was not looked for."""
+    search, _ = scoring_inputs(home)
+    with open_db(home) as conn:
+        jobs = jobs_with_company(conn, "j.status IN ('new', 'shortlisted', 'applying') AND j.vetted_at IS NOT NULL AND j.freshness = 'verified_open' AND j.fit >= ? AND j.company_id IS NOT NULL", (search["fit_bar"] - NEAR_BAR,))
+    waiting = [job for job in jobs if job["company_rated_at"] is None or wants_following(job, search)]
+    return [job["id"] for job in sorted(waiting, key=lambda job: -job["fit"])[:limit]]
 
 
 def cmd_judge(args):

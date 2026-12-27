@@ -92,11 +92,15 @@ def is_post(job):
     return (parts.hostname or "").endswith("linkedin.com") and not parts.path.startswith("/jobs/")
 
 
-def vet_job(home, job_id, now, deep=False):
-    """Read a job's posting and check it is open: quickly, on the page it was found on. Once it is read, a job near the fit bar
-    also gets its company's reviews, and a strong one (or one asked for by hand, `deep`) the search for the company's own posting,
-    which takes minutes: hundreds of jobs wait for the quick part.
-    A page that can't be read is noted on the job, which then waits its turn again (due_for_vetting)."""
+def vet_job(home, job_id, now):
+    """Everything about one job now: its posting read, the company's own posting looked for, the employees' ratings."""
+    result = read_job(home, job_id, now)
+    return result if result["freshness"] == "closed" or "tries" in result else {**result, **enrich_job(home, job_id, now, follow=True)}
+
+
+def read_job(home, job_id, now):
+    """Read a job's posting and check it is open, on the page it was found on: seconds. A page that can't be read is noted on the
+    job, which then waits its turn again (cmd_vet.due_for_vetting)."""
     with open_db(home) as conn:
         job = job_with_company(conn, job_id)
     if is_post(job):
@@ -112,15 +116,28 @@ def vet_job(home, job_id, now, deep=False):
         store_posting(conn, job, judged, detail, {}, now)
         tally.add(conn, now, read=1)
         scored = score_job(conn, job_id, search, now, groups)
-    own, rating = {}, None
-    if judged["freshness"] != "closed" and (deep or scored["fit"] >= search["fit_bar"] - NEAR_BAR):
-        if deep or scored["fit"] >= search["fit_bar"] + STRONG or judged["freshness"] != "verified_open":
-            judged, own = find_own_posting(home, job_id, judged, now)
-        rating = rate_company(home, job, now) if job["company_id"] else None
-        with open_db(home) as conn:
-            scored = score_job(conn, job_id, search, now, groups)
-    return {"id": job_id, "freshness": judged["freshness"], "where": judged["where"], "reason": judged["reason"],
-            "employer_url": own.get("url"), "rating": rating, "fit": scored["fit"]}
+    return {"id": job_id, "freshness": judged["freshness"], "where": judged["where"], "reason": judged["reason"], "employer_url": None, "rating": None, "fit": scored["fit"]}
+
+
+def enrich_job(home, job_id, now, follow=None):
+    """What takes minutes and only a job near the fit bar is worth: the ratings of its employer, and for a strong one (or `follow`)
+    the company's own posting."""
+    search, groups = scoring_inputs(home)
+    with open_db(home) as conn:
+        job = job_with_company(conn, job_id)
+    found = {}
+    rating = rate_company(home, job, now) if job["company_id"] else None
+    if follow or (follow is None and wants_following(job, search)):
+        judged = wsparse.verdict(job["freshness"], "", job["verified_where"])
+        judged, own = find_own_posting(home, job_id, judged, now)
+        found = {"freshness": judged["freshness"], "where": judged["where"], "employer_url": own.get("url"), **({"reason": judged["reason"]} if judged["reason"] else {})}
+    with open_db(home) as conn:
+        scored = score_job(conn, job_id, search, now, groups)
+    return {"id": job_id, **found, "rating": rating, "fit": scored["fit"]}
+
+
+def wants_following(job, search):
+    return job["followed_at"] is None and job["verified_where"] == "board" and (job["fit"] or 0) >= search["fit_bar"] + STRONG
 
 
 def find_own_posting(home, job_id, judged, now):
@@ -128,8 +145,10 @@ def find_own_posting(home, job_id, judged, now):
     with open_db(home) as conn:
         job = job_with_company(conn, job_id)
     url = job["canonical_url"]
-    if wsparse.on_ats_host(url):
+    if wsparse.on_ats_host(url) or is_post(job):
         return judged, {}
+    with open_db(home) as conn:
+        store.update_row(conn, "jobs", job_id, {"followed_at": iso(now)})
     code, output, _ = sources.run_command(sources.ws_command("jobs", "--url", url, "--follow"), FOLLOW_SECONDS)
     if code != 0:
         return judged, {}
@@ -153,8 +172,7 @@ def vet_post(home, job, now):
         store.update_row(conn, "jobs", job["id"], {"vetted_at": iso(now), "freshness": judged["freshness"], "verified_at": iso(now), "verified_where": "post"})
         tally.add(conn, now, read=1)
         scored = score_job(conn, job["id"], search, now, groups)
-    rating = rate_company(home, job, now) if fresh and job["company_id"] and scored["fit"] >= search["fit_bar"] - NEAR_BAR else None
-    return {"id": job["id"], "freshness": judged["freshness"], "where": "post", "reason": judged["reason"], "employer_url": None, "rating": rating, "fit": scored["fit"]}
+    return {"id": job["id"], "freshness": judged["freshness"], "where": "post", "reason": judged["reason"], "employer_url": None, "rating": None, "fit": scored["fit"]}
 
 
 def note_unreadable(home, job, problem, now):
