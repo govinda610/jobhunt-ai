@@ -127,8 +127,16 @@ function writeSide(k) {
     ).join("")
   );
 }
+/* what was typed a moment ago is saved now: the text it belongs to is about to be drawn anew */
+function flushTyping() {
+  $$(".blk").forEach((el) => {
+    if (!el._t) return;
+    clearTimeout(el._t);
+    store(el);
+  });
+}
 function changeParts(k, why, change, focus) {
-  $$(".blk").forEach((el) => el._t && store(el));
+  flushTyping();
   const next = structuredClone(docData(k));
   change(next);
   keep(k, next, why);
@@ -169,6 +177,7 @@ function dropLine(k, path) {
 }
 async function undoDoc(k) {
   const doc = D.docs[k];
+  flushTyping();
   await doc.saving;
   const back = await api("doc/undo", { id: k });
   Object.assign(doc, back);
@@ -370,6 +379,11 @@ const stuckWords = (text, was) => {
     glued = new Set(w.slice(1).map((x, i) => w[i] + x));
   return (text.match(/[A-Za-z]+/g) || []).filter((x) => glued.has(x.toLowerCase()) && !w.includes(x.toLowerCase()));
 };
+/* the old words, the new ones and the buttons, all in view; when they don't fit, the words win */
+function showChange(el, box) {
+  box.scrollIntoView({ block: "nearest" });
+  (el.querySelector("ins, mark") || el).scrollIntoView({ block: "nearest" });
+}
 async function change(pick, how) {
   $("#bar").hidden = true;
   getSelection().removeAllRanges();
@@ -394,7 +408,7 @@ async function change(pick, how) {
   const scribe = pg("pencil", "keen");
   box.innerHTML = `${scribe}<span role="status">Rewriting the highlighted words <span class="wait"></span></span>`;
   el.after(box);
-  box.scrollIntoView({ block: "nearest" });
+  showChange(el, box);
   const done = (accept) => {
     const ins = $("ins", el),
       old = $("del, mark", el);
@@ -449,7 +463,7 @@ async function change(pick, how) {
       change({ el, range: r }, how + " Give a different version.");
     };
     $('[data-v="1"]', box).focus({ preventScroll: true });
-    box.scrollIntoView({ block: "nearest" });
+    showChange(el, box);
   } catch (e) {
     box.innerHTML = `${scribe}<p>The rewrite didn't work (${esc(e.message)}). Your text is unchanged.</p><div class="row"><button class="btn">Close</button></div>`;
     $("button", box).onclick = () => done(false);

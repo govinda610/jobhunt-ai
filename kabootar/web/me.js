@@ -214,10 +214,10 @@ function siteView(name) {
   $("#main").innerHTML =
     `<div class="wrap site"><section class="card"><div class="between"><h1>Sign in to ${SITES[name]}</h1><a class="btn" href="${back}">Cancel</a></div>
       <p class="soft">Below is a browser that belongs only to you. Tap a box in the picture, type in the field under this text, and sign in as you always do. Your password goes to ${SITES[name]}, and I don't keep it. To end it, sign out here the same way.</p>
-      <form id="typing" class="row tight"><input type="text" id="keys" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Tap a box in the picture, then type here" aria-label="Text to type"><button class="btn">Type</button></form>
-      <div class="row small keys"><button class="btn" data-key="Tab">Next box</button><button class="btn" data-key="Enter">Enter</button><button class="btn" data-key="Backspace">Delete</button><button class="btn" data-site="scroll">Scroll</button><button class="btn" data-site="big" aria-pressed="${Site.big}">Bigger</button><button class="btn" data-site="hide" aria-pressed="false">Hide typing</button></div>
-      <div class="screen ${Site.big ? "big" : ""}"><p class="empty">Opening ${SITES[name]}</p></div>
-      <div class="row after"><button class="btn go" data-do="sitedone">I'm signed in</button><span class="soft small" id="sitesay" role="status"></span></div></section></div>`;
+      <form id="typing" class="row tight"><input type="text" id="keys" class="masked" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Tap a box in the picture, then type here" aria-label="Text to type"><button class="btn">Type</button></form>
+      <div class="row small keys"><button class="btn" data-site="show">Show typing</button><button class="btn" data-key="Tab">Next box</button><button class="btn" data-key="Enter">Enter</button><button class="btn" data-key="Backspace">Delete</button><button class="btn" data-site="scroll">Scroll</button><button class="btn" data-site="big" aria-pressed="${Site.big}">Bigger</button></div>
+      <div class="row done"><button class="btn go" data-do="sitedone">I'm signed in</button><span class="soft small" id="sitesay" role="status">Press this when the picture shows your account.</span></div>
+      <div class="screen ${Site.big ? "big" : ""}"><p class="empty">Opening ${SITES[name]}</p></div></section></div>`;
   api("site", { act: "open", site: name }).then(watchSite, (error) => ($(".screen").innerHTML = `<p class="empty">${esc(error.message)}</p>`));
 }
 async function watchSite() {

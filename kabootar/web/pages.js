@@ -629,7 +629,7 @@ function everything() {
 async function decide(id, yes, stay) {
   const x = itemById(id);
   if (!x || x.state !== "proposed") return;
-  $$(".blk").forEach((el) => el._t && store(el));
+  flushTyping();
   const list = old(x) ? waiting().filter(old) : live().filter((w) => ready(w) || w === x),
     i = list.indexOf(x),
     next = list[i + 1] || list[i - 1] || live().find((w) => w !== x);

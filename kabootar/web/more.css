@@ -53,3 +53,6 @@ textarea.one { min-height: 46px; resize: none; } .unit { display: flex; align-it
 }
 main:focus { outline: none; } .two > :only-child { grid-column: 1 / -1; } .bye p { border: 0; } .plainly .all { margin-inline: auto; padding-bottom: 60px; } #sheet h3 { margin-top: 6px; }
 .first { grid-template-columns: minmax(0, 1fr); } .first > .card { min-width: 0; } input { field-sizing: fixed !important; }
+.masked { -webkit-text-security: disc; text-security: disc; } .masked::placeholder { -webkit-text-security: none; } .done { margin-top: 12px; }
+.verdict, .blk:has(ins), .blk:has(mark) { scroll-margin: calc(var(--bar) + 130px) 0 150px; }
+@media (max-width: 720px) { .doc > .tools { top: var(--bar); box-shadow: 0 -10px 0 var(--sky-top); } }

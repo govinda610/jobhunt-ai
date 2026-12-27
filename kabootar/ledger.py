@@ -4,6 +4,7 @@ Asked by the bot through the socket (kabootar/gate.py): propose, check, start, d
 Asked by the person, from the app or a tap in Telegram: decide, undecide, send_own. Only these make a yes."""
 
 import json
+import re
 import threading
 import time
 from contextlib import contextmanager
@@ -185,6 +186,16 @@ def due_releases():
     return store.every("SELECT person, event FROM releases WHERE at <= ?", time.time())
 
 
+def old_card(source, row):
+    """The facts of a request made before requests carried them: who it was for, and the job named in it."""
+    target = row["target"] or ""
+    number = re.search(r"\bjob[ :](\d+)", f"{target} {row['summary'] or ''}", re.IGNORECASE)
+    job = int(number[1]) if number else int(target) if row["kind"] == "apply" and target.isdigit() else None
+    address = re.search(r"[\w.+-]+@[\w.-]+", target)
+    extra = {"to": address[0]} if row["kind"] == "email_send" and address else {}
+    return act.make_card(source, act.profiles.contact_for(source, target), job, extra)
+
+
 def adopt(person, jh_db):
     """Bring in the outward events of a ledger that lived in the bot's own jh.db, with their ids. Once per person."""
     import sqlite3
@@ -196,6 +207,8 @@ def adopt(person, jh_db):
         for row in rows:
             values = [row[name] if name in row.keys() else None for name in columns]
             conn.execute(f"INSERT OR IGNORE INTO events ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})", values)
+        for row in conn.execute("SELECT id, kind, target, summary FROM events WHERE card IS NULL AND direction = 'out'").fetchall():
+            conn.execute("UPDATE events SET card = ? WHERE id = ?", (old_card(source, row), row["id"]))
         # New ids start well above every id the old ledger could still show in a chat.
         conn.execute("INSERT OR IGNORE INTO events (id, created_at, direction, kind, state) VALUES (1000, ?, 'in', 'moved_here', 'logged')", (iso(utc_now()),))
     source.close()

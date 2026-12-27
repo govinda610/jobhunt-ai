@@ -103,6 +103,17 @@ function history_() {
 function whatChanged(before, after) {
   const walk = (x, y) => {
     if (typeof x === "string" || typeof y === "string" || !x || !y) return x === y ? null : [x ?? "", y ?? ""];
+    if (Array.isArray(x) && Array.isArray(y) && x.length !== y.length) {
+      const [longer, shorter] = x.length > y.length ? [x, y] : [y, x],
+        extra = longer.find((v, i) => JSON.stringify(v) !== JSON.stringify(shorter[i])),
+        words =
+          typeof extra === "string"
+            ? extra || "(an empty line)"
+            : Object.values(extra || {})
+                .filter((v) => typeof v === "string" && v)
+                .join(", ") || "(an empty part)";
+      return longer === x ? [words, ""] : ["", words];
+    }
     if (Array.isArray(x) && x.every((v) => typeof v === "string")) return x.join() === y.join() ? null : [x.join(", "), y.join(", ")];
     for (const key of new Set([...Object.keys(x), ...Object.keys(y)])) {
       const found = walk(x[key], y[key]);
@@ -363,10 +374,10 @@ document.addEventListener("click", (e) => {
       $(".screen").classList.toggle("big", Site.big),
       button.setAttribute("aria-pressed", Site.big)
     );
-  if (d.site === "hide") {
-    const hidden = $("#keys").type === "text";
-    $("#keys").type = hidden ? "password" : "text";
-    return button.setAttribute("aria-pressed", hidden);
+  if (d.site === "show") {
+    const hidden = $("#keys").classList.toggle("masked");
+    button.textContent = hidden ? "Show typing" : "Hide typing";
+    return;
   }
   if (d.step) return step(+d.step);
   if (d.role !== undefined) {
@@ -555,6 +566,7 @@ const SPOT = {}; // where a long list was left, so coming back lands there
 const LONG = ["#/jobs", "#/approve/all", "#/sent"];
 const NAMES = { sent: "Everything I carried", me: "What I go by", setup: "Welcome", site: "Sign in" };
 function draw() {
+  flushTyping();
   let [, top = "today", id] = location.hash.split("/");
   if (KB.me.state !== "ready" && !(KB.me.state === "setup" && top === "site")) ((id = top === "setup" ? id : undefined), (top = "setup"));
   else if (top === "setup") top = "today";
