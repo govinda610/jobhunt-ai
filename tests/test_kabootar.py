@@ -568,6 +568,15 @@ class DeskTests(Base):
         self.assertIn("judged irrelevant (work 0/5)", ruled_out[0]["left"])
         self.assertEqual(self.post("rest", {"pile": "nothing"}, who)[0], 404)
 
+    def test_who_liked_a_post_is_not_offered_as_its_writer(self):
+        wrote = self.found_job("Fern Analyst", "Hiring.\n\nPosted by Mira Rao, Head of Ferns at Fernly. Asks for Fern Analyst.")
+        liked = self.found_job("Moss Analyst", "Hiring.\n\nPosted by Mira Rao, Mira Rao likes this. Asks for Moss Analyst.")
+        from jh import db
+        with db.connect(self.workspace / "jh.db") as conn:
+            conn.execute("UPDATE jobs SET sources = 'linkedin-post' WHERE id IN (?, ?)", (wrote, liked))
+        posts = {post["job"]: (post["by"], post["contact"]) for post in workspace.network(self.workspace)["posts"]}
+        self.assertEqual((posts[wrote][0], posts[liked]), ("Mira Rao", ("", None)))
+
     def test_a_saved_job_that_was_not_checked_still_says_so(self):
         job, who = self.found_job("Lamp Analyst", "Lamps."), self.signed_in()
         self.post("job", {"id": job, "act": "save"}, who)

@@ -21,6 +21,7 @@ from jh.timeutil import iso, utc_now
 YEARS = re.compile(r"(\d+)\s*(?:\+|(?:-|–|to)\s*(\d+))?\s*(?:\+\s*)?(?:years|yrs)", re.IGNORECASE)
 PART = re.compile(r"(\w+) (\d+)/(\d+): (.*)")
 MOST_ROWS, MOST_PEOPLE, MOST_TEXT, MOST_HITS = 500, 8, 12_000, 200
+PASSED_ON = re.compile(r"\b(likes?|loves?|supports?|celebrates?|reposted|commented on|finds?) this", re.IGNORECASE)
 SOURCE_NAMES = {"linkedin_guest": "LinkedIn", "linkedin-posts": "LinkedIn posts", "naukri": "Naukri", "hirist": "Hirist", "iimjobs": "iimjobs", "remoteok": "Remote OK", "weworkremotely": "We Work Remotely",
                 "workingnomads": "Working Nomads", "workatastartup": "Work at a Startup (YC)", "company-site": "Company career site", "linkedin-post": "LinkedIn post", "linkedin-saved": "Saved on LinkedIn"}
 DOC = re.compile(r"(cv)-([\w.-]{1,80})|(app|letter)-(\d{1,9})")
@@ -191,6 +192,8 @@ def network(home):
         for job in found:
             text, _, writer = (job["description"] or "").partition("\n\nPosted by ")
             name, _, about = writer.split(". Asks for")[0].rstrip(".").partition(", ")
+            if name in ("Somebody", "(unknown)") or PASSED_ON.search(about):  # who liked or shared a post did not write it: nobody to write to
+                name = ""
             contact = conn.execute("SELECT id, title, connected, profile_url FROM contacts WHERE name = ? ORDER BY created_at DESC", (name,)).fetchone() if name else None
             posts.append({"job": job["id"], "title": job["title"], "company": job["company"], "where": job["location"], "fit": job["fit"], "text": text[:1200], "at": job["first_seen"], "url": job["canonical_url"],
                           "by": name, "about": about[:160], "contact": contact and contact["id"], "connected": contact and contact["connected"], "profile": contact and contact["profile_url"]})
