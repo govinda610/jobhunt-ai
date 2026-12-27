@@ -68,11 +68,49 @@ function formOf(body) {
   };
 }
 
+/* what was fetched about jobs beyond their row in the list, kept while the app is open: id -> {at, rest} */
+const REST = new Map();
+/* jobs the list doesn't carry (found by a search, or opened from a link), kept when the list is fetched again */
+const EXTRA = new Map();
+/* rows asked for past the first ones of a pile, kept the same way */
+const FURTHER = new Map();
+/* rows for jobs; a row knows more once the job was opened */
+function addExtra(rows) {
+  const extra = rows.map((row) => (D.byId.get(String(row.id))?.extra ?? true ? { ...row, extra: true } : row));
+  for (const row of extra) if (row.extra) EXTRA.set(row.id, row);
+  addJobs(extra);
+}
+function addJobs(rows) {
+  for (const row of rows) {
+    const job = { ...REST.get(row.id)?.rest, ...row },
+      known = D.byId.get(String(row.id));
+    if (known) Object.assign(known, job);
+    else (D.jobs.push(job), D.byId.set(String(row.id), job));
+  }
+}
+const pileOf = (job) => (job.ready ? "passed" : job.out ? "out" : "found");
+/* the next rows of a pile */
+async function further(pile) {
+  const have = D.jobs.filter((job) => pileOf(job) === pile && !job.extra && !job.saved && !job.no),
+    last = have.sort(pile === "out" ? (a, b) => b.id - a.id : (a, b) => b.fit - a.fit || a.id - b.id).at(-1);
+  const { jobs, left } = await api("rest", { pile, after: last?.id });
+  for (const row of jobs) (FURTHER.set(row.id, row), EXTRA.delete(row.id));
+  addJobs(jobs.map((row) => ({ ...row, extra: false })));
+  D.unlisted[pile] = left;
+}
+/* which applications there are for a job: asked for every row of a long list */
+function countApps() {
+  D.apps = new Map();
+  for (const x of D.items) if (x.kind === "application" && x.job) D.apps.set(x.job.id, [...(D.apps.get(x.job.id) || []), x]);
+}
+
 function take(all) {
   Object.assign(KB, { me: all.me, people: all.people, ways: all.ways, push: all.push, stamp: all.stamp });
   const items = (all.events || []).map(itemOf);
   Object.assign(D, {
-    jobs: all.jobs || [],
+    jobs: [],
+    byId: new Map(),
+    unlisted: { passed: 0, found: 0, out: 0, ...all.unlisted }, // how many jobs each pile has beyond the rows here
     applied: all.applied || [],
     docs: Object.fromEntries((all.docs || []).map((doc) => [doc.id, doc])),
     settings: all.settings || {},
@@ -81,6 +119,12 @@ function take(all) {
     coverage: all.coverage || null,
     items,
   });
+  addJobs(all.jobs || []);
+  const further = [...FURTHER.values()].filter((row) => !D.byId.has(String(row.id)));
+  addJobs(further);
+  for (const row of further) D.unlisted[pileOf(row)] = Math.max(0, D.unlisted[pileOf(row)] - 1);
+  addJobs([...EXTRA.values()].filter((row) => !D.byId.has(String(row.id))));
+  countApps();
   D.resume = Object.values(D.docs).find((doc) => doc.id === "cv-main") || Object.values(D.docs).find((doc) => doc.kind === "resume" && !doc.event);
   D.basics = D.resume?.data.basics || { name: KB.me.name };
 }

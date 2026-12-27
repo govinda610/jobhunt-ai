@@ -86,7 +86,7 @@ function chatName(id, chat) {
   if (id === MAIN) return "Kabootar's own notes";
   if (Talk.meta[id]?.t) return Talk.meta[id].t;
   const first = bare(chat?.first || Talk.lines[id]?.find((line) => line.me)?.t || "");
-  return first ? cut(first, 40) : "New chat";
+  return first ? cut(first, 120) : "New chat"; // the page shortens it where room ends
 }
 const unread = (chat) => !chat.me && chat.n > (Talk.read?.[chat.id] ?? 0);
 const unreadCount = () => shown().filter(unread).length;
@@ -95,6 +95,7 @@ function markRead(chat) {
   if (!Talk.read || document.hidden || (Talk.read[chat] ?? 0) >= n) return;
   Talk.read[chat] = n;
   save("read", Talk.read);
+  return true;
 }
 
 /* ---------- saying something ---------- */
@@ -185,7 +186,7 @@ function chatMeta(chat, change) {
 
 /* ---------- the lines, as bubbles ---------- */
 /* the bot writes light markdown: bold, lists, links, code; a link into the app is a card under the bubble */
-const INSIDE = /(?:^|[\s(>])(#\/(?:approve|docs|jobs|browser|chat)(?:\/[\w-]+(?:\.[\w-]+)*)?)/g;
+const INSIDE = /(?:^|[\s(>])(#\/(?:approve|docs|jobs|people|browser|chat)(?:\/[\w-]+(?:\.[\w-]+)*)?)/g;
 function rich(text) {
   return bold(text)
     .replace(/\[([^\]]+)\]\((#\/[\w/.-]+)\)/g, '<a href="$2">$1</a>')
@@ -194,7 +195,7 @@ function rich(text) {
       /(^|[\s(])(https?:\/\/[^\s<)]+)/g,
       (all, lead, url) => `${lead}<a href="${url}" target="_blank" rel="noreferrer">${url.replace(/^https?:\/\/(www\.)?/, "").slice(0, 42)}</a>`,
     )
-    .replace(/(^|[\s(])(#\/(?:approve|docs|jobs|browser|chat)(?:\/[\w.-]+)?)/g, '$1<a href="$2">$2</a>')
+    .replace(/(^|[\s(])(#\/(?:approve|docs|jobs|people|browser|chat)(?:\/[\w.-]+)?)/g, '$1<a href="$2">$2</a>')
     .replace(/`([^`\n]+)`/g, "<code>$1</code>")
     .replace(/^#{1,4} (.+)$/gm, "<b>$1</b>")
     .replace(/^[-*] /gm, "• ");
@@ -215,9 +216,10 @@ function placeOf(hash) {
   }
   if (top === "docs" && id) return D.docs[id] ? ["Document", D.docs[id].name, "Open it beside the chat"] : null;
   if (top === "jobs" && id) {
-    const job = D.jobs.find((x) => String(x.id) === id);
+    const job = jobById(id);
     return job ? ["Job", `${job.title}, ${job.company}`, `Fit ${job.fit} out of 100`] : null;
   }
+  if (top === "people") return ["People", "Who to write to next", "And who posted an opening"];
   if (top === "browser") return ["Your browser", "See it live, click and type in it", ""];
   return null;
 }
@@ -275,7 +277,7 @@ const isWorking = (chat) => Talk.working.includes(chat) || Talk.sending.some((s)
 let LINKS, LINKED;
 function relink() {
   const all = [
-    ...D.jobs.flatMap((job) => job.people.map((p) => [p.name, `#/jobs/${job.id}`])),
+    ...D.jobs.flatMap((job) => job.known.map((name) => [name, `#/jobs/${job.id}`])),
     ...D.jobs.map((job) => [job.company, `#/jobs/${job.id}`]).reverse(),
     ...D.jobs.map((job) => [job.title, `#/jobs/${job.id}`]),
     ...waiting()
@@ -311,8 +313,8 @@ async function listen() {
       heard(news);
       const written = news.written && news.written !== Talk.written;
       Talk.written = news.written || "";
-      if ((written || news.stamp !== KB.stamp || news.jobs !== (KB.jobs ??= news.jobs)) && !typing() && !deciding()) {
-        Object.assign(KB, { stamp: news.stamp, jobs: news.jobs });
+      if ((written || news.stamp !== KB.stamp || news.jobs !== (KB.jobsAt ??= news.jobs)) && !typing() && !deciding()) {
+        Object.assign(KB, { stamp: news.stamp, jobsAt: news.jobs });
         await caughtUp();
       }
       if (JSON.stringify([Talk.last, Talk.working, Talk.doing, Talk.busy, Talk.stuck, Talk.awake, Talk.sending.length]) !== before) painted();
@@ -327,6 +329,7 @@ const deciding = () => Object.keys(DECIDING).some((id) => itemById(id)?.state !=
 const typing = () =>
   (document.activeElement?.matches("input, textarea, select, [contenteditable=true]") && !document.activeElement.closest(".composer")) ||
   $("#sheet").open ||
+  !getSelection().isCollapsed ||
   $("ins");
 /* something changed on the server: fetch it all, then show what the bot changed on the page that is open */
 async function caughtUp() {
@@ -334,6 +337,8 @@ async function caughtUp() {
     before = request && itemById(request);
   await refresh();
   if (location.hash.startsWith("#/chat")) return painted();
+  if (onJobs()) return (jobsAgain(), nav(), painted()); // nothing on these two moves under the person's eyes
+  if ($(".folk")) return (peopleAgain(), nav(), painted());
   if (before && itemById(request)?.state !== "proposed" && followNewer(before)) return;
   redraw(); // a document the bot changed shows its change as it is drawn (mountDoc)
   painted();

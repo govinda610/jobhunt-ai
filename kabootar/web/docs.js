@@ -511,6 +511,8 @@ async function draft(m, how) {
       m.person && `Who they are: ${m.person.title}, ${m.person.company}`,
       m.job && `The job: ${m.job.title} at ${m.job.company}`,
       m.known !== null && "They are already connected.",
+      m.post && `What they posted (name something in it):\n${m.post.slice(0, 900)}`,
+      "The writer is looking for a job and wants this one. They never offer to refer or hire anybody.",
       `Who is writing: ${me.name}, ${me.label || ""}. ${me.summary || ""}`,
       D.settings.voice && `How they write: ${D.settings.voice.slice(0, 1500)}`,
     ];
@@ -518,7 +520,7 @@ async function draft(m, how) {
     const ask =
       (how || "Write the message itself, in first person, plain and friendly, naming the reason.") +
       (short ? " At most 280 characters." : " At most 90 words.") +
-      " Only the message text, no bold.";
+      " Only the message text, no bold, no dashes between clauses.";
     let text = await post({ mode: "draft", passage: was, context: context.filter(Boolean).join("\n"), text: ask });
     if (short && text.length > 300)
       text = await post({

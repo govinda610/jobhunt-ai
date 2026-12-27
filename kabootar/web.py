@@ -3,6 +3,7 @@
 Every request that changes something needs the session cookie and the session's own token in a header, and comes from
 this site. A session belongs to one person, and nothing in a request can name another."""
 
+import gzip
 import json
 import mimetypes
 import re
@@ -23,7 +24,8 @@ PAGES = Path(__file__).parent / "web"
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; "
        "manifest-src 'self'; worker-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 LARGEST = 17_000_000
-REMEMBERED = ("text", "form", "subject", "was", "asks", "seen", "tab", "city", "sky", "setup", "preparing", "chats", "read")  # what may be kept in `state`
+SQUEEZED = re.compile(r"text/|application/(json|javascript|manifest)")  # what is sent compressed
+REMEMBERED = ("text", "form", "subject", "was", "asks", "seen", "tab", "city", "sky", "setup", "preparing", "chats", "read", "visit", "later")  # what may be kept in `state`
 LARGEST_STATE = 400_000
 PAST_DAYS = 45
 DECISIONS = ("approved", "done", "rejected")
@@ -70,6 +72,8 @@ class Web(BaseHTTPRequestHandler):
             self.json({"error": "Something broke on my side. Try again in a minute."}, 500)
 
     def reply(self, status, body, kind, cache="no-store", **headers):
+        if len(body) > 1400 and SQUEEZED.match(kind) and "gzip" in (self.headers.get("Accept-Encoding") or ""):
+            body, headers = gzip.compress(body, 5), {**headers, "Content_Encoding": "gzip", "Vary": "Accept-Encoding"}
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
@@ -396,7 +400,7 @@ class Web(BaseHTTPRequestHandler):
             return store.set_person(person, state="ready")
         if path == "say" and asked.get("chat") == "telegram":
             return hub.say_in_telegram(person, str(asked.get("text") or "").strip()[:3500])
-        if path in ("say", "attach", "history", "found", "title", "posting", "network", "site", "upload", "ask", "roles", "job", "settings", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/show", "doc/word"):
+        if path in ("say", "attach", "history", "found", "title", "more", "rest", "find", "network", "site", "upload", "ask", "roles", "job", "settings", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/show", "doc/word"):
             return hub.desk(person, path, asked)
         raise Refuse(404, "no such thing")
 

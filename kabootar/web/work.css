@@ -1,0 +1,1150 @@
+/* The places where the work is done: the jobs list, the people, the application beside its papers, the browser, the briefing. */
+
+/* ---------- jobs: the list ---------- */
+@media (min-width: 721px) {
+  .side {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  #jlist {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  .split {
+    grid-template-columns: minmax(370px, 27%) minmax(0, 1fr);
+  }
+}
+.side header {
+  position: relative;
+  flex: none;
+  background: none;
+}
+#jtally {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px 12px 0;
+}
+#sort {
+  min-height: 46px;
+  max-width: 9.2em;
+}
+#jlist > li[data-id] {
+  position: relative;
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  align-items: start;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 88px;
+}
+#jlist .job {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  align-items: start;
+  padding: 9px 12px 9px 2px;
+  min-height: 82px;
+}
+#jlist .job[aria-current="true"] {
+  background: none;
+}
+#jlist > li:has([aria-current="true"]) {
+  background: var(--wash);
+  box-shadow: inset 4px 0 0 var(--ink);
+}
+#jlist .job b.t {
+  font-size: 1rem;
+  line-height: 1.25;
+}
+#jlist .job .soft {
+  display: block;
+  font-size: 0.9375rem;
+  line-height: 1.35;
+}
+#jlist .tags {
+  gap: 0 9px;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+#jlist .job .f {
+  font-size: 1.35rem;
+  padding-top: 2px;
+}
+/* opened before: quieter, still easy to read */
+#jlist .seen b.t {
+  font-weight: 500;
+}
+#jlist .seen .box {
+  opacity: 0.62;
+}
+.job .soft {
+  display: block;
+}
+.job .tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 9px;
+  font-size: 0.875rem;
+}
+.between > a {
+  white-space: nowrap;
+}
+.friend {
+  color: var(--rose);
+  font-weight: 600;
+}
+/* the company's letters are the box to tick */
+.pick-job {
+  position: relative;
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  align-content: start;
+  padding: 11px 0 0 6px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.pick-job .box {
+  width: 38px;
+  height: 34px;
+  font-size: 0.9rem;
+}
+.pick-job .i {
+  position: absolute;
+  top: 11px;
+  left: 12px;
+  width: 38px;
+  height: 34px;
+  padding: 6px;
+  border-radius: 5px;
+  border: 2px solid var(--ink);
+  background: var(--page);
+  color: transparent;
+  opacity: 0;
+}
+.pick-job:is(:hover, :focus-visible) .i {
+  opacity: 1;
+  color: var(--soft);
+}
+.pick-job[aria-pressed="true"] .i {
+  opacity: 1;
+  background: var(--ink);
+  color: var(--page);
+}
+.quick {
+  position: absolute;
+  right: 6px;
+  bottom: 5px;
+  display: flex;
+}
+.quick button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--soft);
+  cursor: pointer;
+}
+/* with a mouse they come up under it, over the words of that row; the open job always has them */
+@media (hover: hover) {
+  .quick {
+    opacity: 0;
+    background: var(--page);
+    border-radius: 8px;
+  }
+  #jlist > li:is(:hover, :focus-within) .quick {
+    opacity: 1;
+  }
+}
+.quick .i {
+  width: 18px;
+  height: 18px;
+}
+.quick button:hover {
+  background: var(--line);
+  color: var(--ink);
+}
+.quick [aria-pressed="true"] {
+  color: var(--rose);
+}
+.quick [aria-pressed="true"] .i {
+  fill: currentColor;
+}
+#jfresh .btn {
+  width: 100%;
+  border-radius: 0;
+}
+#jpicked {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 2px solid var(--edge);
+  background: var(--need);
+}
+#jpicked:empty {
+  display: none;
+}
+#jpicked b {
+  flex: 1;
+  white-space: nowrap;
+}
+#jpicked .btn {
+  min-height: 40px;
+  padding: 4px 11px;
+}
+.keys-hint {
+  display: none;
+}
+@media (min-width: 721px) and (pointer: fine) {
+  body:not(.picking) .keys-hint {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 12px;
+    overflow: hidden;
+    white-space: nowrap;
+    padding: 6px 12px 7px;
+    border-top: 1px solid var(--line);
+    font-size: 0.8125rem;
+  }
+}
+kbd {
+  font: 600 0.78rem/1 var(--body);
+  padding: 2px 5px;
+  border: 1.5px solid var(--line);
+  border-radius: 5px;
+  background: var(--page);
+}
+.checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 6px 18px;
+  margin-bottom: 10px;
+}
+.checks li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--soft);
+}
+.checks .done {
+  color: var(--ink);
+}
+.checks .done .i {
+  color: var(--leaf);
+}
+.left {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--wash);
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sweep {
+  display: flex;
+  gap: 0 12px;
+  white-space: nowrap;
+}
+.sweep span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sweep .link {
+  margin-left: auto;
+  padding: 0;
+}
+/* ---------- one job: the people in two columns, four at first ---------- */
+.detail .people .rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr));
+  gap: 0 28px;
+}
+.people .some > li:nth-child(n + 5) {
+  display: none;
+}
+
+/* ---------- people ---------- */
+.folk {
+  display: grid;
+  gap: var(--gut);
+}
+.numbers {
+  padding: 12px 18px 14px;
+}
+.numbers h1 {
+  font-size: 1.7rem;
+  margin-bottom: 8px;
+}
+.numbers .patience {
+  padding: 6px 0;
+}
+.patience {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.patience .pg {
+  height: 58px;
+}
+.sums {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.sums button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: var(--page);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.sums button:hover {
+  border-color: var(--desk);
+}
+.sums b {
+  font: 400 2.1rem/1 var(--display);
+}
+.sums span {
+  font-size: 0.9375rem;
+  line-height: 1.25;
+}
+.human-list {
+  padding: 14px 16px 6px;
+  min-width: 0;
+}
+.human-list:empty {
+  visibility: hidden;
+}
+.human-list > h2 {
+  font-size: 1.35rem;
+  margin-bottom: 8px;
+}
+.human-list > .note {
+  margin-bottom: 10px;
+}
+.human {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+#p-nobody .human {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.human b,
+.human > div > span.soft,
+.human > div > a {
+  display: block;
+}
+.human > div > p:not(.tags) {
+  margin: 5px 0 3px;
+  line-height: 1.45;
+}
+.human .tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.human .row {
+  gap: 6px;
+  margin-top: 8px;
+}
+.human .btn,
+.said .btn {
+  min-height: 38px;
+  padding: 4px 12px;
+}
+.human .f,
+.said .f,
+.tile .f {
+  font: 400 1.35rem/1.1 var(--display);
+}
+.face {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--c);
+  color: var(--t);
+  font: 400 1rem/1 var(--display);
+}
+.said {
+  display: grid;
+  gap: 8px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.said header {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: 0 12px;
+  align-items: center;
+}
+.said header b,
+.said header .soft {
+  display: block;
+}
+.opening {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  text-decoration: none;
+}
+.opening:hover {
+  border-color: var(--desk);
+}
+.opening b,
+.opening .soft {
+  display: block;
+}
+.theirwords {
+  white-space: pre-line;
+  line-height: 1.5;
+}
+.theirwords.long {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.said .link {
+  justify-self: start;
+}
+.said .row {
+  gap: 6px;
+}
+.more-people {
+  padding: 14px 0;
+}
+@media (min-width: 1180px) {
+  body:not(.asking) .folk {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.25fr) minmax(0, 0.75fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    height: calc(100dvh - var(--bar) - var(--gut));
+  }
+  body:not(.asking) .numbers {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 22px;
+  }
+  body:not(.asking) .numbers h1 {
+    margin: 0;
+  }
+  body:not(.asking) .sums {
+    flex: 1;
+  }
+  body:not(.asking) .sums [aria-selected="true"] {
+    border-color: var(--line);
+  }
+  body:not(.asking) .human-list {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+}
+@media (min-width: 1180px) {
+  body:not(.asking) .all-known {
+    grid-template-columns: 1fr 1fr;
+  }
+  body:not(.asking) .all-known #p-nobody {
+    display: none;
+  }
+}
+/* narrower, or with the chat open beside: one list at a time, in as many columns as fit */
+@media (max-width: 1179px) {
+  .folk:not([data-tab="write"]) #p-write,
+  .folk:not([data-tab="posts"]) #p-posts,
+  .folk:not([data-tab="nobody"]) #p-nobody {
+    display: none;
+  }
+}
+body.asking .folk:not([data-tab="write"]) #p-write,
+body.asking .folk:not([data-tab="posts"]) #p-posts,
+body.asking .folk:not([data-tab="nobody"]) #p-nobody {
+  display: none;
+}
+.sums [aria-selected="true"] {
+  border-color: var(--ink);
+}
+@media (max-width: 1179px) {
+  .sums [aria-selected="true"] {
+    background: var(--ink);
+    color: var(--page);
+  }
+}
+body.asking .sums [aria-selected="true"] {
+  background: var(--ink);
+  color: var(--page);
+}
+@media (min-width: 900px) {
+  body.asking .human-list > ul {
+    columns: 2 360px;
+    column-gap: 30px;
+  }
+  body.asking .human-list li {
+    break-inside: avoid;
+  }
+}
+@media (min-width: 900px) and (max-width: 1179px) {
+  .human-list > ul {
+    columns: 2 360px;
+    column-gap: 30px;
+  }
+  .human-list li {
+    break-inside: avoid;
+  }
+}
+
+/* ---------- approve: what goes out beside its papers, and the yes at the foot of it ---------- */
+.desk > .dock {
+  position: relative;
+  padding: 10px 104px 10px 14px;
+  background: var(--page) padding-box;
+}
+.perch {
+  position: absolute;
+  right: 12px;
+  bottom: 0;
+  height: 76px;
+  pointer-events: none;
+}
+@media (min-width: 901px) {
+  .desk {
+    grid-template-areas: "words side" "yes side";
+    grid-template-rows: auto auto;
+    row-gap: 0;
+  }
+  .desk > section:first-child {
+    grid-area: words;
+    border-radius: 16px 16px 0 0;
+    border-bottom: 0;
+  }
+  .desk > :nth-child(2):not(.dock) {
+    grid-area: side;
+  }
+  .desk > .dock {
+    grid-area: yes;
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    border-radius: 0 0 16px 16px;
+    border-top: 2px solid var(--edge);
+    margin-bottom: var(--gut);
+  }
+  /* an application: both sides scroll on their own, nothing lies over anything */
+  .wide {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    height: calc(100dvh - var(--bar) - var(--queue));
+    min-height: 420px;
+    padding-bottom: 0;
+  }
+  .wide > .card:not(.dock) {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    align-self: stretch;
+  }
+  .wide > .proof,
+  .wide > .card:nth-child(2) {
+    margin-bottom: var(--gut);
+  }
+  .wide > .proof > .chips {
+    position: sticky;
+    top: -12px;
+    z-index: 4;
+    margin: -12px -12px 8px;
+    padding: 8px 12px;
+    background: var(--page);
+    border-bottom: 2px solid var(--edge);
+  }
+  [data-page="approve"] .queue .wire {
+    --h: 52px;
+    height: var(--queue);
+  }
+}
+:root {
+  --queue: calc(66px + 3.7rem);
+}
+/* with the chat beside, or in a narrow window, the form is narrow: what is missing gets a line of its own, over the buttons */
+@media (min-width: 901px) {
+  body.asking .wide .steps {
+    display: none;
+  }
+  body.asking .wide .letter-of-form {
+    padding: 18px 20px;
+  }
+  body.asking .desk > .dock {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+  body.asking .desk > .dock .grow {
+    order: -1;
+    flex-basis: 100%;
+  }
+  body.asking .desk > .dock .grow:empty {
+    display: none;
+  }
+}
+@media (min-width: 901px) and (max-width: 1350px) {
+  .wide .steps {
+    display: none;
+  }
+  .wide .letter-of-form {
+    padding: 18px 20px;
+  }
+  .desk > .dock {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+  .desk > .dock .grow {
+    order: -1;
+    flex-basis: 100%;
+  }
+  .desk > .dock .grow:empty {
+    display: none;
+  }
+}
+.letter-of-form h1 {
+  font-size: clamp(1.4rem, 2vw, 1.9rem) !important;
+}
+.wide .mail {
+  margin: 12px 0 6px;
+  padding: 10px 0;
+  gap: 4px;
+}
+.wide .steps {
+  margin: 12px 0 0;
+}
+.steps .done {
+  margin: 0;
+}
+
+[data-page="approve"] .queue .tie {
+  max-width: 134px;
+  white-space: nowrap;
+  overflow: visible;
+}
+[data-page="approve"] .queue .tie b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- the browser: one row, the picture takes the rest ---------- */
+.browse > .card {
+  height: calc(100dvh - var(--bar) - var(--gut));
+  padding: 8px;
+}
+.browser {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+}
+.bbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.bbar .btn {
+  min-height: 42px;
+  padding: 4px 12px;
+}
+#goto {
+  flex: 1;
+  min-width: 90px;
+}
+.bbar .btn {
+  flex: none;
+  white-space: nowrap;
+}
+#btabs {
+  min-width: 0;
+}
+.bbar [hidden] {
+  display: none;
+}
+#goto input {
+  min-height: 42px;
+  padding-block: 6px;
+  background: var(--wash);
+}
+#btabs:empty {
+  display: none;
+}
+#btab {
+  width: auto;
+  max-width: 11em;
+  min-height: 42px;
+  padding: 4px 10px;
+}
+.browser .screen {
+  flex: 1;
+  min-height: 220px;
+  max-height: none;
+  margin: 0;
+}
+.browser .screen:focus-visible,
+.browser .screen:focus {
+  outline: 3px solid var(--rose);
+  outline-offset: 1px;
+}
+.browser p {
+  margin: 0;
+}
+.driver .dot {
+  margin-right: 6px;
+}
+#sitesay:empty {
+  display: none;
+}
+.browser #typing {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.browser #typing input {
+  flex: 1 1 10em;
+  min-width: 0;
+}
+.browser #typing .btn {
+  min-height: 44px;
+  padding: 4px 11px;
+}
+@media (pointer: coarse) {
+  .browser #typing {
+    display: flex;
+    flex-wrap: wrap;
+  }
+}
+@media (min-width: 901px) {
+  .live.live {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .live > .browser {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+  }
+  .wide > .live > .chips {
+    position: static;
+  }
+}
+
+/* ---------- a new chat: the briefing has the room ---------- */
+.thread .lines.fresh {
+  justify-content: start;
+  width: min(1180px, 100% - 32px);
+}
+.brief h2 {
+  font-size: clamp(1.5rem, 2.6vw, 2.3rem);
+}
+.brief > p {
+  margin: 6px 0 16px;
+  font-size: 1.0625rem;
+}
+.tiles-4 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
+  gap: 12px;
+}
+.tile {
+  padding: 12px 16px 6px;
+  border: 2px solid var(--edge);
+  border-radius: 14px;
+  background: var(--page);
+}
+.tile header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+.tile > p {
+  padding: 8px 0 12px;
+}
+.tile li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+}
+.tile li a {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 0;
+  text-decoration: none;
+}
+.tile li b {
+  display: block;
+  line-height: 1.3;
+}
+/* wide enough: a name and what it needs on one line */
+@media (min-width: 721px) {
+  .cmain .tile li a {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 8px 0;
+  }
+  .cmain .tile li .soft {
+    text-align: right;
+  }
+  .cmain .tile .btn {
+    min-height: 34px;
+    padding: 2px 12px;
+  }
+}
+.tile li a:hover b {
+  text-decoration: underline;
+}
+.tile li .soft {
+  display: block;
+}
+.tile .btn {
+  min-height: 38px;
+  padding: 4px 13px;
+}
+#panel .tiles-4 {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* ---------- on a phone ---------- */
+@media (max-width: 720px) {
+  .side header {
+    position: sticky;
+    background: var(--page);
+    border-radius: 12px 12px 0 0;
+  }
+  #jlist .job {
+    padding: 11px 12px 11px 2px;
+  }
+  #jlist .tags {
+    padding-right: 84px;
+  }
+  .quick button {
+    width: 44px;
+    height: 44px;
+  }
+  .quick {
+    right: 2px;
+    bottom: 0;
+  }
+  #jpicked .btn {
+    min-height: 44px;
+    white-space: nowrap;
+  }
+  #toast .btn {
+    white-space: nowrap;
+  }
+  #jpicked {
+    position: sticky;
+    bottom: calc(66px + env(safe-area-inset-bottom));
+    z-index: 9;
+  }
+  .sums {
+    gap: 6px;
+  }
+  .sums button {
+    display: grid;
+    align-content: start;
+    gap: 3px;
+    padding: 8px 9px;
+  }
+  .sums b {
+    font-size: 1.6rem;
+  }
+  .sums span {
+    font-size: 0.8125rem;
+  }
+  .human-list,
+  .numbers {
+    padding: 12px 14px;
+  }
+  .human .btn,
+  .said .btn {
+    min-height: 44px;
+  }
+  /* the buttons start under the face: all of them on one line */
+  .human .face + div > .row {
+    margin-left: -56px;
+    margin-right: -40px;
+  }
+  .wide .steps {
+    display: none;
+  }
+  .wide .mail {
+    margin-bottom: 0;
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+  .browser #driver:not(:has(.dot)) {
+    display: none;
+  }
+  .desk > .dock {
+    position: sticky;
+    bottom: calc(66px + env(safe-area-inset-bottom));
+    z-index: 12;
+    flex-wrap: wrap;
+    padding: 8px 74px 8px 10px;
+  }
+  [data-page="approve"] .queue .wire {
+    height: calc(80px + 3.6rem);
+  }
+  .desk [role="tablist"] {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .desk [role="tablist"] .chip {
+    padding-inline: 11px;
+  }
+  .desk > .dock .grow {
+    margin-right: -64px;
+    line-height: 1.3;
+  }
+  .perch {
+    height: 54px;
+    right: 6px;
+  }
+  .browse > .card {
+    height: calc(100dvh - var(--bar) - 66px - env(safe-area-inset-bottom) - 8px);
+    padding: 6px;
+  }
+  body.typing .browse > .card {
+    height: calc(100dvh - var(--bar) - 8px);
+  }
+  .proof .browser .screen {
+    height: 52svh;
+    flex: none;
+  }
+  .bbar .btn {
+    padding-inline: 9px;
+  }
+  .bbar {
+    flex-wrap: wrap;
+  }
+  #goto {
+    flex-basis: 80%;
+  }
+  #btabs {
+    flex: 1 1 8em;
+  }
+  #btab {
+    width: 100%;
+    max-width: none;
+  }
+  .side .tight select {
+    flex: none;
+    width: 8.6em;
+  }
+  .thread .lines.fresh {
+    width: calc(100% - 20px);
+  }
+  .tiles-4 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tile .btn {
+    min-height: 44px;
+  }
+}
+@media (min-width: 721px) and (max-width: 900px) {
+  .desk > .dock {
+    position: sticky;
+    bottom: var(--gut);
+    z-index: 12;
+  }
+}
+@media (min-width: 1101px) {
+  #nav .to.only-p {
+    display: none;
+  }
+}
+#nav .tabs {
+  flex-wrap: nowrap;
+}
+@media (max-width: 1100px) {
+  #nav .tabs .not-p {
+    display: none;
+  }
+}
+/* a phone and a tablet held upright: Documents is a small picture beside the search, the city is chosen under You */
+@media (max-width: 900px) {
+  #nav :is(a.to, button).not-p,
+  #nav .ask-open span {
+    display: none;
+  }
+}
+@media (min-width: 721px) and (max-width: 900px) {
+  .people li {
+    flex-wrap: wrap;
+  }
+  .people li .ask {
+    flex: 1 0 100%;
+    justify-content: space-between;
+  }
+}
+.proof {
+  position: relative;
+}
+.proof .sheetwrap {
+  position: relative;
+  top: 0;
+}
+@media (min-width: 901px) {
+  .proof #pdf-state {
+    position: absolute;
+    right: 4px;
+    bottom: 100%;
+    margin: 0 0 12px;
+  }
+}
+
+/* what just happened is said under the bar, at the right: never over the yes or the words being read */
+@media (min-width: 721px) {
+  #toast,
+  body.asking #toast {
+    left: auto;
+    right: 26px;
+    top: calc(var(--bar) + 6px);
+    bottom: auto;
+    translate: none;
+  }
+}
+@media (min-width: 1180px) {
+  body.asking #toast {
+    right: calc(var(--pw) + 22px);
+  }
+}
+/* where the top right holds a fit or the buttons of the page, it is said at the bottom right */
+@media (min-width: 721px) {
+  body:is([data-page="jobs"], [data-page="docs"], [data-page="people"]) #toast {
+    top: auto;
+    bottom: 26px;
+  }
+}
+#sheet .q {
+  border: 0;
+  padding: 0;
+}
+#sheet .rows > li:has(.ask) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+}
+
+/* a short list ends where its last row is, and the city goes on below it */
+@media (min-width: 721px) {
+  .clist,
+  body:not(.asking) .human-list {
+    align-self: start;
+    max-height: 100%;
+  }
+}
+
+/* ---------- documents ---------- */
+.blk:empty::before {
+  color: var(--soft);
+}
+.blk:empty {
+  box-shadow: inset 0 0 0 1.5px var(--line);
+}
+@media (min-width: 721px) {
+  .doc .panes {
+    padding-top: 66px;
+  }
+  .doc .clerk {
+    top: -58px;
+    height: 60px;
+  }
+}
+/* every browser draws a list of choices the same height as the boxes beside it */
+select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 34px !important;
+  text-overflow: ellipsis;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%);
+  background-position:
+    right 18px center,
+    right 12px center;
+  background-size: 6px 6px;
+  background-repeat: no-repeat;
+}
+/* grey words on a dark button look switched off */
+.label:is(.c2, .c5) .btn.go {
+  color: #fff3cf;
+}
+@media (min-width: 901px) and (max-width: 1350px) {
+  body.asking .desk > .dock {
+    padding-right: 14px;
+  }
+  body.asking .desk > .dock .grow {
+    padding-right: 74px;
+  }
+  body.asking .perch {
+    bottom: 58px;
+    height: 62px;
+  }
+}
+.sent.card {
+  padding: 22px 30px 12px;
+}
+.browser .screen {
+  background: var(--wash);
+}
+@media (max-width: 720px) {
+  .sent.card {
+    padding: 16px 18px 8px;
+  }
+}
+#jlist .job:focus-visible {
+  outline-offset: -3px;
+  border-radius: 8px;
+}
+@media (max-width: 720px) {
+  .browse #goto {
+    flex-basis: 45%;
+  }
+}
+@media (min-width: 1180px) {
+  body.asking .proof #goto {
+    min-width: 130px;
+  }
+  body.asking .proof #btab {
+    max-width: 7.5em;
+  }
+}

@@ -29,7 +29,7 @@ textarea.one { min-height: 46px; resize: none; } .unit { display: flex; align-it
 
 
 /* the window on a site */
-.site { padding: 14px 0 40px; max-width: 980px; } .site .card { padding: 22px 26px; } .site .between { margin-bottom: 8px; } .site h1 { font-size: 1.9rem; } #typing { margin: 16px 0 10px; } .keys { gap: 6px; } .keys .btn { min-height: 44px; padding: 4px 12px; border-width: 1px; } .screen { margin-top: 12px; border: 2px solid var(--edge); border-radius: 8px; overflow: auto; background: #fff; color: #14264d; min-height: 200px; max-height: 62svh; -webkit-overflow-scrolling: touch; } .screen img { display: block; width: 100%; cursor: crosshair; } .screen.big img { width: 260%; max-width: none; }
+.site { padding: 14px 0 40px; max-width: 980px; } .site .card { padding: 22px 26px; } .site .between { margin-bottom: 8px; } .site h1 { font-size: 1.9rem; } #typing { margin: 16px 0 10px; } .keys { gap: 6px; } .keys .btn { min-height: 44px; padding: 4px 12px; border-width: 1px; } .screen { margin-top: 12px; border: 2px solid var(--edge); border-radius: 8px; overflow: auto; background: #fff; color: #14264d; min-height: 200px; max-height: 62svh; -webkit-overflow-scrolling: touch; } .screen img { display: block; width: 100%; cursor: crosshair; } .screen.big img { width: calc(100% * var(--zoom, 2)); max-width: none; }
 
 @media (max-width: 720px) {
   .first { padding: 10px 0 24px; place-items: start center; } .first > .card { padding: 18px 18px 16px; } .who { grid-template-columns: 92px minmax(0, 1fr); gap: 12px; } .door { place-items: center; } [data-page="in"], [data-page="setup"], .plainly { padding-bottom: 0; }
@@ -44,11 +44,11 @@ textarea.one { min-height: 46px; resize: none; } .unit { display: flex; align-it
 /* while typing on a phone the keyboard leaves little room: the bars step aside. A phone on its side has little room always. */
 @media (max-width: 720px), (max-height: 500px) {
   body.typing #nav .tabs { display: none; }
-  body.typing :is(.wrap.dock, .detail .dock, .first .foot) { position: static; }
+  body.typing :is(.desk > .dock, .detail .dock, .first .foot) { position: static; }
 }
 @media (max-width: 720px) { #nav { background: linear-gradient(var(--sky-top) 90%, color-mix(in oklab, var(--sky-top) 0%, transparent)); } }
 @media (max-height: 500px) {
-  :root { --bar: 52px; } #nav { position: static; } .wrap.dock, .detail .dock, .doc > .tools { position: static; } .split { height: auto; } .side, .detail { overflow: clip; max-height: none; }
+  :root { --bar: 52px; } #nav { position: static; } .desk > .dock, .detail .dock, .doc > .tools { position: static; } .split { height: auto; } .side, .detail { overflow: clip; max-height: none; }
   .hero { min-height: 420px; height: auto; } .screen { max-height: 86svh; }
 }
 /* very large text */

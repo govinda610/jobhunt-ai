@@ -1,42 +1,60 @@
 /* The working pages use the whole window, and their panels are glass: the painted city shows through, softly, behind them.
    Reading lines stay about 75 characters long; extra width becomes more columns. Today keeps its open street. */
+/* A panel is calm where the words are (a strong tint over a deep blur, so no shop sign can be read through it) and clear at
+   its rim, where the blurred city shows its colours. */
 :root {
   --gut: 14px;
-  --glass: color-mix(in oklab, var(--page) 84%, transparent);
-  --glass-firm: color-mix(in oklab, var(--page) 94%, transparent);
-  --blur: blur(16px) saturate(1.15);
+  --rim: 6px;
+  --glass: color-mix(in oklab, var(--page) 88%, transparent);
+  --glass-rim: color-mix(in oklab, var(--page) 38%, transparent);
+  --glass-open: color-mix(in oklab, var(--page) 58%, transparent); /* where no words stand on it */
+  --glass-firm: var(--page);
+  --blur: blur(26px) saturate(1.25);
 }
 :root[data-dark] {
-  --glass: color-mix(in oklab, var(--page) 82%, transparent);
+  --glass: color-mix(in oklab, var(--page) 86%, transparent);
+  --glass-rim: color-mix(in oklab, var(--page) 42%, transparent);
+  --glass-open: color-mix(in oklab, var(--page) 60%, transparent);
 }
 @media (max-width: 720px) {
-  :root {
+  :root,
+  :root[data-dark] {
     --gut: 8px;
-    --glass: color-mix(in oklab, var(--page) 92%, transparent);
-    --blur: blur(6px);
+    --rim: 4px;
+    --glass: color-mix(in oklab, var(--page) 95%, transparent);
+    --blur: blur(10px);
   }
 }
 @media (prefers-reduced-transparency: reduce) {
-  :root {
+  :root,
+  :root[data-dark] {
     --glass: var(--page);
-    --glass-firm: var(--page);
+    --glass-rim: var(--page);
+    --glass-open: var(--page);
     --blur: none;
   }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :root {
+  :root,
+  :root[data-dark] {
     --glass: var(--page);
-    --glass-firm: var(--page);
+    --glass-rim: var(--page);
+    --glass-open: var(--page);
   }
 }
 .card {
-  background: var(--glass);
+  border: var(--rim) solid var(--glass-rim);
+  outline: 2px solid var(--edge);
+  outline-offset: -1px;
+  background: var(--glass) padding-box;
   -webkit-backdrop-filter: var(--blur);
   backdrop-filter: var(--blur);
 }
 /* no glass inside glass: what sits on a panel is paper */
 .card .card,
 #sheet .card {
+  border: 2px solid var(--edge);
+  outline: 0;
   background: var(--page);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -62,14 +80,8 @@
     height: calc(100dvh - var(--bar) - var(--gut));
   }
   .desk,
-  .wide,
-  .wrap.dock,
-  .wide + .dock {
+  .wide {
     max-width: none;
-  }
-  .wrap.dock {
-    margin-bottom: var(--gut);
-    bottom: var(--gut);
   }
   .desk {
     gap: var(--gut);
@@ -126,7 +138,8 @@
 /* the two counts open the list: what passed every check, and everything found and still being checked */
 .tally {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 6px;
 }
 .tally button {

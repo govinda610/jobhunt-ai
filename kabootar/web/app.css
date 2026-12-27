@@ -46,7 +46,7 @@
   --go: #ffc21a;
   --on-go: #14264d;
   --go-hover: #ffd35c;
-  --need: #3f3410;
+  --need: #2b3357;
   --need-line: #ffc21a;
   --leaf: #57d6a0;
   --leaf-wash: #0f4335;
@@ -302,7 +302,6 @@ textarea:focus {
   color: var(--on-sky);
   min-height: var(--bar);
   background: linear-gradient(var(--sky-top) 62%, color-mix(in oklab, var(--sky-top) 0%, transparent));
-  view-transition-name: nav;
 }
 #nav .wrap {
   display: flex;
@@ -749,7 +748,7 @@ a.bird:hover .tie,
   padding: 13px 0;
 }
 .bye {
-  min-height: 92svh;
+  min-height: 64svh;
   display: grid;
   place-items: start center;
   padding-top: 7svh;
@@ -1120,24 +1119,6 @@ section > h2 {
   border-color: var(--need-line);
   color: var(--ink);
   font-weight: 700;
-}
-.wrap.dock {
-  position: sticky;
-  bottom: 14px;
-  z-index: 12;
-  padding: 12px 170px 12px 16px;
-  max-width: 1060px;
-  margin-bottom: 104px;
-}
-.wide + .dock {
-  max-width: 1240px;
-}
-.perch {
-  position: absolute;
-  right: 26px;
-  bottom: calc(100% - 62px);
-  height: 104px;
-  pointer-events: none;
 }
 .all {
   padding: 20px 0 46svh;
@@ -1697,7 +1678,7 @@ blockquote {
     font-size: 1.05rem;
   }
   .bye {
-    min-height: 86svh;
+    min-height: 60svh;
   }
   .split {
     display: block;
@@ -1758,12 +1739,6 @@ blockquote {
     padding: 10px 14px;
     bottom: calc(66px + env(safe-area-inset-bottom));
   }
-  .wrap.dock {
-    padding: 10px 92px 10px 10px;
-    bottom: calc(76px + env(safe-area-inset-bottom));
-    flex-wrap: wrap;
-    margin-bottom: 44svh;
-  }
   .dock .btn.go {
     flex: 1;
   }
@@ -1774,11 +1749,6 @@ blockquote {
     order: -1;
     flex-basis: 100%;
     font-size: 0.9375rem;
-  }
-  .perch {
-    height: 84px;
-    right: 2px;
-    bottom: 6px;
   }
   .dock .btn {
     padding-inline: 11px;
@@ -1906,47 +1876,14 @@ blockquote {
       }
     }
   }
-  html {
-    view-transition-name: none;
+  /* a new page fades in; view transitions are not used: they would cut the glass off from the city it blurs */
+  .turned main :is(.card, .queue, .hero > *) {
+    animation: page-in 0.2s var(--out);
   }
-  main {
-    view-transition-name: page;
-  }
-  #air {
-    view-transition-name: air;
-  }
-  #toast {
-    view-transition-name: toast;
-  }
-  ::view-transition-old(air),
-  ::view-transition-old(toast) {
-    display: none;
-  }
-  ::view-transition-new(air),
-  ::view-transition-new(toast) {
-    animation: none;
-  }
-  ::view-transition-group(air) {
-    z-index: 6;
-  }
-  ::view-transition-old(city) {
-    display: none;
-  }
-  ::view-transition-new(city),
-  ::view-transition-new(nav) {
-    animation: none;
-  }
-  ::view-transition-old(nav) {
-    display: none;
-  }
-  ::view-transition-old(page),
-  ::view-transition-new(page) {
-    animation-duration: 0.18s;
-  }
-  ::view-transition-group(bird) {
-    animation-duration: 0.5s;
-    animation-timing-function: cubic-bezier(0.5, 0, 0.15, 1);
-    z-index: 5;
+  @keyframes page-in {
+    from {
+      opacity: 0.3;
+    }
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1955,11 +1892,6 @@ blockquote {
   *::after {
     animation: none !important;
     transition: none !important;
-  }
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation: none !important;
   }
 }
 

@@ -10,7 +10,7 @@ function lookAt() {
   const [, top = "today", id] = location.hash.split("/");
   if (top === "chat") return Ask.carry;
   if (top === "jobs" && id) {
-    const job = D.jobs.find((x) => String(x.id) === id);
+    const job = jobById(id);
     if (job) return { name: `${job.title}, ${job.company}`, ref: `job ${job.id}`, hash: `#/jobs/${job.id}` };
   }
   if (top === "approve" && id && id !== "all") {
@@ -30,6 +30,7 @@ function lookAt() {
   const page = {
     today: "Today",
     jobs: "the jobs",
+    people: "the people I could write to",
     approve: "what waits for my yes",
     sent: "everything you carried",
     me: "my settings",
@@ -53,18 +54,18 @@ const looking = () => {
   return look && look.hash !== Ask.unlook ? look : null;
 };
 const lookWords = (look) =>
-  look ? [look.name, look.ref, look.hash, look.unsaved && `on my screen, not saved yet: ${cut(look.unsaved, 1500)}`].filter(Boolean).join("; ") : "";
+  look ? [look.name, look.ref, look.hash, look.unsaved && `on my screen, not saved yet: ${cut(look.unsaved, 6000)}`].filter(Boolean).join("; ") : "";
 
 /* a few things worth asking, about what is on screen */
 function starters() {
   const [, top, id] = location.hash.split("/"),
-    job = top === "jobs" && D.jobs.find((x) => String(x.id) === id),
+    job = top === "jobs" && id && jobById(id),
     x = top === "approve" && id && itemById(id);
   if (Ask.carry) return ["Where were we?", "What's still open from that chat?"];
   if (job) {
-    const friend = friends(job)[0];
+    const friend = job.known[0];
     return [
-      friend ? `Write to ${friend.name.split(" ")[0]} for a referral first, then prepare the application` : "Find someone there who could refer me",
+      friend ? `Write to ${firstOf(friend)} for a referral first, then prepare the application` : "Find someone there who could refer me",
       "Is this worth my time?",
       "What would they ask me?",
     ];
@@ -73,40 +74,59 @@ function starters() {
   if (x) return ["Make it warmer and shorter", "Is this the right person to ask?"];
   if (top === "docs") return ["What is the weakest line?", "What would a recruiter skip?"];
   if (top === "jobs") return ["Which three jobs first?", "What did you find today?"];
+  if (top === "people") return ["Who should I write to first, and why?", "Draft notes for the best three"];
   return ["What are you doing now?", "Which three jobs first?"];
 }
-/* a new chat starts with what is already known: a briefing made at once, each line a link */
+/* a new chat starts with what is already known, made at once: four tiles, and each line in them can be acted on */
 function briefing() {
   const hour = new Date().getHours(),
     part = hour < 5 || hour >= 17 ? "evening" : hour < 12 ? "morning" : "afternoon",
-    name = esc((KB.me.name || "").split(" ")[0]),
-    links = (list, words) => list.map((x) => `<a href="#/approve/${x.id}">${esc(words(x))}</a>`).join(", "),
-    rows = [];
+    name = esc(firstOf(KB.me.name || "")),
+    tile = (title, more, rows, empty) =>
+      `<section class="tile"><header><h3>${title}</h3>${more}</header>${rows.length ? `<ul>${rows.join("")}</ul>` : `<p class="soft">${empty}</p>`}</section>`,
+    all = (to, words) => `<a class="small" href="${to}">${words}</a>`;
   const yes = live().filter(ready),
     found = openJobs().filter((job) => !S.seen[job.id]),
+    write = toWrite().filter((w) => !askedOf(w.contact)),
     going = D.items.filter((x) => x.state === "approved"),
     empty = live().filter((x) => !ready(x));
-  if (yes.length)
-    rows.push(`<b>${count(yes.length)} waiting for your yes:</b> ${links(yes.slice(0, 3), nameOf)}${yes.length > 3 ? " and more" : ""}`);
-  if (found.length)
-    rows.push(
-      `<b>${found.length === 1 ? "A new job" : `${count(found.length)} new jobs`} worth a look:</b> ${found
-        .slice(0, 2)
-        .map((job) => `<a href="#/jobs/${job.id}">${esc(job.title)}, ${esc(job.company)}</a>`)
-        .join("; ")}`,
-    );
-  for (const job of preparing().slice(0, 2))
-    rows.push(`<b>Being prepared:</b> your application to <a href="#/jobs/${job.id}">${esc(job.company)}</a>`);
-  if (going.length) rows.push(`<b>On its way:</b> ${links(going.slice(0, 3), nameOf)}`);
-  if (empty.length)
-    rows.push(`<b>${count(empty.length)} still ${empty.length === 1 ? "has" : "have"} no words:</b> ${links(empty.slice(0, 3), nameOf)}`);
-  return `<div class="brief"><h2>Good ${part}, ${name}.</h2>${rows.length ? `<ul>${rows.map((row) => `<li>${row}</li>`).join("")}</ul>` : "<p>Nothing needs you right now. I'm out looking.</p>"}</div>`;
+  const moving = [
+    ...preparing().map((job) => `<li><a href="#/jobs/${job.id}"><b>${esc(job.company)}</b><span class="small soft">Preparing the application</span></a></li>`),
+    ...going.map((x) => `<li><a href="#/approve/${x.id}"><b>${esc(nameOf(x))}</b><span class="small soft">${kindName(x)}, ${stateOf(x).toLowerCase()}</span></a></li>`),
+    ...empty.map((x) => `<li><a href="#/approve/${x.id}"><b>${esc(nameOf(x))}</b><span class="small soft">${kindName(x)}, no words yet</span></a></li>`),
+  ];
+  const lead = [
+    yes.length && `${count(yes.length)} ${yes.length === 1 ? "waits" : "wait"} for your yes`,
+    found.length && `${found.length} good ${found.length === 1 ? "job" : "jobs"} you haven't opened`,
+  ].filter(Boolean);
+  return `<div class="brief"><h2>Good ${part}, ${name}.</h2><p>${lead.length ? `${lead.join(", and ")}.` : "Nothing needs you right now. I'm out looking."}</p>
+    <div class="tiles-4">${tile(
+      "Waiting for your yes",
+      yes.length > 3 ? all("#/approve/all", `All ${yes.length}`) : "",
+      yes.slice(0, 3).map((x) => `<li><a href="#/approve/${x.id}"><b>${esc(nameOf(x))}</b><span class="small soft">${isApp(x) && gaps(x).length ? `Needs ${plural(gaps(x).length, "answer")}` : kindName(x)}</span></a></li>`),
+      "Nothing is waiting.",
+    )}${tile(
+      "Best new jobs",
+      found.length > 3 ? all("#/jobs", `All ${found.length}`) : "",
+      found
+        .slice(0, 3)
+        .map((job) => `<li><a href="#/jobs/${job.id}"><b>${esc(job.title)}</b><span class="small soft">${esc(job.company)}${job.known.length ? `, ${esc(firstOf(job.known[0]))} is there` : ""}</span></a><span class="f" aria-label="Fit ${job.fit}">${job.fit}</span></li>`),
+      "You've opened every good one. More come every few hours.",
+    )}${tile(
+      "Write to next",
+      write.length > 3 ? all("#/people", "Everyone") : "",
+      write
+        .slice(0, 3)
+        .map((w) => `<li><a href="#/people"><b>${esc(w.name)}</b><span class="small soft">${esc(w.kind === "referral_ask" ? `${w.job_company} is hiring` : w.company || w.title || "")}</span></a><button class="btn" data-do="write" data-n="${Net.data.write_to.indexOf(w)}">${w.connected === "yes" ? "Write" : "Connect"}</button></li>`),
+      Net.data || Net.failed ? "Nobody to write to right now." : "Going through everyone you know",
+    )}${tile("On the move", moving.length > 3 ? all("#/sent", "Everything") : "", moving.slice(0, 3), "Nothing is on its way.")}</div></div>`;
 }
 
 /* ---------- one conversation: the lines, what the bot is doing, the box ---------- */
 function hello(chat) {
   if (chat === TG) return `<p class="quiet small">Nothing from Telegram yet.</p>`;
   if (chat === MAIN) return `<p class="quiet small">This is where I write when I have news.</p>`;
+  if (!Net.data && !Net.failed) network().then(painted); // who to write to takes a second
   const asks = [...(Ask.carry ? [] : ["Brief me: what happened since we last talked, and what needs me today?"]), ...starters()]
     .slice(0, 3)
     .map((text, i) => `<button class="btn ${i ? "" : "go"}" data-say="${esc(text)}">${i || Ask.carry ? esc(text) : "Brief me"}</button>`)
@@ -149,9 +169,9 @@ function convoHtml(chat, where) {
   const head =
     where === "page"
       ? `<header class="chead"><a class="btn bare only-p" href="#/chat">${icon("back")}Chats</a><h1>${esc(name)}</h1>
-        ${tg ? `<button class="btn" data-talk="goon">Go on in a new chat</button>` : ""}<a class="btn bare" href="#/browser" title="See your browser beside the chat">Browser</a>${CHAT_ID.test(chat) || tg || chat === MAIN ? `<button class="btn bare" data-talk="menu" data-chat="${chat}" aria-label="More">More</button>` : ""}</header>`
+        ${tg ? `<button class="btn" data-talk="goon">Go on in a new chat</button>` : ""}<a class="btn bare" href="#/browser" title="See your browser beside the chat">Browser</a>${CHAT_ID.test(chat) || tg || chat === MAIN ? `<button class="btn bare" data-talk="menu" data-chat="${chat}" aria-label="More for this chat">${icon("more")}</button>` : ""}</header>`
       : "";
-  return `<div class="convo" data-chat="${chat}">${head}<div class="thread" tabindex="-1"><div class="lines">${threadHtml(chat)}</div></div>
+  return `<div class="convo" data-chat="${chat}">${head}<div class="thread" tabindex="-1"><div class="lines ${linesOf(chat) ? "" : "fresh"}">${threadHtml(chat)}</div></div>
     <p class="status small" role="status">${status(chat)}</p>${composer(chat)}</div>`;
 }
 
@@ -163,7 +183,7 @@ function chatRow(chat, inPanel) {
   return `<li><a class="crow" href="#/chat/${chat.id}" ${inPanel ? `data-talk="pick" data-chat="${chat.id}"` : ""} ${chat.id === Talk.at ? 'aria-current="true"' : ""}>
     <b>${late ? '<i class="dot" aria-label="New"></i>' : ""}${esc(name)}</b>
     <span class="small soft">${esc(cut(bare(chat.last), 90))}</span><span class="small soft when">${ago(chat.at)}</span></a>
-    ${inPanel ? "" : `<button class="more" data-talk="menu" data-chat="${chat.id}" aria-label="More for ${esc(name)}">&hellip;</button>`}</li>`;
+    ${inPanel ? "" : `<button class="more" data-talk="menu" data-chat="${chat.id}" aria-label="More for ${esc(name)}">${icon("more")}</button>`}</li>`;
 }
 const listHtml = (inPanel) =>
   `<header class="lhead">${inPanel ? "" : `<div class="between"><h1>Chats</h1><a class="btn go" href="#/chat/new">New chat</a></div>`}
@@ -213,7 +233,9 @@ async function opened(chat) {
 }
 function toBottom(always) {
   const thread = $(".convo .thread");
-  if (thread && (always || thread.scrollHeight - thread.scrollTop - thread.clientHeight < 120)) thread.scrollTop = thread.scrollHeight;
+  if (!thread) return;
+  if ($(".fresh", thread)) thread.scrollTop = 0; // a new chat is read from its top
+  else if (always || thread.scrollHeight - thread.scrollTop - thread.clientHeight < 120) thread.scrollTop = thread.scrollHeight;
 }
 
 /* ---------- the panel ---------- */
@@ -284,6 +306,7 @@ function paintConvo(root) {
     html = threadHtml(chat);
   const lines = $(".lines", convo);
   if (lines._html !== html) lines.innerHTML = lines._html = html;
+  lines.classList.toggle("fresh", !linesOf(chat));
   $(".status", convo).innerHTML = status(chat);
   $(".go-stop", convo).innerHTML = `${stopButton(chat)}<button class="btn go" aria-label="Send">Send</button>`;
   paintComposer();
@@ -293,7 +316,7 @@ function paintConvo(root) {
       chat,
       chatList().find((c) => c.id === chat),
     );
-  if (end) thread.scrollTop = thread.scrollHeight;
+  if (end && linesOf(chat)) thread.scrollTop = thread.scrollHeight;
 }
 function paintComposer() {
   const form = $(".composer");
@@ -310,7 +333,7 @@ function painted() {
     if (list && list._html !== html) list.innerHTML = list._html = html;
     paintConvo($(".cmain"));
   } else if (Ask.open && !Ask.list) paintPanel();
-  if (chatting()) markRead(Talk.at);
+  if (chatting() && markRead(Talk.at)) return painted(); // the dots and counts of what is on screen go at once
   for (const chat of Object.keys(Talk.lines)) nameChat(chat);
   openBeside();
 }
@@ -321,6 +344,7 @@ function openBeside() {
   for (const l of lines) Talk.fresh.delete(l.key);
   const hash = line && placesIn(line.t).find((h) => placeOf(h) && !h.startsWith("#/chat"));
   if (!hash || !WIDE() || !chatting() || typing() || location.hash === hash) return;
+  if (hash === "#/browser" && $("#driver")) return; // it is on screen already, beside the application
   if (onChatPage()) Ask.open = true;
   go(hash);
 }

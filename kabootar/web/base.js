@@ -78,6 +78,7 @@ const I = {
   approve: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
   docs: '<path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
   chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+  people: '<circle cx="9" cy="8" r="3.5"/><path d="M2.500 20c.7-4 3-6 6.500-6s5.800 2 6.500 6M15.500 4.800a3.500 3.500 0 0 1 0 6.400M17.500 14.400c2.200.8 3.500 2.600 4 5.600"/>',
   look: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/>',
   back: '<path d="m14 6-6 6 6 6"/>',
   me: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>',
@@ -95,4 +96,7 @@ Object.assign(I, {
   plus: '<path d="M12 5v14M5 12h14"/>',
   full: '<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>',
   x: '<path d="m6 6 12 12M18 6 6 18"/>',
+  keep: '<path d="M6 4h12v17l-6-4.500L6 21z"/>',
+  wait: '<circle cx="12" cy="12" r="8" stroke-dasharray="3 4"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
 });

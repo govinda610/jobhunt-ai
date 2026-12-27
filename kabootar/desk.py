@@ -41,7 +41,7 @@ APP = workspace.APP
 def data(asked):
     """Everything the app shows, in one answer. `events`: the requests that wait, so their documents are listed too."""
     wanted = [int(job) for job in asked.get("jobs", []) if str(job).isdigit()]
-    return {"jobs": workspace.jobs(HOME, wanted), "applied": workspace.applied(HOME), "docs": workspace.docs(HOME, asked.get("applications", [])),
+    return {**workspace.jobs(HOME, wanted), "applied": workspace.applied(HOME), "docs": workspace.docs(HOME, asked.get("applications", [])),
             "settings": workspace.get_settings(HOME), "looks": workspace.looks(HOME), "chats": workspace.chats(BOT_DIR), "coverage": workspace.coverage(HOME)}
 
 
@@ -298,7 +298,7 @@ ROUTES = {
     "found": lambda asked: {"said": workspace.find_said(BOT_DIR, asked["words"])},
     "ask": lambda asked: {"text": words.ask(asked)}, "title": lambda asked: {"title": words.title(str(asked["text"])[:2000])},
     "roles": lambda asked: {"roles": words.suggest_roles(str(asked.get("want") or "")[:1000], str(asked.get("now") or "")[:400], cv_text())},
-    "network": lambda asked: workspace.network(HOME), "posting": lambda asked: workspace.posting(HOME, int(asked["id"])),
+    "network": lambda asked: workspace.network(HOME), "more": lambda asked: workspace.more(HOME, int(asked["id"])), "rest": lambda asked: workspace.rest(HOME, asked["pile"], asked.get("after")), "find": lambda asked: workspace.find(HOME, asked["words"]),
     "job": lambda asked: workspace.mark_job(HOME, int(asked["id"]), asked["act"], str(asked.get("why") or "")[:200]),
     "settings": lambda asked: workspace.put_settings(HOME, asked["changes"]),
     "doc/save": lambda asked: workspace.save_doc(HOME, asked["id"], asked["data"], str(asked.get("why") or "You typed"), asked.get("rev")),

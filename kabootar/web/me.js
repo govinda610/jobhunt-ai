@@ -71,7 +71,7 @@ function meView(said) {
     <h2>What I may do without asking</h2><p class="soft">Everything is off until you turn it on. Money, posts and first messages always ask.</p>
     ${ALONE.map(([kind, label, why]) => `<label class="switch"><input type="checkbox" data-mode="${kind}" ${me.policy.modes[kind] === "auto" ? "checked" : ""}><span><b>${label}</b><br><span class="small soft">${why}</span></span></label>`).join("")}
     ${signingIn(me)}${me.owner ? peopleView() : ""}
-    <div class="row leave"><button class="btn" data-do="signout">Sign out</button></div></section></div>`;
+    <div class="row leave"><button class="btn" data-do="places">My city and the time of day</button><button class="btn" data-do="signout">Sign out</button></div></section></div>`;
   if (!KB.status) checkStatus();
   if (said) $("#connections").scrollIntoView({ block: "center" });
 }
@@ -207,7 +207,7 @@ async function invite(body, name) {
 }
 
 /* ---------- a window on their own browser, to sign in to a site ---------- */
-const Site = { name: "", timer: 0, info: null, big: false };
+const Site = { name: "", timer: 0, info: null, big: 0, text: "", wheel: 0 };
 function siteView(name) {
   if (!SITES[name]) return go("#/me");
   const back = KB.me.state === "setup" ? "#/setup" : "#/me";
@@ -216,13 +216,21 @@ function siteView(name) {
     `<div class="wrap site"><section class="card"><div class="between"><h1>Sign in to ${SITES[name]}</h1><a class="btn" href="${back}">Cancel</a></div>
       <p class="soft">Below is a browser that belongs only to you. Tap a box in the picture, type here below, then tap the next box, as you always do. Enter works too. Your password goes to ${SITES[name]}, and I don't keep it. To end it, sign out here the same way.</p>
       <form id="typing" class="row tight"><input type="text" id="keys" class="masked" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Tap a box in the picture, then type here" aria-label="Text to type"><button class="btn">Type</button></form>
-      <div class="row small keys"><button class="btn" data-site="show">Show typing</button><button class="btn" data-key="Tab">Next box</button><button class="btn" data-key="Enter">Enter</button><button class="btn" data-key="Backspace">Delete</button><button class="btn" data-site="scroll">Scroll</button><button class="btn" data-site="big" aria-pressed="${Site.big}">Bigger</button></div>
+      <div class="row small keys"><button class="btn" data-site="show">Show typing</button><button class="btn" data-key="Tab">Next box</button><button class="btn" data-key="Enter">Enter</button><button class="btn" data-key="Backspace">Delete</button><button class="btn" data-site="scroll">Scroll</button><button class="btn" data-site="big">${BIGGER[Site.big]}</button></div>
       <div class="row done"><button class="btn go" data-do="sitedone">I'm signed in</button><span class="soft small" id="sitesay" role="status">Press this when the picture shows your account.</span></div>
-      <div class="screen ${Site.big ? "big" : ""}"><p class="empty">Opening ${SITES[name]}. The first time takes a few seconds.</p></div></section></div>`;
+      <div class="screen ${Site.big ? "big" : ""}" style="--zoom: ${ZOOM[Site.big]}"><p class="empty">Opening ${SITES[name]}. The first time takes a few seconds.</p></div></section></div>`;
   api("site", { act: "open", site: name }).then(
     () => (Site.timer = setTimeout(watchSite, 2500)),
     (error) => ($(".screen").innerHTML = `<p class="empty">${esc(error.message)}</p>`),
   );
+}
+const ZOOM = [1, 1.95, 2.9], // a form in the middle of a page fills a phone at the second
+  BIGGER = ["Bigger", "Bigger", "Smaller"];
+function enlarge(screen) {
+  screen.classList.toggle("big", !!Site.big);
+  screen.style.setProperty("--zoom", ZOOM[Site.big]);
+  const img = $("img", screen);
+  if (img && Site.big) screen.scrollLeft = (img.clientWidth - screen.clientWidth) / 2;
 }
 async function watchSite() {
   clearTimeout(Site.timer);
@@ -236,7 +244,7 @@ async function watchSite() {
       screen.innerHTML = `<img alt="What your browser shows. Tap to click.">`;
       img = $("img", screen);
       img.onload = () => {
-        if (Site.big && !Site.centred) screen.scrollLeft = (img.clientWidth - screen.clientWidth) / 2;
+        if (!Site.centred) enlarge(screen);
         Site.centred = true;
       };
       Site.centred = false;

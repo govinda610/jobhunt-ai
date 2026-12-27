@@ -4,16 +4,18 @@
 /* ---------- small windows ---------- */
 let undoTimer,
   toastStays = false; // a toast belongs to the page it appeared on, unless the page itself was changed by the same act
-function toast(text, undo, label = "Undo", stay = false, ms = undo ? 15000 : 7000) {
+function toast(text, undo, label = "Undo", stay = false, ms = undo ? 15000 : 7000, more = null) {
   toastStays = stay;
-  $("#toast").innerHTML = `<div><span>${esc(text)}</span>${undo ? `<button class="btn">${label}</button>` : "<span></span>"}</div>`;
+  $("#toast").innerHTML =
+    `<div><span>${esc(text)}</span>${more ? `<button class="btn">${more[0]}</button>` : ""}${undo ? `<button class="btn">${label}</button>` : ""}</div>`;
   clearTimeout(undoTimer);
   const clear = () => ($("#toast").innerHTML = "");
-  if (undo)
-    $("#toast button").onclick = () => {
+  [more?.[1], undo].filter(Boolean).forEach((act, i) => {
+    $$("#toast button")[i].onclick = () => {
       clear();
-      undo();
+      act();
     };
+  });
   undoTimer = setTimeout(clear, ms);
 }
 function sheet(html) {
@@ -29,33 +31,67 @@ function places() {
     <div><b>Time of day</b><div class="chips">${chip("clock", "Follow the sun")}${chip("day", "Always day")}${chip("night", "Always night")}</div></div><div class="row"><button class="btn go" data-do="close">Done</button></div></div>`);
 }
 const REASONS = ["Too senior for me", "Too junior for me", "Wrong kind of work", "The company", "The pay", "The place", "Something else"];
-const notMe = (job) =>
+const notMe = (jobs) =>
   sheet(
-    `<div class="stack"><h2 id="sheet-title">What's wrong with it?</h2><p class="soft">I learn from this, and rank jobs like it lower.</p><div class="row">${REASONS.map((t) => `<button class="btn" data-why="${t}" data-id="${job.id}">${t}</button>`).join("")}</div><div class="row"><button class="btn bare" data-do="close">Cancel</button></div></div>`,
+    `<div class="stack"><h2 id="sheet-title">What's wrong with ${jobs.length > 1 ? "them" : "it"}?</h2><p class="soft">I learn from this, and rank jobs like it lower.</p><div class="row">${REASONS.map((t) => `<button class="btn" data-why="${t}" data-ids="${jobs.map((job) => job.id).join()}">${t}</button>`).join("")}</div><div class="row"><button class="btn bare" data-do="close">Cancel</button></div></div>`,
   );
+function sayWhy(jobs, why) {
+  close();
+  Promise.all(jobs.map((job) => api("job", { id: job.id, act: "no", why }))).then(
+    () => toast(`Noted: ${why.toLowerCase()}. I'll rank jobs like ${jobs.length > 1 ? "them" : "it"} lower.`),
+    (error) => toast(error.message),
+  );
+}
+/* everything by its name: at once in what the app has, then in everything ever found and everyone known */
 function find() {
   sheet(
     `<div class="stack"><h2 id="sheet-title">Search</h2><input type="search" id="ff" aria-label="Search everything" placeholder="A job, company, person or document"><ul class="rows" id="fr"></ul></div>`,
   );
-  const all = [
-    ...D.jobs.map((job) => [`#/jobs/${job.id}`, job.title, job.company, job.text]),
+  const here = [
     ...everyItem().map((x) => [`#/approve/${x.id}`, titleOf(x), x.state === "proposed" ? KINDS[x.kind] : stateOf(x)]),
-    ...D.jobs.flatMap((job) => job.people.map((p) => [`#/jobs/${job.id}`, p.name, `${p.title.slice(0, 40)}, ${job.company}`])),
-    ...D.applied.map((a) => [`#/sent/${encodeURIComponent(a.company || a.title)}`, `${a.title}, ${a.company || ""}`, `Applied ${day(a.at)}`]),
     ...Object.values(D.docs).map((doc) => [`#/docs/${doc.id}`, doc.name, "Document", JSON.stringify(doc.data)]),
+    ...D.jobs.map((job) => [`#/jobs/${job.id}`, job.title, `${job.company}, ${job.where}, fit ${job.fit}`, `${job.where} ${job.known.join(" ")}`]),
+    ...D.applied.map((a) => [`#/sent/${encodeURIComponent(a.company || a.title)}`, `${a.title}, ${a.company || ""}`, `Applied ${day(a.at)}`]),
   ];
+  let more = [],
+    late;
+  const row = ([to, name, what]) =>
+    `<li><a href="${esc(to)}" ${to.startsWith("#") ? "" : 'target="_blank" rel="noreferrer"'}><b>${esc(name)}</b><span class="small soft">${esc(what)}</span></a></li>`;
   const show = () => {
-    const words = $("#ff").value.toLowerCase().split(/\s+/).filter(Boolean);
+    const words = $("#ff").value.toLowerCase().split(/\s+/).filter(Boolean),
+      hits = here.filter((a) => words.every((w) => `${a[1]} ${a[2]} ${a[3] || ""}`.toLowerCase().includes(w))).slice(0, 7),
+      have = new Set(hits.map((a) => a[0]));
     $("#fr").innerHTML =
-      all
-        .filter((a) => words.every((w) => `${a[1]} ${a[2]} ${a[3] || ""}`.toLowerCase().includes(w)))
-        .slice(0, 7)
-        .map((a) => `<li><a href="${a[0]}"><b>${esc(a[1])}</b><span class="small soft">${esc(a[2])}</span></a></li>`)
-        .join("") || `<li class="empty">I haven't seen anything by that name.</li>`;
+      [...hits, ...more.filter((a) => !have.has(a[0])).slice(0, 8)].map(row).join("") || `<li class="empty">I haven't seen anything by that name.</li>`;
   };
-  $("#ff").addEventListener("input", show);
+  const everywhere = async () => {
+    const words = $("#ff")?.value.trim();
+    if (!words || words.length < 3) return;
+    const found = await api("find", { words }).catch(() => ({ jobs: [], people: [] }));
+    if ($("#ff")?.value.trim() !== words) return;
+    addExtra(found.jobs);
+    more = [
+      ...found.people.map((p) => [p.url || "#/people", p.name, `${[p.title, p.company].filter(Boolean).join(", ")}${connected(p) ? ". You're connected" : ""}`]),
+      ...found.jobs.map((job) => [`#/jobs/${job.id}`, job.title, `${job.company}, ${job.where}, fit ${job.fit}`]),
+    ];
+    show();
+  };
+  $("#ff").addEventListener("input", () => {
+    more = [];
+    show();
+    clearTimeout(late);
+    late = setTimeout(everywhere, 250);
+  });
   $("#ff").addEventListener("keydown", (e) => {
     if (e.key === "Enter") $("#fr a")?.click();
+    if (e.key === "ArrowDown") (e.preventDefault(), $("#fr a")?.focus());
+  });
+  $("#fr").addEventListener("keydown", (e) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const links = $$("#fr a");
+    (links[links.indexOf(document.activeElement) + step] || $("#ff")).focus();
   });
   show();
   $("#ff").focus();
@@ -162,19 +198,8 @@ async function addCv(file) {
 }
 
 /* ---------- what each button does ---------- */
-const jobOf = (d) => D.jobs.find((job) => String(job.id) === d.id);
+const jobOf = (d) => jobById(d.id);
 const appOf = (d) => itemById(d.app || d.id);
-async function markJob(job, act, why, change) {
-  const before = { saved: job.saved, no: job.no };
-  Object.assign(job, change);
-  try {
-    await api("job", { id: job.id, act, why });
-  } catch (error) {
-    Object.assign(job, before);
-    toast(error.message);
-    route();
-  }
-}
 const DO = {
   night: () => (City.sky(City.dark ? "day" : "night"), nav()),
   places,
@@ -196,31 +221,64 @@ const DO = {
       toast(error.message);
     }
   },
-  keep(d, button) {
-    const job = jobOf(d);
-    markJob(job, job.saved ? "unsave" : "save", "", { saved: !job.saved });
-    $$(`[data-do="keep"][data-id="${job.id}"]`).forEach((b) => {
-      b.textContent = job.saved ? "Saved" : "Save";
-      b.setAttribute("aria-pressed", job.saved);
-    });
+  keep: (d) => saveJob(jobOf(d)),
+  nope: (d) => turnDown([jobOf(d)]),
+  unno: (d) => (takeBack(jobOf(d)), toast(`${jobOf(d).company} is back among your jobs.`), onJobs() || route()),
+  pick: (d) => togglePick(+d.id),
+  picknone: () => (J.picked.clear(), paintList()),
+  prepareall: () => prepareJobs(pickedJobs()),
+  keepall() {
+    pickedJobs().forEach((job) => job.saved || saveJob(job, true));
+    J.picked.clear();
+    paintList();
   },
-  notme: (d) => notMe(jobOf(d)),
-  unno: (d) => (markJob(jobOf(d), "yes", "", { no: false, ready: true }), route()),
+  nopeall: () => turnDown(pickedJobs()),
+  showfresh: () => rearrange({ only: J.only }),
+  checknow: () => say("Check this job now: read the posting, see if it's still open, look up what employees say, and tell me whether it's worth my time."),
   async prepare(d) {
-    try {
-      await api("prepare", { job: +d.id });
-      S.preparing[d.id] = Date.now();
-      save("preparing", S.preparing);
-      route();
-      toast("I'm on it: the resume, the form, the letter. It lands in Approve when it's ready.");
-    } catch (error) {
-      toast(error.message);
-    }
+    const job = jobOf(d);
+    if (job) return prepareJobs([job]).then(() => onJobs() || redraw());
+    await api("prepare", { job: +d.id }).then(
+      () => toast("I'm on it: the resume, the form, the letter. It lands in Approve when it's ready."),
+      (error) => toast(error.message),
+    );
   },
+  write: (d) => writeTo(Net.data.write_to[+d.n]),
+  answerpost: (d) => answerPost(Net.data.posts[+d.n]),
+  findposter(d) {
+    const post = Net.data.posts[+d.n];
+    say(`Find ${post.by || "the person who posted this"}${post.about ? ` (${post.about})` : ""} on LinkedIn and write me a connection note that names their post about ${post.title}: ${post.url}`);
+  },
+  notnow(d) {
+    P.later[d.contact] = Date.now();
+    save("later", P.later);
+    paintPeople();
+    toast("Put off for a month.", () => (delete P.later[d.contact], save("later", P.later), paintPeople()));
+  },
+  nolater: () => ((P.later = {}), save("later", P.later), paintPeople()),
+  nopost(d) {
+    const post = Net.data.posts.find((other) => String(other.job) === d.job),
+      mark = (no) => {
+        post.no = no;
+        if (jobById(d.job)) jobById(d.job).no = no;
+        paintPeople();
+        return api("job", { id: +d.job, act: no ? "no" : "yes" }).catch((error) => toast(error.message));
+      };
+    mark(true);
+    toast(`${post.title} turned down.`, () => mark(false));
+  },
+  allwords: (d, button) => (button.previousElementSibling.classList.remove("long"), button.remove()),
+  allthere: (d, button) => (button.previousElementSibling.classList.remove("some"), button.remove()),
+  morepeople: () => ((P.drawn += 40), paintPeople()),
+  netagain: () => ((Net.failed = ""), paintPeople(), network().then(paintPeople)),
   askfor: (d) => (close(), askFor(jobOf(d), +d.person)),
   referral: (d) => referralSheet(jobOf(d)),
   both: (d) => (close(), say(bothWords(jobOf(d)))),
-  findref: (d) => (close(), say(`Find someone at ${jobOf(d).company} who could refer me for this job, and tell me who and why.`)),
+  findref(d) {
+    const job = jobOf(d) || jobOfNote(Net.data.nobody_known.find((x) => String(x.job) === d.id));
+    close();
+    say(`Find someone at ${job.company} who could refer me for job ${job.id}, ${job.title}, and tell me who and why.`);
+  },
   chatjob: () => openAsk(),
   chatdoc: () => ($("#sheet").open && close(), openAsk()),
   ask: () => (Ask.open && !Ask.min && !onChatPage() ? closeAsk() : openAsk()),
@@ -235,15 +293,15 @@ const DO = {
       box.focus();
     }
   },
+  further: (d, b) => moreOfPile(b),
   openform: (d) => siteAct({ act: "open", url: d.url }),
   filters: filterSheet,
   coverage: coverageSheet,
-  nofilters: () => (
-    (S.filter = { source: "", place: "", remote: false, company: "", posted: 0 }),
-    (S.more = 40),
-    close(),
-    jobs(location.hash.split("/")[2])
-  ),
+  nofilters: () => (close(), rearrange({ filter: { source: "", place: "", company: "", posted: 0 }, unseen: false })),
+  nothingasked() {
+    $("#q").value = J.q = "";
+    DO.nofilters();
+  },
   morejobs: () => moreJobs(),
   draft(d) {
     const m = itemById(d.id);
@@ -342,15 +400,6 @@ function askName(title, value, then) {
     then($("#name").value.trim()).then(close, (error) => ($("#namesay").textContent = error.message));
   };
 }
-function turnDown(job, why) {
-  const list = D.jobs.filter((x) => x.ready && !x.no && !applied(x)),
-    next = list[list.indexOf(job) + 1] || list[list.indexOf(job) - 1];
-  markJob(job, "no", why, { no: true });
-  close();
-  toast(`${job.company} turned down: ${why.toLowerCase()}.`, () => (markJob(job, "yes", "", { no: false }), go(`#/jobs/${job.id}`)), "Undo", true);
-  go(SMALL() || !next || next === job ? "#/jobs" : `#/jobs/${next.id}`);
-}
-
 document.addEventListener("click", (e) => {
   const picture = e.target.closest(".screen img");
   if (picture && Site.info) {
@@ -358,18 +407,22 @@ document.addEventListener("click", (e) => {
       x = ((e.clientX - box.left) / box.width) * Site.info.width,
       y = ((e.clientY - box.top) / box.height) * Site.info.height;
     picture.animate([{ opacity: 0.6 }, { opacity: 1 }], 250);
-    if (SMALL()) $("#typing").animate([{ outline: "4px solid var(--need-line)" }, { outline: "4px solid transparent" }], 900);
-    else $("#keys").focus(); // what is typed next belongs to the box that was just tapped
+    const direct = $("#driver") && matchMedia("(pointer: fine)").matches;
+    if (direct) (sendTyped(), picture.closest(".screen").focus({ preventScroll: true })); // what is typed next goes to the box that was just clicked
+    else if (SMALL()) $("#typing").animate([{ outline: "4px solid var(--need-line)" }, { outline: "4px solid transparent" }], 900);
+    else $("#keys").focus();
     return flushKeys().then(() => siteAct({ act: "click", x, y }));
   }
+  if (e.target.closest(".split")) J.keys = Date.now();
   const button = e.target.closest("button, a");
   if (!button) return;
   const d = button.dataset;
   if (button.closest("#sheet") && button.tagName === "A" && !d.do) close();
   if (button.classList.contains("bird") || button.closest(".back")) carry(button);
   if (d.do && DO[d.do]) return DO[d.do](d, button);
-  if (d.fit) return ((S.fit = d.fit), (S.more = 40), jobs(location.hash.split("/")[2]));
-  if (d.view) return ((S.view = d.view), (S.fit = S.fit === "no" ? "all" : S.fit), (S.more = 40), jobs(location.hash.split("/")[2]));
+  if (d.only) return rearrange({ only: d.only });
+  if (d.view) return rearrange({ view: d.view, only: "all" });
+  if (d.ptab) return ((P.tab = d.ptab), ($(".folk").dataset.tab = d.ptab), $$("[data-ptab]").forEach((b) => b.setAttribute("aria-selected", b === button)), showPile(d.ptab));
   if (d.posted !== undefined) return setFilter("posted", +d.posted);
   if (d.kind) return ((S.kind = d.kind), approve("all"));
   if (d.tab) {
@@ -377,9 +430,13 @@ document.addEventListener("click", (e) => {
     S.tab = d.tab;
     save("tab", d.tab);
     approve(location.hash.split("/")[2]);
-    return scrollTo(0, y);
+    scrollTo(0, y);
+    const strip = $(".proof [role=tablist], .desk [role=tablist]"),
+      chosen = strip?.querySelector("[aria-selected=true]");
+    if (chosen) strip.scrollLeft = chosen.offsetLeft - strip.offsetLeft - 40;
+    return;
   }
-  if (d.why) return turnDown(jobOf(d), d.why);
+  if (d.why) return sayWhy(d.ids.split(",").map(jobById), d.why);
   if (d.show && button.tagName === "BUTTON") return showSide(d.show);
   if (d.line !== undefined) return editLine(d.line);
   if (d.sky) return (City.sky(d.sky), $$("[data-sky]").forEach((x) => x.setAttribute("aria-pressed", x === button)));
@@ -398,13 +455,12 @@ document.addEventListener("click", (e) => {
   if (d.key) return (d.key === "Backspace" ? Promise.resolve() : flushKeys()).then(() => siteAct({ act: "key", key: d.key }));
   if (d.site === "scroll") return siteAct({ act: "scroll", x: 300, y: 300, dy: 400 });
   if (d.site === "back") return siteAct({ act: "back" });
-  if (d.btab) return siteAct({ act: "tab", id: d.btab });
   if (d.site === "big")
     return (
-      (Site.big = !Site.big),
+      (Site.big = (Site.big + 1) % 3), // as it is, large, larger
       (Site.centred = false),
-      $(".screen").classList.toggle("big", Site.big),
-      button.setAttribute("aria-pressed", Site.big)
+      enlarge($(".screen")),
+      (button.textContent = BIGGER[Site.big])
     );
   if (d.site === "show") {
     const hidden = $("#keys").classList.toggle("masked");
@@ -472,7 +528,14 @@ document.addEventListener("input", (e) => {
       $(id).focus();
       $(id).setSelectionRange(at, at);
     };
-  if (t.id === "q") ((S.q = t.value), (S.more = 40), again("#q", () => jobs()));
+  if (t.id === "q") {
+    J.q = t.value;
+    J.hits = { words: "", ids: new Set() };
+    putInOrder();
+    paintList(true);
+    clearTimeout(jobs.later);
+    jobs.later = setTimeout(() => (paintHead(), searchAll()), 220);
+  }
   if (t.id === "sq") ((S.sent = t.value), again("#sq", sent));
   if (t.dataset.set) setSetting(t);
   if (t.dataset.answer) setAnswer(t);
@@ -518,7 +581,8 @@ document.addEventListener("input", (e) => {
 });
 document.addEventListener("change", (e) => {
   if (e.target.id === "file" && e.target.files[0]) addCv(e.target.files[0]);
-  if (e.target.id === "sort") ((S.sort = e.target.value), (S.more = 40), jobs(location.hash.split("/")[2]));
+  if (e.target.id === "btab") siteAct({ act: "tab", id: e.target.value });
+  if (e.target.id === "sort") rearrange({ sort: e.target.value });
   if (e.target.dataset.filter) setFilter(e.target.dataset.filter, e.target.type === "checkbox" ? e.target.checked : e.target.value);
 });
 document.addEventListener("focusout", (e) => {
@@ -591,6 +655,11 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     return $("#sheet").open ? close() : find();
   }
+  if (t.id === "q" && e.key === "Enter" && listed()[0]) {
+    J.keys = Date.now();
+    t.blur();
+    return SMALL() || toJob(listed()[0]);
+  }
   if (t.id === "keys" && (e.key === "Enter" || e.key === "Tab"))
     return (e.preventDefault(), flushKeys().then(() => siteAct({ act: "key", key: e.key })), e.key === "Enter" && t.blur());
   if (t.classList?.contains("blk")) {
@@ -600,8 +669,9 @@ document.addEventListener("keydown", (e) => {
     if (e.key === "Backspace" && isLine && !t.textContent) return (e.preventDefault(), dropLine(DOC, path));
   }
   if (t.matches("input, textarea, select, [contenteditable=true]") || command || e.altKey || $("#sheet").open) return;
-  if ((e.key === "j" || e.key === "k") && $(".split, .queue")) {
-    const list = $$(".side .job, .queue .bird"),
+  if (onJobs()) return void (jobKey(e.key.toLowerCase()) && e.preventDefault());
+  if ((e.key === "j" || e.key === "k") && $(".queue")) {
+    const list = $$(".queue .bird"),
       to = list[list.findIndex((x) => x.hasAttribute("aria-current")) + (e.key === "j" ? 1 : -1)];
     if (to) location.hash = to.getAttribute("href");
   }
@@ -612,7 +682,7 @@ let lastTop = "",
   lastHash = "",
   lastSmall = SMALL();
 const SPOT = {}; // where a long list was left, so coming back lands there
-const LONG = ["#/jobs", "#/approve/all", "#/sent"];
+const LONG = ["#/jobs", "#/people", "#/approve/all", "#/sent"];
 const NAMES = { sent: "Everything I carried", me: "What I go by", setup: "Welcome", site: "Sign in", browser: "Your browser" };
 function draw() {
   flushTyping();
@@ -620,8 +690,7 @@ function draw() {
   if (KB.me.state !== "ready" && !(KB.me.state === "setup" && top === "site")) ((id = top === "setup" ? id : undefined), (top = "setup"));
   else if (top === "setup") top = "today";
   const here = location.hash || "#/today",
-    moved = here !== lastHash,
-    side = $(".side")?.scrollTop || 0;
+    moved = here !== lastHash;
   if (top !== lastTop) S.show = "page"; // a document always opens as the PDF
   if (moved && top === "approve") S.tab = "form"; // each application opens on what still needs an answer
   if (moved && $("#sheet").open) close();
@@ -633,6 +702,7 @@ function draw() {
   const pages = {
     today,
     jobs: () => jobs(id),
+    people: () => (people(), putBack()),
     approve: () => approve(id),
     docs: () => docsPage(id),
     chat: () => chatPage(id),
@@ -646,7 +716,6 @@ function draw() {
     },
   };
   (pages[top] || today)();
-  if (top === lastTop && $(".side")) $(".side").scrollTop = side;
   if (!(top === "me" && id)) scrollTo(0, moved && LONG.includes(here) ? SPOT[here] || 0 : 0);
   if (moved && !toastStays) $("#toast").innerHTML = "";
   toastStays = false;
@@ -664,9 +733,23 @@ function draw() {
 }
 addEventListener("scroll", () => (location.hash || "#/today") === lastHash && (SPOT[lastHash] = scrollY), { passive: true });
 addEventListener("pagehide", () => document.activeElement?.classList.contains("blk") && store(document.activeElement));
+/* the lists beside something else scroll on their own: where each was left */
+const INNER = {};
+document.addEventListener("scroll", (e) => e.target.dataset?.keep && (INNER[e.target.dataset.keep] = e.target.scrollTop), { capture: true, passive: true });
+const putBack = () => $$("[data-keep]").forEach((el) => (el.scrollTop = INNER[el.dataset.keep] || 0));
+/* the open job changed without a new page: the chat beside it follows */
+function lookedAt() {
+  lastHash = location.hash;
+  askFollows();
+}
 function route() {
-  if (document.startViewTransition && !CALM.matches && lastTop) document.startViewTransition(draw);
-  else draw();
+  if (onJobs() && location.hash.startsWith("#/jobs") && !SMALL()) return draw(); // only the job beside the list changes
+  const moved = lastTop && lastHash !== (location.hash || "#/today");
+  document.documentElement.classList.remove("turned");
+  draw();
+  if (!moved) return;
+  void document.body.offsetWidth; // starts the fade again
+  document.documentElement.classList.add("turned");
 }
 addEventListener("hashchange", route);
 function turned() {

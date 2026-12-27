@@ -13,7 +13,6 @@ html {
   z-index: -1;
   overflow: clip;
   background: linear-gradient(var(--sky-top), var(--sky-low) 72%);
-  view-transition-name: city;
   contain: strict;
 }
 #city .layer {

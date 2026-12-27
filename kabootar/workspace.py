@@ -20,7 +20,7 @@ from jh.timeutil import iso, utc_now
 
 YEARS = re.compile(r"(\d+)\s*(?:\+|(?:-|–|to)\s*(\d+))?\s*(?:\+\s*)?(?:years|yrs)", re.IGNORECASE)
 PART = re.compile(r"(\w+) (\d+)/(\d+): (.*)")
-MOST_JOBS, MOST_FOUND, MOST_PEOPLE, MOST_TEXT, SHORT_TEXT = 300, 500, 8, 12_000, 700  # the list carries SHORT_TEXT of a posting, `posting` all of it
+MOST_ROWS, MOST_PEOPLE, MOST_TEXT, MOST_HITS = 500, 8, 12_000, 200
 SOURCE_NAMES = {"linkedin_guest": "LinkedIn", "linkedin-posts": "LinkedIn posts", "naukri": "Naukri", "hirist": "Hirist", "iimjobs": "iimjobs", "remoteok": "Remote OK", "weworkremotely": "We Work Remotely",
                 "workingnomads": "Working Nomads", "workatastartup": "Work at a Startup (YC)", "company-site": "Company career site", "linkedin-post": "LinkedIn post", "linkedin-saved": "Saved on LinkedIn"}
 DOC = re.compile(r"(cv)-([\w.-]{1,80})|(app|letter)-(\d{1,9})")
@@ -53,29 +53,109 @@ def asked_years(job):
     return (top[0].strip(), int(top[1])) if top else (None, None)
 
 
+def pile_of(job):
+    """passed: through every check; found: still being checked; out: ruled out, with the reason (fit 0)."""
+    return "passed" if not job["missing"] else "found" if (job["fit"] or 0) > 0 else "out"
+
+
+def place_in(pile):
+    """The order of a pile: the best first; of what was ruled out, the latest first."""
+    return (lambda job: -job["id"]) if pile == "out" else (lambda job: (-(job["fit"] or 0), job["id"]))
+
+
+def piles(home, now, without=()):
+    """Every open job in its pile, in order. One row for the same title at one company in several cities, except where it passed."""
+    every = {"passed": [], "found": [], "out": []}
+    for job in vetting.jobs_with_gaps(home, now):
+        if job["id"] not in without:
+            every[pile_of(job)].append(job)
+    for pile, rows in every.items():
+        rows.sort(key=place_in(pile))
+    return {"passed": every["passed"], "found": once_each(every["found"]), "out": once_each(every["out"])}
+
+
+def pile_row(conn, people, job, pile):
+    return {**job_row(conn, people, job, pile == "passed"), **({} if pile == "passed" else {"foundAt": job["first_seen"], "also": job["also"], "out": pile == "out"})}
+
+
 def jobs(home, wanted):
-    """What the app lists: the jobs that passed every check, best first; the ones it needs by id (behind a request, saved,
-    turned down); and the best of what was found and is still being checked, one row for the same title in several cities."""
+    """What the app lists, a short row each (`more` has the rest): the best that passed every check, the best of what is still being
+    checked, and the ones it needs by id (behind a request, saved, turned down). `unlisted`: how many each pile has beyond these;
+    `rest` brings them."""
     now = utc_now()
     vetting.rescore_if_changed(home, now)
-    live = sorted(vetting.jobs_with_gaps(home, now), key=lambda job: (-(job["fit"] or 0), job["id"]))
-    ready = [job for job in live if not job["missing"]][:MOST_JOBS]
     with open_db(home) as conn:
         asked_for = {row["id"] for row in conn.execute("SELECT id FROM jobs WHERE status IN ('shortlisted', 'applying') OR label IS NOT NULL")}
-        listed = {job["id"] for job in ready}
-        more = [vetting.job_with_company(conn, job_id) for job_id in sorted({*wanted, *asked_for} - listed) if exists(conn, job_id)]
-        listed |= {job["id"] for job in more}
-        found = once_each([job for job in live if job["missing"] and job["id"] not in listed and (job["fit"] or 0) > 0])[:MOST_FOUND]
+        others = [with_gaps(vetting.job_with_company(conn, job_id), now) for job_id in sorted({*wanted, *asked_for}) if exists(conn, job_id)]
+        every, people = piles(home, now, {job["id"] for job in others}), People(conn)
+        rows = [row for pile in ("passed", "found") for row in (pile_row(conn, people, job, pile) for job in every[pile][:MOST_ROWS])]
+        rows += [{**job_row(conn, people, job, is_live(job) and not job["missing"]), **still_found(job)} for job in others]
+    return {"jobs": rows, "unlisted": {"passed": max(0, len(every["passed"]) - MOST_ROWS), "found": max(0, len(every["found"]) - MOST_ROWS), "out": len(every["out"])}}
+
+
+def rest(home, pile, after=None):
+    """The next rows of a pile, after the job the app has last in it."""
+    rows, place = piles(home, utc_now()).get(pile), place_in(pile)
+    if rows is None:
+        raise NotFound("no such pile")
+    with open_db(home) as conn:
         people = People(conn)
-        return [*(one_job(conn, people, job, True) for job in ready), *(one_job(conn, people, job, False) for job in more),
-                *({**one_job(conn, people, job, False), "foundAt": job["first_seen"], "also": job["also"]} for job in found)]
+        if after:
+            last = place(jobs_store.get_row(conn, "jobs", int(after), "job"))
+            rows = [job for job in rows if place(job) > last]
+        return {"jobs": [pile_row(conn, people, job, pile) for job in rows[:MOST_ROWS]], "left": max(0, len(rows) - MOST_ROWS)}
+
+
+def is_live(job):
+    return job["status"] in vetting.LIVE_STATUSES and job["freshness"] != "closed"
+
+
+def with_gaps(job, now):
+    return {**job, "missing": vetting.missing(job, now)}
+
+
+def more(home, job_id):
+    """Everything the list leaves out about one job, and its row, for a job that is not in the list."""
+    now = utc_now()
+    with open_db(home) as conn:
+        if not exists(conn, job_id):
+            raise NotFound("no such job")
+        job, people = with_gaps(vetting.job_with_company(conn, job_id), now), People(conn)
+        return {**job_row(conn, people, job, is_live(job) and not job["missing"]), **still_found(job), **job_rest(conn, people, job)}
+
+
+def still_found(job):
+    """What marks a job as found and not checked to the end, or ruled out: it is still open, and something is missing."""
+    return {"foundAt": job["first_seen"], "also": [], "out": pile_of(job) == "out"} if is_live(job) and job["missing"] else {}
+
+
+def find(home, words):
+    """Search everything found, not only what the list carries: jobs with all of these words in the title, company, place or
+    posting, best first, and people by name, title or company."""
+    words = [word.replace("%", "").replace("_", "") for word in str(words).split()[:6]]
+    if not any(words):
+        return {"jobs": [], "people": []}
+    likes = [f"%{word}%" for word in words]
+    every = lambda text: " AND ".join(f"{text} LIKE ?" for _ in words)  # noqa: E731
+    with open_db(home) as conn:
+        hits = {row["id"] for row in conn.execute("SELECT j.id FROM jobs j LEFT JOIN companies c ON c.id = j.company_id WHERE "
+                                                  + every("(j.title || ' ' || COALESCE(c.name, '') || ' ' || COALESCE(j.location, '') || ' ' || COALESCE(j.description, ''))"), likes)}
+        # the same rows the list shows: a job open in several cities stays one, whichever of them has the words
+        found = [job for rows in piles(home, utc_now()).values() for job in rows if hits & {job["id"], *job.get("same", ())}] if hits else []
+        people = People(conn)
+        rows = [pile_row(conn, people, job, pile_of(job)) for job in sorted(found, key=lambda job: -(job["fit"] or 0))[:MOST_HITS]]
+        known = conn.execute(f"{cmd_people.CONTACT_SELECT} WHERE c.do_not_contact = 0 AND " + every("(c.name || ' ' || COALESCE(c.title, '') || ' ' || COALESCE(co.name, ''))") + " ORDER BY c.connected = 'yes' DESC, c.name LIMIT 12", likes).fetchall()
+        return {"jobs": rows, "people": [person_row(row) for row in known]}
 
 
 def once_each(rows):
-    """The same title at the same company in several cities is one row: the best one, with the other places in `also`."""
+    """The same title at the same company in several cities is one row: the best one, with the other places in `also` and the other
+    ids in `same`."""
     kept = {}
     for job in rows:
-        first = kept.setdefault((job["company_id"] or job["id"], " ".join(job["title"].lower().split())), {**job, "also": []})
+        first = kept.setdefault((job["company_id"] or job["id"], " ".join(job["title"].lower().split())), {**job, "also": [], "same": []})
+        if first["id"] != job["id"]:
+            first["same"].append(job["id"])
         if first["id"] != job["id"] and job["location"] and job["location"] not in (first["location"], *first["also"]):
             first["also"].append(job["location"])
     return [*kept.values()]
@@ -93,9 +173,12 @@ class People:
 
     def at(self, company_id):
         rows = self.groups.get(self.root(company_id), []) if company_id is not None else []
-        rows = sorted(rows, key=lambda row: cmd_people.referral_key(row, company_id))[:MOST_PEOPLE]
-        return [{"id": row["id"], "name": row["name"], "title": row["title"] or "", "kind": row["kind"] or "", "company": row["company"],
-                 "connected": row["connected"], "asOf": row["connected_as_of"], "url": row["profile_url"]} for row in rows]
+        return [person_row(row) for row in sorted(rows, key=lambda row: cmd_people.referral_key(row, company_id))[:MOST_PEOPLE]]
+
+
+def person_row(row):
+    return {"id": row["id"], "name": row["name"], "title": row["title"] or "", "kind": row["kind"] or "", "company": row["company"],
+            "connected": row["connected"], "asOf": row["connected_as_of"], "url": row["profile_url"]}
 
 
 def network(home):
@@ -112,12 +195,6 @@ def network(home):
             posts.append({"job": job["id"], "title": job["title"], "company": job["company"], "where": job["location"], "fit": job["fit"], "text": text[:1200], "at": job["first_seen"], "url": job["canonical_url"],
                           "by": name, "about": about[:160], "contact": contact and contact["id"], "connected": contact and contact["connected"], "profile": contact and contact["profile_url"]})
     return {**cmd_network.who_next(home, many=30, find=20), "posts": posts}
-
-
-def posting(home, job_id):
-    """The whole text of one posting: the list carries only its beginning."""
-    with open_db(home) as conn:
-        return {"text": (jobs_store.get_row(conn, "jobs", job_id, "job")["description"] or "").strip()[:MOST_TEXT]}
 
 
 def coverage(home):
@@ -150,25 +227,34 @@ def exists(conn, job_id):
     return conn.execute("SELECT 1 FROM jobs WHERE id = ?", (job_id,)).fetchone() is not None
 
 
-def one_job(conn, people, job, ready):
+LEFT = (("the full posting", "read"), ("an open check", "open"), ("the company's rating", "rating"), ("the company judged", "employer"), ("the job judged", "judged"))
+
+
+def still_left(missing):
+    """What a job lacks before it passes, in the app's own short words; a reason it is ruled out stays as it is."""
+    return [next((word for start, word in LEFT if gap.startswith(start)), gap.removeprefix("excluded: ")) for gap in missing]
+
+
+def job_row(conn, people, job, ready):
+    """A job as the list shows it. The rest (`job_rest`) comes when it is opened."""
+    text, years = asked_years(job)
+    application = conn.execute("SELECT stage, updated_at FROM applications WHERE job_id = ?", (job["id"],)).fetchone()
+    return {
+        "id": job["id"], "title": job["title"], "company": job["company"] or "Unknown company", "where": job["location"] or "Place not stated", "pay": job["comp_text"], "fit": job["fit"] or 0,
+        "asks": text, "asksN": years, "url": job["employer_url"] or job["canonical_url"], "checked": job["verified_at"], "sources": [SOURCE_NAMES.get(name, cap(name)) for name in (job["sources"] or "").split(",") if name],
+        "postedAt": job["posted_at"], "remote": bool(job["remote"]), "rating": job["company_rating"], "ready": ready, "left": still_left(job["missing"]), "seenAt": job["first_seen"], "passedAt": job["judged_at"] if ready else None,
+        "saved": job["status"] == "shortlisted", "no": job["label"] == -1, "stage": application and application["stage"], "stageAt": application and application["updated_at"],
+        "known": [person["name"] for person in people.at(job["company_id"]) if person["connected"] == "yes"],
+    }
+
+
+def job_rest(conn, people, job):
     reasons = json.loads(job["reasons"] or "{}").get("fit", [])
     parts = [{"name": match[1], "got": int(match[2]), "of": int(match[3]), "why": match[4]} for match in map(PART.match, reasons) if match]
-    text, years = asked_years(job)
-    company = conn.execute("SELECT * FROM companies WHERE id = ?", (job["company_id"],)).fetchone()
-    ratings = conn.execute("SELECT source, rating, reviews FROM company_ratings WHERE company_id = ? AND rating IS NOT NULL AND NOT wrong",
-                           (job["company_id"],)).fetchall()
-    application = conn.execute("SELECT stage, updated_at FROM applications WHERE job_id = ?", (job["id"],)).fetchone()
+    ratings = conn.execute("SELECT source, rating, reviews FROM company_ratings WHERE company_id = ? AND rating IS NOT NULL AND NOT wrong", (job["company_id"],)).fetchall()
     stated = any(part["name"] == "experience" and part["why"] == "not stated" for part in parts)
-    return {
-        "id": job["id"], "title": job["title"], "company": company["name"] if company else "Unknown company", "where": job["location"] or "Place not stated",
-        "pay": job["comp_text"], "fit": job["fit"] or 0, "note": job["judge_note"], "parts": parts, "asks": text, "asksN": years, "expMissed": bool(years and stated),
-        "url": job["employer_url"] or job["canonical_url"], "checked": job["verified_at"], "text": (job["description"] or "").strip()[:SHORT_TEXT], "cut": len((job["description"] or "").strip()) > SHORT_TEXT,
-        "sources": [SOURCE_NAMES.get(name, cap(name)) for name in (job["sources"] or "").split(",") if name], "postedAt": job["posted_at"], "remote": bool(job["remote"]), "problem": job["vet_problem"],
-        "rating": company and company["rating"], "culture": company and company["culture"], "outlook": company and company["outlook"],
-        "intel": company and company["intel_note"], "ratings": [dict(row) for row in ratings], "ready": ready, "seenAt": job["first_seen"],
-        "saved": job["status"] == "shortlisted", "no": job["label"] == -1, "stage": application and application["stage"], "stageAt": application and application["updated_at"],
-        "people": people.at(job["company_id"]),
-    }
+    return {"note": job["judge_note"], "parts": parts, "expMissed": bool(asked_years(job)[1] and stated), "text": (job["description"] or "").strip()[:MOST_TEXT], "problem": job["vet_problem"], "culture": job["company_culture"],
+            "outlook": job["company_outlook"], "intel": job["company_intel"], "ratings": [dict(row) for row in ratings], "people": people.at(job["company_id"])}
 
 
 def applied(home):

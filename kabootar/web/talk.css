@@ -153,7 +153,7 @@
   overscroll-behavior: contain;
   outline: none;
 }
-.lines {
+.thread .lines {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -291,26 +291,6 @@
   text-transform: uppercase;
   letter-spacing: 0.05em;
   font-size: 0.75rem;
-}
-/* what is already known, at the start of a new chat */
-.brief {
-  padding: 18px 20px;
-  border: 2px solid var(--edge);
-  border-radius: 16px;
-  background: var(--page);
-}
-.brief h2 {
-  font-size: clamp(1.4rem, 2vw, 1.8rem);
-  margin-bottom: 10px;
-}
-.brief ul {
-  display: grid;
-  gap: 8px;
-  list-style: disc;
-  padding-left: 20px;
-}
-.brief a {
-  font-weight: 600;
 }
 .asks {
   display: flex;
@@ -450,7 +430,7 @@
   color: var(--ink);
 }
 #panel .composer,
-#panel .lines,
+#panel .thread .lines,
 #panel .status {
   width: calc(100% - 20px);
 }
@@ -600,7 +580,7 @@ body.ask-min #panel > :not(.phead) {
   .msg {
     max-width: 92%;
   }
-  .lines,
+  .thread .lines,
   .status {
     width: calc(100% - 20px);
   }
@@ -632,45 +612,6 @@ body.ask-min #panel > :not(.phead) {
       }
     }
   }
-}
-
-/* ---------- the person's browser ---------- */
-.browse > .card {
-  padding: 18px 22px;
-}
-.browse h1 {
-  font-size: 1.8rem;
-  margin-bottom: 10px;
-}
-.browser {
-  display: grid;
-  gap: 10px;
-  padding: 4px 2px;
-}
-.proof .browser {
-  padding: 12px 14px;
-}
-.bbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-}
-.driver {
-  padding: 6px 12px;
-  border-radius: 8px;
-  background: var(--need);
-}
-.browser .screen {
-  margin-top: 0;
-  max-height: calc(100dvh - var(--bar) - 330px);
-  min-height: 260px;
-}
-.browser .keys {
-  flex-wrap: wrap;
-}
-.browser #sitesay {
-  margin: 0;
 }
 
 /* ---------- the bot changed the document that is open ---------- */

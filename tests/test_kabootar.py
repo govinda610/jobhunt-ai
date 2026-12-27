@@ -1,6 +1,7 @@
 """The app and the approval service, end to end: the real socket, web server and desk, a fake Telegram, and the real jh."""
 
 import getpass
+import gzip
 import hashlib
 import hmac
 import http.client
@@ -480,6 +481,7 @@ class SignInTests(Base):
         names += [f"{name}.js" for name in re.findall(r'"(\w+)"', boot.split("APP_FILES = [")[1].split("]")[0])]
         self.assertIn("ask.js", names)
         self.assertIn("space.css", names)
+        self.assertIn("people.js", names)
         for name in names:
             self.assertEqual(self.http("GET", f"/{name}")[0], 200, name)
 
@@ -517,6 +519,92 @@ class DeskTests(Base):
         self.assertEqual(shown["events"][0]["card"]["who"], "Asha Verma")
         self.assertEqual(shown["settings"]["roles"], [])
         self.assertTrue(any(look["id"] == "modern" for look in shown["looks"]))
+
+    def found_job(self, title, text, company="Tamarind Health", place="Pune"):
+        """A job the rounds found, not judged yet; returns its id."""
+        from jh import db
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        with db.connect(self.workspace / "jh.db") as conn:
+            conn.execute("INSERT OR IGNORE INTO companies (name, created_at, updated_at) VALUES (?, ?, ?)", (company, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"))
+            firm = conn.execute("SELECT id FROM companies WHERE name = ?", (company,)).fetchone()[0]
+            made = conn.execute("INSERT INTO jobs (company_id, canonical_url, title, location, description, first_seen, last_seen, fit, sources) VALUES (?, ?, ?, ?, ?, ?, ?, 70, 'naukri')",
+                                (firm, f"https://jobs.example.com/{title.replace(' ', '-')}-{place}", title, place, text, now, now))
+            self.addCleanup(self.forget_job, made.lastrowid)
+            return made.lastrowid
+
+    def forget_job(self, job):
+        from jh import db
+        with db.connect(self.workspace / "jh.db") as conn:
+            conn.execute("DELETE FROM jobs WHERE id = ?", (job,))
+
+    def test_the_list_is_short_and_a_job_comes_whole_when_opened(self):
+        job, who = self.found_job("Moth Analyst", "You will count moths."), self.signed_in()
+        shown = self.http("GET", "/api/all", cookies=who[0])[1]
+        row = next(row for row in shown["jobs"] if row["id"] == job)
+        self.assertFalse({"text", "parts", "people", "note", "intel"} & row.keys())
+        self.assertEqual((row["ready"], row["out"], bool(row["foundAt"])), (False, False, True))
+        self.assertIn("judged", row["left"])
+        whole = self.post("more", {"id": job}, who)[1]
+        self.assertEqual((whole["text"], whole["title"], whole["people"], whole["foundAt"]), ("You will count moths.", "Moth Analyst", [], row["foundAt"]))
+        self.assertEqual(self.post("more", {"id": 999999}, who)[0], 404)
+
+    def test_no_open_job_is_out_of_reach(self):
+        ids, who = {self.found_job(f"Kite Analyst {n}", "Kites.") for n in range(5)}, self.signed_in()
+        out = self.found_job("Kite Seller", "You will sell kites.")
+        from jh import db
+        with db.connect(self.workspace / "jh.db") as conn:
+            conn.execute("UPDATE jobs SET fit = 0, work_fit = 0, reasons = ? WHERE id = ?", (json.dumps({"fit": ["excluded: judged irrelevant (work 0/5)"]}), out))
+        with mock.patch.object(workspace, "MOST_ROWS", 2):
+            shown = workspace.jobs(self.workspace, set())
+            seen, last = {row["id"] for row in shown["jobs"]}, shown["jobs"][-1]["id"]
+            self.assertEqual((len(seen), shown["unlisted"]), (2, {"passed": 0, "found": 3, "out": 1}))
+            for left in (1, 0):
+                more = workspace.rest(self.workspace, "found", last)
+                self.assertEqual(more["left"], left)
+                seen, last = seen | {row["id"] for row in more["jobs"]}, more["jobs"][-1]["id"]
+        self.assertEqual(seen, ids)
+        ruled_out = self.post("rest", {"pile": "out"}, who)[1]["jobs"]
+        self.assertEqual([(row["id"], row["out"]) for row in ruled_out], [(out, True)])
+        self.assertIn("judged irrelevant (work 0/5)", ruled_out[0]["left"])
+        self.assertEqual(self.post("rest", {"pile": "nothing"}, who)[0], 404)
+
+    def test_a_saved_job_that_was_not_checked_still_says_so(self):
+        job, who = self.found_job("Lamp Analyst", "Lamps."), self.signed_in()
+        self.post("job", {"id": job, "act": "save"}, who)
+        row = next(row for row in self.http("GET", "/api/all", cookies=who[0])[1]["jobs"] if row["id"] == job)
+        self.assertEqual((row["saved"], row["ready"], bool(row["foundAt"])), (True, False, True))
+
+    def test_search_reads_postings_and_finds_people(self):
+        job, who = self.found_job("Night Analyst", "Our telescope needs you."), self.signed_in()
+        self.contact("Zubin Telang")
+        self.assertEqual([row["id"] for row in self.post("find", {"words": "telescope analyst"}, who)[1]["jobs"]], [job])
+        self.assertEqual([row["name"] for row in self.post("find", {"words": "zubin"}, who)[1]["people"]], ["Zubin Telang"])
+        self.assertEqual(self.post("find", {"words": "%"}, who)[1], {"jobs": [], "people": []})
+        self.post("job", {"id": job, "act": "no", "why": "The place"}, who)
+        self.assertEqual(self.post("find", {"words": "telescope"}, who)[1]["jobs"], [])
+
+    def test_a_job_in_two_cities_is_one_row_in_the_list_and_in_a_search(self):
+        first, who = self.found_job("Harbour Analyst", "Ships."), self.signed_in()
+        self.found_job("Harbour Analyst", "Ships.", place="Kochi")
+        listed = [row for row in self.http("GET", "/api/all", cookies=who[0])[1]["jobs"] if row["title"] == "Harbour Analyst"]
+        found = self.post("find", {"words": "harbour kochi"}, who)[1]["jobs"]
+        self.assertEqual([[(row["id"], row["also"]) for row in rows] for rows in (listed, found)], [[(first, ["Kochi"])]] * 2)
+
+    def test_answers_travel_compressed_when_the_browser_can_read_that(self):
+        line = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+        self.addCleanup(line.close)
+        line.request("GET", "/jobs.js", headers={"Accept-Encoding": "gzip"})
+        answer = line.getresponse()
+        self.assertEqual(answer.headers["Content-Encoding"], "gzip")
+        self.assertEqual(gzip.decompress(answer.read()), (REPO / "kabootar/web/jobs.js").read_bytes())
+        plain = self.http("GET", "/jobs.js")[1]
+        self.assertIsNone(plain.headers["Content-Encoding"])
+
+    def test_the_last_visit_and_the_people_put_off_are_remembered(self):
+        who = self.signed_in()
+        for key, value in (("visit", {"before": 1, "at": 2}), ("later", {"7": 3})):
+            self.assertEqual(self.post("state", {"key": key, "value": value}, who)[0], 200)
+        self.assertEqual(self.http("GET", "/api/all", cookies=who[0])[1]["state"]["later"], {"7": 3})
 
     def test_a_document_is_edited_undone_and_never_overwritten_unseen(self):
         folder = self.workspace / "profile" / "resume"

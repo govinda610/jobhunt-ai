@@ -1,16 +1,20 @@
-"""python3 -m kabootar.demo [FOLDER]: the whole app on this computer, with made-up people. Nothing goes out and nothing real is
+"""python3 -m kabootar.demo [FOLDER] [--big]: the whole app on this computer, with made-up people. Nothing goes out and nothing real is
 read. The bot is played by a small script: it answers in the chat (with the model when this computer is signed in to one),
 does what was approved without doing anything, and makes a place for whoever takes up an invite.
+
+--big: as much as a real search has after a few weeks: 6,000 found jobs, 190 that passed, 1,200 people, 80 posts.
 
 It prints a sign-in link for Asha, who has been here a while, and an invite for someone new."""
 
 import base64
+import atexit
 import html
 import json
 import os
 import random
 import re
 import shutil
+import signal
 import socket
 import sqlite3
 import subprocess
@@ -25,7 +29,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-TOP = Path(sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp(dir="/tmp", prefix="kb-demo-"))
+BIG = "--big" in sys.argv
+FOLDER = [word for word in sys.argv[1:] if not word.startswith("--")]
+TOP = Path(FOLDER[0] if FOLDER else tempfile.mkdtemp(dir="/tmp", prefix="kb-demo-"))
 PORT = int(os.environ.get("KABOOTAR_PORT", "8790"))
 URL = os.environ.get("KABOOTAR_URL", f"http://localhost:{PORT}")
 CHROME = next((path for path in ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", shutil.which("google-chrome"), shutil.which("chromium")) if path and Path(path).exists()), None)
@@ -100,7 +106,7 @@ def make_place(person, unix_user):
     log.close()
     (TOP / "desks" / unix_user).mkdir(parents=True, exist_ok=True)
     threading.Thread(target=Gate(TOP / f"{person}.sock", HUB.act, only={"id": person}).serve_forever, daemon=True).start()
-    subprocess.Popen([sys.executable, "-m", "kabootar.desk"], cwd=REPO, env=env)
+    beside([sys.executable, "-m", "kabootar.desk"], cwd=REPO, env=env)
     threading.Thread(target=Bot(person, home, workspace).run, daemon=True).start()
     return workspace
 
@@ -296,7 +302,7 @@ class Bot:
         if "stop" in asked:
             return [("jh list", 1)], lambda: "Stopped. I had only read the posting again; nothing went out."
         if "referral" in asked and "prepare" in asked and job:
-            return [("jh contact list", 2), ("jh resume render", 3), ("jh act propose --kind referral_ask", 2)], lambda: self.both(int(job[1]))
+            return [("jh contact list", 2), ("jh resume render", 3), ("jh act propose --kind referral_ask", 2)], lambda: self.both(int(job[1]), said)
         if "browser" in asked or "fill" in asked:
             return [("ws browse open", 2), ("ws browse form", 4)], lambda: self.fill(said)
         if any(word in asked for word in ("resume", "summary", "weakest", "shorter", "cv")):
@@ -314,11 +320,12 @@ class Bot:
         except words.NoWords as error:
             return str(error)
 
-    def both(self, job_id):
+    def both(self, job_id, said):
         """A referral note first, the application ready behind it."""
         with db.connect(self.workspace / "jh.db") as conn:
             job = job_card(conn, job_id)
-            friend = conn.execute("SELECT c.*, o.name AS company FROM contacts c JOIN companies o ON o.id = c.company_id WHERE o.name = ? AND c.connected = 'yes'", (job["company"],)).fetchone()
+            friends = conn.execute("SELECT c.*, o.name AS company FROM contacts c JOIN companies o ON o.id = c.company_id WHERE o.name = ? AND c.connected = 'yes'", (job["company"],)).fetchall()
+        friend = next((friend for friend in friends if friend["name"] in said), friends[0] if friends else None)
         if not friend:
             return f"I don't know anyone at {job['company']} who is connected to you. I'll look for someone."
         first = friend["name"].split()[0]
@@ -331,11 +338,18 @@ class Bot:
         return f"I wrote to {first} for a referral first: [Read the note](#/approve/{note}). The application is ready behind it, so it can go once {first} has answered: [The application](#/approve/{app})."
 
     def fill(self, said):
-        """The application form, open in the person's browser with the answers in. It is never submitted here."""
-        apply = next((event for event in ledger.list(self.person, state="proposed")["events"] if event["kind"] == "apply"), None)
+        """The application form they name or look at, open in the person's browser with the answers in, the ones only on their screen
+        too. It is never submitted here."""
+        waiting = [event for event in ledger.list(self.person, state="proposed")["events"] if event["kind"] == "apply"]
+        named = re.search(r"request (\d+)", said)
+        apply = next((event for event in waiting if named and event["id"] == int(named[1])), None if named else next(iter(waiting), None))
         if not apply:
             return "There's no application waiting, so there's no form to fill in."
         form = json.loads(apply["body"])
+        typed = re.search(r"not saved yet: ([^\n]*)\)$", said)
+        typed = dict(pair.split(": ", 1) for pair in typed[1].split(" | ") if ": " in pair) if typed else {}
+        for field in form["fields"]:
+            field["a"] = typed.get(field["q"], field.get("a"))
         page = FakeBrowser.people.setdefault(self.person, {"tabs": [{"id": "t1", "url": "about:blank", "title": "New tab", "kind": "blank"}], "at": "t1"})
         open_tab(page, form["url"], [(field["q"], field.get("a") or "") for field in form["fields"]], f"Apply: {apply['card']['job']['title']}")
         empty = [field["q"] for field in form["fields"] if not field.get("a") and not field.get("optional")]
@@ -437,24 +451,45 @@ def fill(workspace, some=99):
                             .replace("max_years = 99", "max_years = 7") if "roles = []" in text else text)
 
 
-def fill_found(workspace, many=180):
-    """What the bot's rounds found and hasn't checked yet, the record of those rounds, and one thing it is repairing."""
+TITLES = ["Data Analyst", "Business Analyst", "Analytics Engineer", "Product Analyst", "BI Developer", "Senior Data Analyst", "Marketing Analyst", "Data Engineer"]
+FIRMS = ["Cobalt Pay", "Ginger Rail", "Saffron Labs", "Kite Grocers", "Neem Health", "Indigo Freight", "Mango Learning", "Teak Insurance", "Lantern Media", "Basil Travel", "Pepper Retail", "Jute Finance"]
+PLACES = ["Pune", "Mumbai", "Bengaluru", "Hyderabad", "Remote, India", "Gurugram", "Chennai"]
+BOARDS = ["linkedin_guest", "naukri", "hirist", "iimjobs", "company-site"]
+
+
+def fill_found(workspace, many=180, passed=0):
+    """What the bot's rounds found: most of it not checked yet, or halfway; `passed` of it through every check. Then the record
+    of those rounds, and one thing it is repairing."""
     rng = random.Random(7)
-    titles = ["Data Analyst", "Business Analyst", "Analytics Engineer", "Product Analyst", "BI Developer", "Senior Data Analyst", "Marketing Analyst", "Data Engineer"]
-    firms = ["Cobalt Pay", "Ginger Rail", "Saffron Labs", "Kite Grocers", "Neem Health", "Indigo Freight", "Mango Learning", "Teak Insurance", "Lantern Media", "Basil Travel", "Pepper Retail", "Jute Finance"]
-    places = ["Pune", "Mumbai", "Bengaluru", "Hyderabad", "Remote, India", "Gurugram", "Chennai"]
-    boards = ["linkedin_guest", "naukri", "hirist", "iimjobs", "company-site", "linkedin-posts"]
+    firms = FIRMS + [f"{word} {kind}" for kind in ("Systems", "Works", "Mills", "Capital", "Studio") for word in ("Amber", "Bamboo", "Cedar", "Dune", "Ember", "Fern", "Garnet", "Harbour", "Iris", "Juniper")] * (many > 1000)
     with db.connect(workspace / "jh.db") as conn:
-        for n in range(many):
-            firm, title, place = rng.choice(firms), rng.choice(titles), rng.choice(places)
-            conn.execute("INSERT OR IGNORE INTO companies (name, created_at, updated_at) VALUES (?, ?, ?)", (firm, stamp(days=9), stamp(days=9)))
-            company = conn.execute("SELECT id FROM companies WHERE name = ?", (firm,)).fetchone()[0]
+        for firm in firms:
+            rated = rng.random() < 0.6
+            conn.execute("INSERT OR IGNORE INTO companies (name, rating, culture, outlook, intel_note, intel_at, rated_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                         (firm, round(rng.uniform(3.2, 4.7), 1) if rated else None, 4 if rated else None, 4 if rated else None, "Steady growth; managers rated well; no layoffs in the last year" if rated else None,
+                          stamp(days=1) if rated else None, stamp(days=2) if rated else None, stamp(days=9), stamp(days=9)))
+        ids = {row["name"]: row["id"] for row in conn.execute("SELECT id, name FROM companies")}
+        for n in range(many + passed):
+            firm, title, place, done = rng.choice(firms), rng.choice(TITLES), rng.choice(PLACES), n < passed
             seen, slug = stamp(hours=rng.randint(1, 140)), re.sub(r"\W+", "-", title.lower())
-            text = POSTING.format(title=title, company=firm, team=place.split(",")[0], years=rng.randint(1, 8)) + MORE if n % 9 else ""
-            conn.execute("""INSERT INTO jobs (company_id, canonical_url, title, location, country, description, posted_at, first_seen, last_seen, fit, sources, remote, vet_problem)
-                            VALUES (?, ?, ?, ?, 'IN', ?, ?, ?, ?, ?, ?, ?, ?)""",
-                         (company, f"https://jobs.example.com/{n}-{slug}", title, place, text, seen, seen, stamp(hours=1), rng.randint(55, 92),
-                          ",".join(rng.sample(boards, rng.randint(1, 2))), int(place.startswith("Remote")), None if text else "The page asked to sign in"))
+            text = POSTING.format(title=title, company=firm, team=place.split(",")[0], years=rng.randint(1, 8)) + MORE if done or n % 9 else ""
+            read = done or (text and n % 3 == 0)  # read and seen open, not judged yet
+            conn.execute("""INSERT INTO jobs (company_id, canonical_url, title, location, country, description, posted_at, first_seen, last_seen, fit, sources, remote, vet_problem, comp_text,
+                                              freshness, verified_at, verified_where, vetted_at, work_fit, goal_fit, judge_note, judged_at, ghost)
+                            VALUES (?, ?, ?, ?, 'IN', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 10)""",
+                         (ids[firm], f"https://jobs.example.com/{n}-{slug}", title, place, text, seen, seen, stamp(hours=1), rng.randint(55, 92), ",".join(rng.sample(BOARDS, rng.randint(1, 2))),
+                          int(place.startswith("Remote")), None if text else "The page asked to sign in", rng.choice(["12-18 LPA", "20-26 LPA", None]), "verified_open" if read else "unverified", stamp(hours=3) if read else None,
+                          "board" if read else None, stamp(hours=3) if read else None, 4 if done else None, 4 if done else None, "The work you do now, with more say in it." if done else None,
+                          stamp(hours=rng.randint(1, 60)) if done else None))
+        for n in range(many // 25):  # read, and nothing for this person
+            conn.execute("""INSERT INTO jobs (company_id, canonical_url, title, location, country, description, posted_at, first_seen, last_seen, fit, sources, freshness, verified_at, verified_where, vetted_at,
+                                              work_fit, goal_fit, judge_note, judged_at, ghost, reasons)
+                            VALUES (?, ?, ?, ?, 'IN', 'You will sell.', ?, ?, ?, 0, ?, 'verified_open', ?, 'board', ?, 0, 0, ?, ?, 10, ?)""",
+                         (ids[rng.choice(firms)], f"https://jobs.example.com/out-{n}", rng.choice(["Sales Executive", "Java Developer", "Field Sales Lead", "Marketing Intern", "Store Manager"]), rng.choice(PLACES),
+                          stamp(days=2), stamp(hours=rng.randint(1, 140)), stamp(hours=1), rng.choice(BOARDS), stamp(hours=3), stamp(hours=3), "Sales or shop work, no analysis in it.", stamp(hours=2),
+                          json.dumps({"fit": ["excluded: judged irrelevant (work 0/5)"]})))
+        if passed:  # a firm that passed was looked up
+            conn.execute("UPDATE companies SET rated_at = COALESCE(rated_at, ?), intel_at = COALESCE(intel_at, ?) WHERE id IN (SELECT company_id FROM jobs WHERE judged_at IS NOT NULL)", (stamp(days=1), stamp(days=1)))
         for lane, searches, found, new, fails, error in (("linkedin_guest", 14, 380, 61, 0, None), ("naukri", 9, 240, 44, 0, None), ("hirist", 4, 52, 9, 0, None),
                                                          ("iimjobs", 3, 0, 0, 3, "The site changed its page; I can't read the results"), ("company-12", 1, 6, 1, 0, None), ("company-31", 1, 3, 0, 0, None)):
             for k in range(searches):
@@ -464,6 +499,34 @@ def fill_found(workspace, many=180):
                 "read": {"today": 48, "week": 301}, "unreadable": {"today": 2, "week": 17}, "judged": {"today": 12, "week": 64}}
         repairs = [{"what": "iimjobs stopped returning results: its page changed. I'm reading it another way.", "since": stamp(days=2), "days": 2}]
         conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('doctor', ?)", (json.dumps({"ok": False, "findings": repairs, "stages": week, "at": stamp(hours=1)}),))
+
+
+FIRST = ["Aarav", "Meera", "Kabir", "Zoya", "Rohan", "Ishita", "Vikram", "Sana", "Arjun", "Nandini", "Faiz", "Tara", "Dhruv", "Lakshmi", "Omar", "Ritu", "Sameer", "Anaya", "Gautam", "Hina"]
+LAST = ["Iyer", "Kapoor", "Menon", "Qureshi", "Das", "Reddy", "Bose", "Joshi", "Nair", "Sethi", "Chawla", "Ghosh", "Patil", "Mirza", "Kulkarni", "Dutta"]
+WORK = ["Data Lead", "Analytics Manager", "Talent Partner", "Senior Analyst", "Head of Data", "Recruiter", "Product Manager", "Data Scientist", "Director, Analytics", "Software Engineer"]
+POSTS = ["We're growing the analytics team and I'm looking for a {title} in {place}. You'd work with me directly: messy data, real decisions, no dashboards nobody opens. {years}+ years of SQL. Comment or send me a message with two lines about yourself.",
+         "Hiring! {title}, {place}. We just closed a big quarter and need somebody who can tell us why. If you like explaining numbers to people who don't like numbers, write to me. Referrals welcome.",
+         "My team at {company} has an opening for a {title} ({place}, hybrid). I read every application myself. Tell me about one analysis that changed what somebody did."]
+
+
+def fill_people(workspace, connections=26, posts=9):
+    """Connections at companies that are hiring, companies where nobody is known, and people who posted an opening."""
+    rng = random.Random(11)
+    with db.connect(workspace / "jh.db") as conn:
+        firms = [firm for n, firm in enumerate(conn.execute("SELECT id, name FROM companies ORDER BY id").fetchall()) if n % 5]  # one in five: nobody there
+        for n in range(connections + posts):
+            firm, title, name = rng.choice(firms), rng.choice(WORK), f"{FIRST[n % len(FIRST)]} {LAST[(n * 7 + n // len(FIRST)) % len(LAST)]}{f' {chr(65 + n // 320)}.' if n >= 320 else ''}"
+            poster = n >= connections
+            slug = re.sub(r"\W+", "-", name.lower())
+            conn.execute("INSERT OR IGNORE INTO contacts (name, company_id, title, kind, connected, connected_as_of, as_of, strength, last_contact, profile_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                         (name, firm["id"], title, "hiring-manager" if poster else "first-degree", ("yes" if n % 4 == 0 else "no") if poster else "yes", stamp(days=20)[:10], stamp(days=20)[:10], rng.randint(1, 4),
+                          stamp(days=rng.randint(100, 700)) if rng.random() < 0.3 else None, f"https://www.linkedin.com/in/example-{slug}-{n}", stamp(days=9), stamp(days=2)))
+            if poster:
+                role, place = rng.choice(TITLES), rng.choice(["Pune", "Mumbai", "Remote, India", "Bengaluru"])
+                text = rng.choice(POSTS).format(title=role, place=place, company=firm["name"], years=rng.randint(2, 6)) + "\n\n#hiring #analytics"
+                seen = stamp(hours=rng.randint(1, 150))
+                conn.execute("INSERT INTO jobs (company_id, canonical_url, title, location, country, description, posted_at, first_seen, last_seen, fit, sources, freshness, verified_at, verified_where, vetted_at) VALUES (?, ?, ?, ?, 'IN', ?, ?, ?, ?, ?, 'linkedin-post', 'verified_open', ?, 'post', ?)",
+                             (firm["id"], f"https://www.linkedin.com/posts/example-{slug}-{n}", role, place, f"{text}\n\nPosted by {name}, {title} at {firm['name']}. Asks for {role}.", seen, seen, seen, rng.randint(62, 90), stamp(hours=2), stamp(hours=2)))
 
 
 def propose(person, workspace, kind, target, summary, body, reason, card, hours=46):
@@ -498,14 +561,15 @@ def application(person, workspace, job_id):
 def settle_asha(workspace):
     """Someone who has been here a while: a resume, jobs, requests of every kind, some of them asleep."""
     fill(workspace)
-    fill_found(workspace)
+    fill_found(workspace, *((6000, 185) if BIG else ()))
+    fill_people(workspace, *((1200, 80) if BIG else ()))
     folder = workspace / "profile" / "resume"
     folder.mkdir(exist_ok=True)
     content = json.loads((REPO / "jh" / "resume_templates" / "sample.json").read_text())
     (folder / "main.json").write_text(json.dumps(content, indent=1))
     (folder / "library.json").write_text(json.dumps({"main": {"name": "My resume", "template": "modern"}}))
     with db.connect(workspace / "jh.db") as conn:
-        jobs = [job_card(conn, row["id"]) for row in conn.execute("SELECT id FROM jobs ORDER BY fit DESC").fetchall()]
+        jobs = [job_card(conn, row["id"]) for row in conn.execute("SELECT id FROM jobs WHERE sources = 'demo' ORDER BY fit DESC").fetchall()]
         people = {row["name"]: dict(row) for row in conn.execute("SELECT c.*, o.name AS company FROM contacts c JOIN companies o ON o.id = c.company_id")}
         conn.execute("INSERT INTO applications (job_id, stage, created_at, updated_at) VALUES (?, 'applied', ?, ?)", (jobs[6]["id"], stamp(days=6), stamp(days=5)))
         conn.execute("UPDATE jobs SET status = 'applied' WHERE id = ?", (jobs[6]["id"],))
@@ -526,7 +590,13 @@ def settle_asha(workspace):
         propose("asha", workspace, "message", f"contact:{people[name]['id']}", f"Write to {name}", f"Hi {name.split()[0]}, are you still hiring analysts? I'd love to hear about the team.", f"{name} works at Lotus Logistics.", to(name, job), hours=-30)
 
 
+def beside(command, **how):
+    """Runs a program for as long as the demo runs."""
+    atexit.register(subprocess.Popen(command, **how).terminate)
+
+
 def main():
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit())  # so what runs beside it is stopped too
     (TOP / "bin").mkdir(parents=True, exist_ok=True)
     for name, body in STUBS.items():
         (TOP / "bin" / name).write_text(f"#!/bin/sh\n{body}\n")
@@ -537,7 +607,7 @@ def main():
     except (OSError, KeyError):
         print("no model login on this computer: the bird can't write")
     if CHROME:
-        subprocess.Popen([CHROME, "--headless=new", f"--remote-debugging-port={CDP}", f"--user-data-dir={TOP / 'chrome'}", "--no-first-run", "--mute-audio", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        beside([CHROME, "--headless=new", f"--remote-debugging-port={CDP}", f"--user-data-dir={TOP / 'chrome'}", "--no-first-run", "--mute-audio", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", FAKE_BROWSER), FakeBrowser).serve_forever, daemon=True).start()
     threading.Thread(target=HUB.release, daemon=True).start()
     HUB.telegram = DemoTelegram()
