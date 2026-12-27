@@ -1,8 +1,10 @@
 """What `jh sweep` searches: every role the person wants, in every place they'd work, on every board that serves the place,
 and the whole career site of each target company. Pure: preferences and company names in, a list of searches out."""
 
+import os
 import re
 from collections import namedtuple
+from pathlib import Path
 
 from jh import places, synonyms
 
@@ -18,7 +20,7 @@ COUNTRY_BOARDS = {"IN": [Board("naukri", 6, 3), Board("iimjobs", 24), Board("shi
                   "CH": [Board("jobup", 24)], "US": [Board("dice", 24)], "SG": [Board("jobstreet", 24)], "GB": [Board("reed", 24)], "AU": [Board("seek", 24)],
                   "FR": [Board("hellowork", 24)]}
 REMOTE_BOARDS = [Board(name, 12) for name in ("weworkremotely", "workingnomads", "jobicy", "remotive", "himalayas", "remoteok")] + [Board("wellfound", 24), Board("workatastartup", 24)]
-COMPANY_EVERY = 12
+COMPANY_EVERY, OTHERS_EVERY = 12, 24
 COMPANY_LANES = 3        # career sites are different hosts, so three at a time
 MOST = "50"
 
@@ -34,8 +36,15 @@ teacher tutor trainer telecaller""".split())
 LAB_TITLE = "technical staff"  # what frontier labs call an engineer or researcher
 
 
-def plan(search, companies, groups=synonyms.DEFAULT_GROUPS):
-    """Every search, from the [search] table of preferences.toml and the names of the target companies."""
+def known_boards():
+    path = Path(os.environ.get("JH_KNOWN_BOARDS") or Path(__file__).parent / "known_boards.txt")
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return [line.strip() for line in lines if line.strip() and not line.startswith("#")]
+
+
+def plan(search, companies, others=()):
+    """Every search, from the [search] table of preferences.toml, the names of the target companies, and other employers whose
+    career site is worth a look once a day."""
     roles = list(dict.fromkeys(role.strip() for role in search["roles"] if role.strip()))
     home, found = search["home_country"], []
 
@@ -62,7 +71,9 @@ def plan(search, companies, groups=synonyms.DEFAULT_GROUPS):
                     add(board, COUNTRY_NAMES.get(code, code), role)
     if roles:
         terms = ", ".join(roles)
-        found += [Search(f"company: {name}", f"company-{number % COMPANY_LANES}", [terms, "--company", name, "-n", "1000"], 1, COMPANY_EVERY, 0, name) for number, name in enumerate(companies)]
+        taken = {name.lower() for name in companies}
+        sites = [*((name, COMPANY_EVERY) for name in companies), *((name, OTHERS_EVERY) for name in dict.fromkeys(others) if name.lower() not in taken)]
+        found += [Search(f"company: {name}", f"company-{number % COMPANY_LANES}", [terms, "--company", name, "-n", "1000"], 1, every, 0, name) for number, (name, every) in enumerate(sites)]
     return found
 
 

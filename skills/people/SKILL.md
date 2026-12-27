@@ -29,6 +29,20 @@ The person's own connections come first; new people come after them. Being conne
 - `jh act propose --kind connect` refuses a connection, a pending request, an unknown person, and a "no" older than three
   days. A refusal is right: do what it says, never work around it.
 
+## The network routine (twice a day)
+`jh network --json` says who to write to next. Work through `write_to` in order, then `nobody_known`:
+- **`referral_ask`**: a connection at a company with a fitting open job (`job`, `job_title`). Read `jh contact show` and their profile (one page), then
+  write to them as someone they know: the one true thing you share (college, a past employer, a talk, "we connected in 2023"), the job by name with
+  its link, one line why it fits, and an easy question ("Would you refer me, or point me to who hires for it?"). Not a form letter: no two
+  messages of a day may start the same way.
+- **`connect` to a poster**: they hire for exactly this work. Read the profile, record `connected`, then a note under 200 characters that names their post.
+- **`first_message_known`**: a poster you're connected to (about the post, with the one-line fit), or somebody gone quiet (one real reason, no ask).
+- **`nobody_known`**: for each job, one people search for who hires or recruits there (step 3), best two people recorded and one connection request
+  for the better one.
+Every draft goes through the reviewer and the claims check, then `jh act propose` with `--why` and `--job`. Stop when about 15 requests wait
+for a yes (`waiting_for_a_yes`): more than that nobody reads. At most 12 profiles a run, a few seconds between pages, stop at a checkpoint.
+After a yes to a referral: when they answer, prepare the application at once and put their name in it.
+
 ## Steps
 1. **Best path for a job.** `jh contact path JOB_ID --json`. Returns people ranked by tier and reason. Use the top
    ones; people the person is connected to come before strangers; the order is ex-colleague, alumni, first-degree, second-degree, recruiter-inhouse, hiring-manager, leader,

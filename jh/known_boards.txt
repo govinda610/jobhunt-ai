@@ -1,0 +1,221 @@
+# Employers whose whole career site ws reads (web-search-mcp jobs_companies.json and jobs_bigtech.py). `jh sweep` looks at each once a day.
+1X Technologies
+Abridge
+Accenture
+Adobe
+Affirm
+Agility Robotics
+Agoda
+Airbnb
+Airbyte
+Airtable
+Aleph Alpha
+Allen Institute for AI
+AlphaGrep
+Amazon
+Ambience Healthcare
+Amperon
+Anduril Industries
+Anthropic
+Anyscale
+Applied Intuition
+Apptronik
+Arize AI
+Asana
+Astronomer
+Atlassian
+Autodesk
+Baseten
+Black Forest Labs
+Blue Origin
+Boston Dynamics
+Braintrust
+Brex
+Broadcom
+BrowserStack
+Canonical
+Careem
+Cerebras
+Chai Discovery
+Cisco
+Citi
+Cloudflare
+CockroachDB
+Cognition
+Cohere
+Coinbase
+CoreWeave
+Coursera
+Cradle Bio
+CRED
+Cresta
+Crusoe
+Databricks
+Datadog
+Dataiku
+Decagon
+DeepL
+Descript
+Dexterity
+Discord
+Dremio
+Dropbox
+Druva
+Duolingo
+Dyna Robotics
+Elastic
+ElevenLabs
+Ema
+Encord
+Fastly
+Field AI
+Figma
+Figure AI
+Fireworks AI
+Fivetran
+Flexport
+Freshworks
+GE Vernova
+Generalist
+Generate Biomedicines
+GitLab
+Glean
+Google
+Grab
+Graviton Research Capital
+Groww
+Gusto
+Handshake
+Harvey
+Helsing
+Hightouch
+HP
+Hudson River Trading
+Hugging Face
+Ideogram
+Imbue
+Inflection AI
+insitro
+Instacart
+Intel
+Isomorphic Labs
+Jane Street
+Labelbox
+Lambda
+LangChain
+LaunchDarkly
+Linear
+LlamaIndex
+Lovable
+Luma AI
+Lyft
+Mastercard
+Meesho
+Mercor
+Micron
+Microsoft
+Mindtickle
+Mistral AI
+Mixpanel
+Modal
+MongoDB
+Morgan Stanley
+Mozilla
+Navi
+Neo4j
+Neon
+Netlify
+New Relic
+Notion
+Novartis
+Nuro
+Nvidia
+Observe.AI
+Okta
+OpenAI
+PagerDuty
+Palantir
+PayPal
+Paytm
+Periodic Labs
+Perplexity
+Pfizer
+Photoroom
+Physical Intelligence
+Pika
+Pinecone
+Pinterest
+Plaid
+Planet Labs
+PlanetScale
+Poolside
+PostHog
+Postman
+Prefect
+PwC
+Quantiphi
+Ramp
+Razorpay
+Recursion
+Reddit
+Reflection AI
+Replit
+Robinhood
+Roboflow
+Rocket Lab
+Rubrik
+Runway
+Safe Superintelligence
+Salesforce
+SambaNova
+Samsara
+Sarvam AI
+Scale AI
+Shield AI
+Sierra
+Sigmoid
+SingleStore
+Skild AI
+Slice
+Snorkel AI
+Snowflake
+SpaceX
+Speak
+Sprinklr
+Stability AI
+Starburst
+Stripe
+Suno
+Supabase
+Surge AI
+Swiggy
+Synthesia
+Target
+Tenstorrent
+Thinking Machines Lab
+Thomson Reuters
+Toast
+Together AI
+Tower Research Capital
+Turing
+Twelve Labs
+Twilio
+Uber
+Ultralytics
+Uniphore
+Varda Space Industries
+Vast
+Vercel
+Visa
+Waymo
+Wayve
+Weaviate
+Wells Fargo
+Workday
+WorldQuant
+Writer
+Xaira
+Yugabyte
+Zeta
+Zoom
+Zoox

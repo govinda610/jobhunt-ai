@@ -8,11 +8,12 @@ import json
 import re
 from datetime import timedelta
 
-from jh import cmd_sweep, searches, sources, tally, vetting
+from jh import cmd_sweep, sources, tally, vetting
 from jh.cmd_scan import send_wake
 from jh.shared import open_db, require_workspace
 from jh.timeutil import iso, parse, utc_now
 
+BARREN = 10           # searches without one job ever before a board is called useless
 ENOUGH = 3            # searches on a board before its results are judged
 DRIED_UP = 0.15       # a board that finds less than this share of its own best is broken, not quiet
 LATE = 2.5            # a search this many times later than planned is not running
@@ -23,11 +24,11 @@ WAKE_AGAIN_HOURS = 24
 def cmd_doctor(args):
     home = require_workspace(args)
     now = utc_now()
-    search, groups = vetting.scoring_inputs(home)
-    plan = searches.plan(search, cmd_sweep.target_companies(home), groups)
+    search, _ = vetting.scoring_inputs(home)
+    plan, targets = cmd_sweep.whole_plan(home, search), set(cmd_sweep.companies_of(home, "target"))
     with open_db(home) as conn:
         past = {row["name"]: dict(row) for row in conn.execute("SELECT * FROM searches")}
-        findings = [*coverage(plan, search), *boards(plan, past, now), *companies(plan, past), *stages(conn, now, search["fit_bar"]), *own_sources(home, now)]
+        findings = [*coverage(plan, search, targets), *boards(plan, past, now), *companies(plan, past, targets), *stages(conn, now, search["fit_bar"]), *own_sources(home, now)]
         findings = remembered(conn, findings, now)
         report = {"ok": not findings, "findings": findings, "stages": counts(conn, now)}
         conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('doctor', ?)", (json.dumps({**report, "at": iso(now)}),))
@@ -43,14 +44,14 @@ def finding(kind, what, repair):
     return {"id": re.sub(r"[^a-z0-9]+", "-", kind.lower()).strip("-"), "what": what, "repair": repair}
 
 
-def coverage(plan, search):
+def coverage(plan, search, targets):
     """What is never searched at all: the gap no failing search can show."""
     lanes = {item.lane for item in plan}
     if not search["roles"]:
         return [finding("no-roles", "no target roles are set, so nothing is searched", "ask the person which jobs they want (onboarding skill)")]
     missing = [board for board in MUST_HAVE.get(search["home_country"], ("linkedin_guest",)) if board not in lanes]
     found = [finding(f"never-{board}", f"{board} is never searched", "add it to jh/searches.py") for board in missing]
-    if not any(item.company for item in plan):
+    if not targets:
         found.append(finding("no-companies", "no target company is set, so no career site is read", "propose target companies to the person (jh company add NAME --tier target)"))
     return found
 
@@ -69,6 +70,8 @@ def boards(plan, past, now):
         every = min(item.every for item, _ in items)
         if len(failing) > len(asked) / 2:
             found.append(finding(f"failing-{lane}", f"{lane}: {len(failing)} of {len(asked)} searches fail: {failing[0]['error']}", "test it by hand, then repair or replace the reader"))
+        elif len(asked) >= BARREN and not any(row["best"] for row in asked):
+            found.append(finding(f"barren-{lane}", f"{lane} has never found one job in {len(asked)} searches", "compare with the board's own page; repair its reader or drop it from jh/searches.py"))
         elif len(asked) >= ENOUGH and sum(row["found"] for row in asked) < DRIED_UP * sum(row["best"] for row in asked):
             found.append(finding(f"dry-{lane}", f"{lane} finds {sum(row['found'] for row in asked)} jobs where it once found {sum(row['best'] for row in asked)}, with no error", "open the board in the browser: its page or its limits changed"))
         if now - latest > timedelta(hours=every * LATE + 6):
@@ -76,8 +79,8 @@ def boards(plan, past, now):
     return found
 
 
-def companies(plan, past):
-    unread = [item.company for item in plan if item.company and (past.get(item.name) or {}).get("fails", 0) >= 2]
+def companies(plan, past, targets):
+    unread = [item.company for item in plan if item.company in targets and (past.get(item.name) or {}).get("fails", 0) >= 2]
     return [finding("company-sites", f"{len(unread)} career sites can't be read: {', '.join(unread[:12])}", "find each one's applicant system and add it (sources skill, Repair 3)")] if unread else []
 
 

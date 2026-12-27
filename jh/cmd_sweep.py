@@ -4,6 +4,7 @@ sweep does what is due, the longest waiting first, until its time is up, and the
 
 One lane per board: a board is asked one thing at a time, and all boards work at once."""
 
+import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -19,7 +20,10 @@ from jh.vetting import rescore_if_changed, score_job, scoring_inputs
 FIRST_DAYS, MOST_DAYS = 14, 30     # how far back the first run of a search looks; no board goes further than the second
 FULL_PAGE = 0.7                    # a page this full may have another behind it
 RETRY_HOURS = (1, 6, 24)           # after one failure, two, more
-PAUSE = 1.0                        # seconds between two searches on one board
+NO_SITE_HOURS = 14 * 24            # a company with no career site that can be read, and none of its jobs on LinkedIn
+PAUSE = float(os.environ.get("JH_SWEEP_PAUSE", 1))  # seconds between two searches on one board
+AT_ONCE = 8                        # boards asked at the same time: the server also has the app to serve
+LANES_FIRST = ("linkedin_guest", "company-0", "company-1", "company-2", "naukri", "indeed")  # the richest get their turn first
 WRITING = threading.Lock()
 
 
@@ -32,7 +36,7 @@ def cmd_sweep(args):
         now = utc_now()
         rescore_if_changed(home, now)
         search, groups = scoring_inputs(home)
-        waiting = due(home, searches.plan(search, target_companies(home), groups), now, args.lane, args.all)
+        waiting = due(home, whole_plan(home, search), now, args.lane, args.all)
         if args.dry_run:
             return {"due": len(waiting), "lanes": per_lane(waiting)}
         report = {"due": len(waiting), "done": 0, "found": 0, "fits": 0, "new": 0, "failed": []}
@@ -40,8 +44,9 @@ def cmd_sweep(args):
         lanes = {}
         for item in waiting:
             lanes.setdefault(item.lane, []).append(item)
-        with ThreadPoolExecutor(max(1, len(lanes))) as pool:
-            for result in pool.map(lambda lane: work_lane(home, lane, search, groups, until), lanes.values()):
+        first = sorted(lanes, key=lambda name: (LANES_FIRST.index(name) if name in LANES_FIRST else len(LANES_FIRST), -len(lanes[name])))
+        with ThreadPoolExecutor(AT_ONCE) as pool:
+            for result in pool.map(lambda name: work_lane(home, lanes[name], search, groups, until), first):
                 for key in ("done", "found", "fits", "new"):
                     report[key] += result[key]
                 report["failed"] += result["failed"]
@@ -56,9 +61,14 @@ def per_lane(items):
     return counts
 
 
-def target_companies(home):
+def whole_plan(home, search):
+    """The searches for this person: their target companies, then the ones they watch and the employers ws can read whole."""
+    return searches.plan(search, companies_of(home, "target"), [*companies_of(home, "watching"), *searches.known_boards()])
+
+
+def companies_of(home, tier):
     with open_db(home) as conn:
-        return [row["name"] for row in conn.execute("SELECT name FROM companies WHERE tier = 'target' ORDER BY name")]
+        return [row["name"] for row in conn.execute("SELECT name FROM companies WHERE tier = ? ORDER BY name", (tier,))]
 
 
 def due(home, items, now, lane=None, everything=False):
@@ -72,7 +82,9 @@ def due(home, items, now, lane=None, everything=False):
 
     def is_due(item):
         fails = past.get(item.name, {}).get("fails", 0)
-        hours = min(RETRY_HOURS[min(fails, len(RETRY_HOURS)) - 1], 24) if fails else item.every
+        hours = RETRY_HOURS[min(fails, len(RETRY_HOURS)) - 1] if fails else item.every
+        if item.company and fails > len(RETRY_HOURS):
+            hours = NO_SITE_HOURS
         return everything or waited(item) >= timedelta(hours=hours)
 
     return sorted((item for item in items if (lane is None or item.lane.startswith(lane)) and is_due(item)), key=waited, reverse=True)

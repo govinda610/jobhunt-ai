@@ -26,17 +26,23 @@ JOB_FILLS = ("location", "exp_text", "posted_at", "comp_text", "comp_min", "comp
 
 
 def job_with_company(conn, job_id):
-    row = conn.execute(
-        """SELECT j.*, c.name AS company, c.tier AS company_tier, c.employer_type, c.rating AS company_rating,
+    return next(iter(jobs_with_company(conn, "j.id = ?", (job_id,))))
+
+
+def jobs_with_company(conn, where, params=()):
+    """Jobs as dicts, each with its company's columns as company_* and every review source's rating."""
+    rows = conn.execute(
+        f"""SELECT j.*, c.name AS company, c.tier AS company_tier, c.employer_type, c.rating AS company_rating,
                   c.rating_reviews AS company_reviews, c.culture AS company_culture, c.outlook AS company_outlook,
                   c.rated_at AS company_rated_at, c.intel_at AS company_intel_at, c.intel_note AS company_intel
-           FROM jobs j LEFT JOIN companies c ON c.id = j.company_id WHERE j.id = ?""",
-        (job_id,),
-    ).fetchone()
-    job = dict(row)
-    job["company_ratings"] = [dict(found) for found in conn.execute(
-        "SELECT * FROM company_ratings WHERE company_id = ? ORDER BY source", (job["company_id"],))]
-    return job
+           FROM jobs j LEFT JOIN companies c ON c.id = j.company_id WHERE {where}""",
+        params,
+    ).fetchall()
+    ratings_of = {}
+    few = f"WHERE company_id IN ({', '.join(str(int(row['company_id'] or 0)) for row in rows)})" if len(rows) < 50 else ""
+    for found in conn.execute(f"SELECT * FROM company_ratings {few} ORDER BY source"):
+        ratings_of.setdefault(found["company_id"], []).append(dict(found))
+    return [{**dict(row), "company_ratings": ratings_of.get(row["company_id"], [])} for row in rows]
 
 
 def score_job(conn, job_id, search, now, groups):
@@ -251,8 +257,7 @@ def jobs_with_gaps(home, now, job_id=None):
         f"j.status IN ({', '.join('?' for _ in LIVE_STATUSES)}) AND j.freshness IS NOT 'closed'"
     params = (job_id,) if job_id is not None else LIVE_STATUSES
     with open_db(home) as conn:
-        ids = [row["id"] for row in conn.execute(f"SELECT j.id FROM jobs j WHERE {where}", params)]
-        jobs = [job_with_company(conn, found) for found in ids]
+        jobs = jobs_with_company(conn, where, params)
     return [{**job, "missing": missing(job, now)} for job in jobs]
 
 

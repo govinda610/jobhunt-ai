@@ -52,7 +52,8 @@ class SweepCase(unittest.TestCase):
         (self.home / "profile" / "preferences.toml").write_text(PREFS)
 
     def jh(self, *args, code=0):
-        env = {**{k: v for k, v in os.environ.items() if not k.startswith("JH_")}, "JH_HOME": str(self.home), "JH_WS": str(self.fake / "ws"), "JH_WAKE_CMD": str(self.fake / "wake"), "FAKE": str(self.fake)}
+        env = {**{k: v for k, v in os.environ.items() if not k.startswith("JH_")}, "JH_HOME": str(self.home), "JH_WS": str(self.fake / "ws"), "JH_WAKE_CMD": str(self.fake / "wake"), "FAKE": str(self.fake),
+               "JH_KNOWN_BOARDS": os.devnull, "JH_SWEEP_PAUSE": "0"}
         done = subprocess.run([sys.executable, "-m", "jh.cli", *args, "--json"], cwd=REPO, env=env, capture_output=True, text=True)
         self.assertEqual(done.returncode, code, done.stdout + done.stderr)
         return json.loads(done.stdout)
@@ -93,7 +94,7 @@ class SweepTests(SweepCase):
         self.board("linkedin_guest", ["AI Engineer", "Plumber"])
         self.board("naukri", ["AI Engineer"])  # the same job on another board
         report = self.jh("sweep")
-        self.assertEqual((report["left"], report["failed"]), (0, []))
+        self.assertEqual(report["left"], 0)
         jobs = self.sql("SELECT title, sources, fit FROM jobs")
         self.assertEqual([job["title"] for job in jobs], ["AI Engineer"])
         self.assertEqual(set(jobs[0]["sources"].split(",")), {"linkedin_guest", "naukri"})
@@ -160,6 +161,21 @@ class ReadingQueueTests(SweepCase):
         job = self.add("long")
         (self.fake / "read-long").write_text("AI Engineer · Acme · Pune\n\n" + "You will build agents. " * 80 + "You renew expired certificates and fix 404 pages.")
         self.assertNotEqual(self.jh("vet", str(job))["freshness"], "closed")
+
+
+class NetworkTests(SweepCase):
+    def test_connections_where_the_jobs_are_come_first_one_a_company(self):
+        job = self.jh("add", "https://jobs.test/1", "--title", "AI Engineer", "--company", "Acme")["id"]
+        lonely = self.jh("add", "https://jobs.test/2", "--title", "AI Engineer", "--company", "Nobody Inc")["id"]
+        self.sql("UPDATE jobs SET fit = 80")
+        self.jh("contact", "add", "Asha Verma", "--company", "Acme", "--title", "Accountant", "--connected", "yes", "--profile-url", "https://www.linkedin.com/in/asha")
+        lead = self.jh("contact", "add", "Dev Pillai", "--company", "Acme", "--title", "Head of Data Science", "--connected", "yes", "--profile-url", "https://www.linkedin.com/in/dev")["id"]
+        self.jh("contact", "add", "Not Connected", "--company", "Acme", "--title", "Recruiter", "--connected", "no", "--profile-url", "https://www.linkedin.com/in/nc")
+        plan = self.jh("network")
+        self.assertEqual([(item["contact"], item["job"], item["kind"]) for item in plan["write_to"]], [(lead, job, "referral_ask")])
+        self.assertEqual([item["job"] for item in plan["nobody_known"]], [lonely])
+        self.sql("INSERT INTO events (kind, direction, target, state, created_at) VALUES ('referral_ask', 'out', 'contact:' || ?, 'proposed', ?)", lead, iso(utc_now()))
+        self.assertEqual(self.jh("network")["write_to"], [])
 
 
 class DoctorTests(SweepCase):

@@ -15,10 +15,10 @@ description: "Finds and ranks jobs for the person's target roles and companies. 
    last 72 hours (at the employer's own site when it has one: `where` is `employer` or `board`), company rated, and
    judged by you. These are the only jobs you suggest, and you call a job "verified" only when it came from here.
    Never present a `jh list --status new` job as a suggestion: its fit is a guess from a short card.
-2. **Vet and judge the rest.** `jh vet --due 10 --json` reads the whole posting (`ws jobs --url --follow`), finds the
-   employer's own posting, checks it is open, stores where, and looks up the employee ratings from every review source `ws reviews employer` has
-   (AmbitionBox, Glassdoor, Indeed, ...; 90-day cache). `jh vet ID --json` does one job. Then `jh list --todo --json`: vetted jobs at the fit bar waiting only for
-   your judgment. For each, read `jh show ID --json` (`description`, `reasons`, `missing`) and
+2. **Vetting and judging run by themselves**, every hour: `jh vet` reads the whole posting, checks it is open, finds the employer's own
+   posting and the employees' ratings (90-day cache); then `scripts/judge.py` grades the work, the goals and the company from the
+   posting, reviews and news. Your part is the second look: a strong job you are about to show, one the person asked about, or one
+   whose grade looks wrong. `jh vet ID --json` does one job now; `jh list --todo --json` lists what still waits. For each, read `jh show ID --json` (`description`, `reasons`, `missing`) and
    `profile/strategy.md` + `profile/profile.md` (the person's goals and vision), then record, 0-5 each:
    - the company's ratings, once per company: `jh company rating "NAME" --json` lists them by source with the
      company facts each site shows (`about`, `url`). Check each is this company (same city, industry, website): a
@@ -70,8 +70,9 @@ description: "Finds and ranks jobs for the person's target roles and companies. 
 11. **Hiring-intent.** `jh company show "NAME" --json` (hiring-signal counts come from scans); `ws news "NAME hiring
     OR funding" --days 30`. A rise in the person's function, or a new leader there, goes to the people skill to warm
     up the right contacts before a posting exists.
-12. **LinkedIn hiring posts** (twice a day, and on request). Many jobs appear first as posts. For each target role
-    (and city), read recent posts in the signed-in browser, read-only:
+12. **LinkedIn hiring posts.** `scripts/posts.py` reads them by itself four times a day: the feed, searches for each role and city, and the
+    posts of connections who recruit or lead; it records the jobs and their posters, and the network routine writes to those people. By hand,
+    on request, or when it fails, read recent posts in the signed-in browser, read-only:
     `ws call social_fetch '{"target":"https://www.linkedin.com/search/results/content/?keywords=hiring%20ROLE%20CITY%20NOT%20intern%20NOT%20fresher&sortBy=%22date_posted%22&datePosted=%22past-24h%22","num_results":25}'`
     (drop the two NOTs only if `[search] min_years` is 2 or less; measured Dec 2026: NOT removes only junior posts,
     quotes and AND are barely enforced, and stacking several quoted titles can return nothing),
