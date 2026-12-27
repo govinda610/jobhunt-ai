@@ -408,7 +408,11 @@ document.addEventListener("click", (e) => {
    that moves between the touch and the click would not be pressed. */
 const TYPED_IN = 'main :is(textarea, select, [contenteditable="true"], input:not([type="checkbox"], [type="file"]))';
 let fingerDown = false;
-const settle = () => fingerDown || document.body.classList.toggle("typing", !!document.activeElement?.matches(TYPED_IN));
+function settle() {
+  if (fingerDown) return;
+  document.body.classList.toggle("typing", !!document.activeElement?.matches(TYPED_IN));
+  if (SMALL() !== lastSmall) turned(); // the phone was turned while typing
+}
 document.addEventListener("focusin", (e) => {
   settle();
   if (e.target.id === "t") setTimeout(() => $(".says")?.scrollTo(0, 1e6), 350); // the keyboard took half the room: show the last words
@@ -634,11 +638,12 @@ function route() {
   else draw();
 }
 addEventListener("hashchange", route);
-addEventListener("resize", () => {
-  if (SMALL() === lastSmall) return;
+function turned() {
+  if (SMALL() === lastSmall || document.body.classList.contains("typing")) return; // redrawing now would close the keyboard
   lastSmall = SMALL();
   draw();
-});
+}
+addEventListener("resize", turned);
 
 relink();
 City.start();

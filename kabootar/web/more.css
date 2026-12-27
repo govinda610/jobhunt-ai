@@ -44,13 +44,22 @@ textarea.one { min-height: 46px; resize: none; } .unit { display: flex; align-it
 @media (max-width: 720px) { .doc > .tools h1 { flex: 1 1 100%; order: -2; } .doc > .tools { gap: 4px; } .doc > .tools [data-do="docmenu"] { margin-left: auto; } }
 .q label.switch { display: flex; align-items: center; margin: 0; padding: 12px 0 0; font-weight: 400; } .sum { grid-template-columns: 1fr; gap: 14px; margin-bottom: 18px; } .sum > div { display: grid; grid-template-columns: 4em minmax(0, 1fr); gap: 12px; } .sum dd { font-size: 1.0625rem; } .idle { pointer-events: none; }
 
-/* while typing on a phone the keyboard leaves little room: the bars step aside */
-@media (max-width: 720px) {
+/* while typing on a phone the keyboard leaves little room: the bars step aside. A phone on its side has little room always. */
+@media (max-width: 720px), (max-height: 500px) {
   body.typing #nav .tabs { display: none; }
   body.typing :is(.wrap.dock, .detail .dock, .first .foot) { position: static; }
   body.typing[data-page="chat"] { padding-bottom: 0; } body.typing[data-page="chat"] .talk { height: calc(100dvh - var(--bar)); }
-  #nav { background: linear-gradient(var(--sky-top) 90%, color-mix(in oklab, var(--sky-top) 0%, transparent)); }
+  body.typing[data-page="chat"] .say form { margin-top: 6px; } body.typing[data-page="chat"] .say .mate { display: none; }
 }
+@media (max-width: 720px) { #nav { background: linear-gradient(var(--sky-top) 90%, color-mix(in oklab, var(--sky-top) 0%, transparent)); } }
+@media (max-height: 500px) {
+  :root { --bar: 52px; } #nav { position: static; } .wrap.dock, .detail .dock, .doc > .tools { position: static; } .split { height: auto; } .side, .detail { overflow: clip; max-height: none; }
+  .talk, body.typing[data-page="chat"] .talk { height: auto; min-height: calc(100dvh - var(--bar)); } .says { overflow: visible; } .say { position: sticky; bottom: 0; padding-bottom: 6px; } .say form { margin-top: 6px; } .say .mate, .doing:empty { display: none; }
+  .hello { margin: 0 0 8px; padding: 14px 18px; } .hello::before { display: none; } .conv { grid-template: 1fr auto / minmax(0, 1fr); min-height: calc(100dvh - var(--bar)); } .say { z-index: 3; }
+  .hero { min-height: 420px; height: auto; } .screen { max-height: 86svh; }
+}
+/* very large text */
+#nav .brand { font-size: min(1.55rem, 28px); min-width: 0; } #nav .count { font-size: min(.875rem, 15px); } .side header { grid-template-columns: minmax(0, 1fr); } .side header .chip { max-width: 100%; }
 main:focus { outline: none; } .two > :only-child { grid-column: 1 / -1; } .bye p { border: 0; } .plainly .all { margin-inline: auto; padding-bottom: 60px; } #sheet h3 { margin-top: 6px; }
 .first { grid-template-columns: minmax(0, 1fr); } .first > .card { min-width: 0; } input { field-sizing: fixed !important; }
 .masked { -webkit-text-security: disc; text-security: disc; } .masked::placeholder { -webkit-text-security: none; } .done { margin-top: 12px; }
@@ -67,10 +76,11 @@ main:focus { outline: none; } .two > :only-child { grid-column: 1 / -1; } .bye p
 @media (max-width: 720px) {
   [data-page="chat"] main { min-height: 0; } [data-page="chat"] .talk { overflow: clip; }
   .says:not(.quiet) + .say form { margin-top: 58px; } .says:not(.quiet) + .say .mate { height: 66px; }
-  body.typing[data-page="chat"] .say form { margin-top: 6px; } body.typing[data-page="chat"] .say .mate { display: none; }
   body.typing #toast { bottom: auto; top: calc(var(--bar) + 8px); }
 }
 
 @media (max-width: 720px) { #nav .tabs a.to[aria-current], [data-dusk] #nav .tabs a.to[aria-current] { background: #ffc21a; color: #14264d; } }
 .tight input { min-width: 0; }
 @media (max-width: 720px) { .typing .site :is(.soft:not(#sitesay), .keys, .done) { display: none; } .typing .site #typing { margin-top: 0; position: sticky; top: calc(var(--bar) + 4px); z-index: 3; background: var(--page); padding: 6px 0; } }
+@media (max-width: 720px) { .btn { white-space: normal; } .hero h1 { font-size: min(clamp(2.2rem, 11.4vw, 3.4rem), 13vw); } }
+@media (min-width: 721px) { .label h1, .label p { max-width: calc(100% - 150px); } }

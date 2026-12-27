@@ -11,6 +11,8 @@ const next = (label = "Next", more = "") => `<button class="btn go" data-step="1
 function setup(said) {
   if (KB.me.state === "new") return nest();
   if (["google-yes", "google-part"].includes(said)) Setup.step = 4;
+  if (/^\d$/.test(said || "")) Setup.step = Math.min(+said, STEP.length - 1);
+  else history.replaceState(null, "", `#/setup/${Setup.step}`); // each step has an address, so the phone's Back goes one step back
   $("#main").innerHTML = STEP[Setup.step](said);
   $("#nav").innerHTML = `<div class="wrap"><span class="brand">Kabootar</span></div>`;
   if (Setup.step === 4) setupLinks();
@@ -237,13 +239,9 @@ function step(by) {
   if (Setup.step === 2 && by > 0 && !(Setup.answers.roles || []).length)
     return ($("#wantsay").textContent = "Pick at least one job, or add your own.");
   if (Setup.step === 0 && $("#from")?.value.trim()) Setup.answers.home = $("#from").value.trim();
-  Setup.step = Math.max(0, Math.min(STEP.length - 1, Setup.step + by));
   keepSetup();
-  if (location.hash !== "#/setup" && location.hash) history.replaceState(null, "", "#/setup");
-  setup();
-  const h = $("#main h1");
-  h.tabIndex = -1;
-  h.focus({ preventScroll: true });
+  draw.focus = true;
+  location.hash = `#/setup/${Math.max(0, Math.min(STEP.length - 1, Setup.step + by))}`;
 }
 function setAnswer(input) {
   const key = input.dataset.answer,
