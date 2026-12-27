@@ -66,9 +66,6 @@ def read_posts(query, junior):
     code, output, problem = sources.run_command(sources.ws_command("call", "social_fetch", json.dumps({"target": address(query, junior), "num_results": many})), 240)
     if code != 0:
         raise RuntimeError((problem.strip() or output.strip())[:300] or f"ws exited {code}")
-    saved = re.search(r"\[full output: \d+ chars saved to (\S+)", output)
-    if saved and Path(saved[1]).exists():
-        output = Path(saved[1]).read_text(encoding="utf-8")
     return parse(output)
 
 

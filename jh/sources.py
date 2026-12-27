@@ -23,6 +23,7 @@ EMPTY_SOURCE = {"args": "", "company": "", "query": "", "command": "", "serves":
 DEFAULT_TIMEOUT = 300
 TIMEOUT_EXIT = 124
 MISSING_EXIT = 127
+WHOLE = {"WS_MAX_CHARS": "100000000"}  # ws shortens long answers for a reader on a screen; a program needs all of it
 
 
 def new_source(name, kind, **fields):
@@ -136,7 +137,7 @@ def run_command(argv, limit=None):
     """Run a program without a shell. Returns (exit code, stdout, stderr); 124 on timeout, 127 if it is missing."""
     limit = limit or timeout_seconds()
     try:
-        done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=limit)
+        done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=limit, env={**os.environ, **WHOLE})
     except subprocess.TimeoutExpired:
         return TIMEOUT_EXIT, "", f"timed out after {limit}s"
     except FileNotFoundError:

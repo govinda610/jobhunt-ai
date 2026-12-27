@@ -19,6 +19,7 @@ REPO = Path(__file__).resolve().parent.parent
 # $FAKE/<board> or $FAKE/company-<name>; page N of a board is <board>.N; read-<last URL segment> for one posting
 FAKE_WS = """#!/bin/sh
 echo "$*" >> "$FAKE/calls"
+echo "$WS_MAX_CHARS" >> "$FAKE/limit"
 board=""; page=""; company=""; url=""; all="$*"
 while [ $# -gt 0 ]; do case "$1" in --sources) board="$2";; --page) page=".$2";; --company) company="$2";; --url) url="$2";; esac; shift; done
 if [ -n "$url" ]; then f="$FAKE/read-$(basename "$url")"; elif [ -n "$company" ]; then f="$FAKE/company-$company"; else f="$FAKE/$board$page"; fi
@@ -105,6 +106,10 @@ class SweepTests(SweepCase):
         self.board("naukri.2", ["Lead AI Engineer"])
         self.jh("sweep", "--lane", "naukri")
         self.assertIn("Lead AI Engineer", [job["title"] for job in self.sql("SELECT title FROM jobs")])
+
+    def test_ws_is_asked_not_to_shorten_its_answer(self):
+        self.jh("sweep", "--lane", "naukri")
+        self.assertGreater(int((self.fake / "limit").read_text().split()[0]), 1_000_000)
 
     def test_a_search_runs_again_only_when_it_is_due(self):
         self.jh("sweep")
