@@ -179,7 +179,7 @@ def begin(asked):
     """The first questions are answered: settings saved, the checklist filled in, the bot told to start."""
     answers = asked["answers"]
     years = int(answers.get("years") or 0)
-    settings = {key: answers[key] for key in ("roles", "places", "remote", "pay", "notice", "expected_pay", "current_pay", "authorised") if answers.get(key) not in (None, "", [])}
+    settings = {key: answers[key] for key in ("want", "roles", "places", "remote", "pay", "notice", "expected_pay", "current_pay", "authorised") if answers.get(key) not in (None, "", [])}
     workspace.put_settings(HOME, {**settings, "min_years": max(0, years - 5), "max_years": years + 3, "countries": ["India"]})
     profile = HOME / "profile" / "profile.md"
     if not profile.exists():

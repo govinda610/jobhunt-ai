@@ -229,7 +229,7 @@ function paintPage() {
     s.innerHTML =
       p.pages.length > 1 && D.docs[DOC].kind === "resume"
         ? `<span class="warn">This now runs onto ${p.pages.length} pages.</span>`
-        : `<a href="/api/made/${p.pdf}" target="_blank" rel="noreferrer">Open the PDF</a>`;
+        : `<a href="/api/made/${p.pdf}?name=${encodeURIComponent(`${D.basics.name}, ${D.docs[DOC].name}.pdf`)}" target="_blank" rel="noreferrer">Open the PDF</a>`;
 }
 function drawPage() {
   const k = DOC,
@@ -298,7 +298,7 @@ const plain = (n) =>
               : plain(c),
     )
     .join("");
-function store(el, why = "You typed") {
+function store(el, why = `You changed: ${el.getAttribute("aria-label")}`) {
   // into the document this text belongs to, even if another page is already on screen
   const k = el.dataset.doc,
     was = at(docData(k), el.dataset.p),

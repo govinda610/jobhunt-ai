@@ -100,7 +100,7 @@ async function sendCv(name, bytes) {
     const a = Setup.answers;
     a.years ??= Setup.cv.years;
     a.offered = Setup.cv.roles;
-    a.roles ??= Setup.cv.roles.slice(0, 3);
+    a.roles ??= [];
     a.places ??= [Setup.cv.city || a.home].filter(Boolean);
     keepSetup();
     await refresh();
@@ -119,7 +119,7 @@ function wantStep() {
   return card(
     "tie",
     "What would you like to do next?",
-    "Say it in your own words. I turn it into job titles, and you keep the ones that fit.",
+    "Say it in your own words. I turn it into job titles. Tap the ones you want.",
     `<div class="q"><textarea id="s-want" data-answer="want" rows="2" aria-label="What you would like to do next" placeholder="For example: I want to move from support into data analysis, and I can't do night shifts">${esc(a.want || "")}</textarea>
       <button class="btn after" data-do="suggest">${picks.length ? "Suggest more jobs" : "Suggest jobs"}</button></div>
      <fieldset><legend>Jobs I look for</legend><div class="picks" id="roles">${picks.map((role) => `<button class="pick" data-role="${esc(role)}" aria-pressed="${(a.roles || []).includes(role)}">${esc(role)}</button>`).join("") || `<p class="soft">None yet. Let me suggest some, or type your own.</p>`}</div>

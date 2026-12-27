@@ -1,5 +1,5 @@
 name = "Modern"
-description = "Sans-serif, one column, teal headings with a rule. Clean and current; parses well."
+description = "One column, coloured headings with a line under them. Good for most jobs."
 engine = "chrome"
 page = "Letter"
 license = "MIT (jobhuntai)"

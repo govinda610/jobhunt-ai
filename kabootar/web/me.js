@@ -17,6 +17,7 @@ const FIELDS = [
   [
     "What I look for",
     [
+      ["want", "What you want, in your own words", "long", "I want to move from support into data analysis, and I can't do night shifts"],
       ["roles", "Jobs", "list", "Data Analyst, Business Analyst"],
       ["places", "Places, best first", "list", "Pune, Bengaluru"],
       ["remote", "Remote is fine too", "switch"],
@@ -46,13 +47,13 @@ function field([key, label, kind, hint]) {
   if (kind === "switch")
     return `<label class="switch"><input type="checkbox" data-set="${key}" ${value ? "checked" : ""}><span><b>${label}</b></span></label>`;
   if (kind === "long")
-    return `<div class="q"><label for="${id}">${label}</label><textarea id="${id}" data-set="${key}" placeholder="${esc(hint)}">${esc(value)}</textarea></div>`;
+    return `<div class="q"><label for="${id}">${label}</label><textarea id="${id}" data-set="${key}" placeholder="For example: ${esc(hint)}">${esc(value)}</textarea></div>`;
   if (kind === "money") {
     const rupees = (D.settings.currency || "INR") === "INR";
     return `<div class="q"><label for="${id}">${label}</label><div class="unit"><input type="text" inputmode="decimal" id="${id}" data-set="${key}" data-money="${rupees ? 1e5 : 1}" value="${value ? +(value / (rupees ? 1e5 : 1)).toFixed(1) : ""}"><span>${rupees ? "lakh" : esc(D.settings.currency)}</span></div></div>`;
   }
   const shown = Array.isArray(value) ? value.join(", ") : (value ?? "");
-  return `<div class="q"><label for="${id}">${label}</label><textarea class="one" rows="1" id="${id}" data-set="${key}" ${kind === "list" ? 'data-list="1"' : ""} placeholder="${esc(hint || "I'll ask each time until you fill this in")}">${esc(shown)}</textarea></div>`;
+  return `<div class="q"><label for="${id}">${label}</label><textarea class="one" rows="1" id="${id}" data-set="${key}" ${kind === "list" ? 'data-list="1"' : ""} placeholder="${hint ? `For example: ${esc(hint)}` : "I'll ask each time until you fill this in"}">${esc(shown)}</textarea></div>`;
 }
 
 function meView(said) {
@@ -187,7 +188,7 @@ function signingIn(me) {
   const names = { password: "Email and password", google: "Google", telegram: "Telegram" },
     mail = me.logins.find((login) => login.kind === "password")?.label || KB.state.google?.email || "";
   return `<h2>How you sign in</h2><ul class="rows">${me.logins.map((login) => `<li class="it"><div><b>${names[login.kind]}</b> <span class="soft">${esc(login.label || "")}</span></div></li>`).join("")}</ul>
-    <form id="password" class="q"><label for="pw-mail">${me.logins.some((login) => login.kind === "password") ? "Change your email or password" : "Add an email and password"}</label><input type="email" id="pw-mail" autocomplete="username" value="${esc(mail)}" placeholder="Email"><input type="password" id="pw-new" autocomplete="new-password" placeholder="New password, 10 characters or more" aria-label="New password"><div class="row"><button class="btn">Save</button><button type="button" class="btn bare" data-do="signout-others">Sign out everywhere else</button></div></form>`;
+    <form id="password" class="q"><label for="pw-mail">${me.logins.some((login) => login.kind === "password") ? "Change your email or password" : "Add an email and password"}</label><input type="email" id="pw-mail" autocomplete="username" value="${esc(mail)}" placeholder="Email"><input type="password" id="pw-new" autocomplete="new-password" placeholder="New password, 10 characters or more" aria-label="New password"><p class="small bad" id="pwsay" role="alert"></p><div class="row"><button class="btn">Save</button><button type="button" class="btn bare" data-do="signout-others">Sign out everywhere else</button></div></form>`;
 }
 const STATES = { new: "their place is being made", setup: "answering the first questions", ready: "all set" };
 const peopleView =
@@ -218,7 +219,10 @@ function siteView(name) {
       <div class="row small keys"><button class="btn" data-site="show">Show typing</button><button class="btn" data-key="Tab">Next box</button><button class="btn" data-key="Enter">Enter</button><button class="btn" data-key="Backspace">Delete</button><button class="btn" data-site="scroll">Scroll</button><button class="btn" data-site="big" aria-pressed="${Site.big}">Bigger</button></div>
       <div class="row done"><button class="btn go" data-do="sitedone">I'm signed in</button><span class="soft small" id="sitesay" role="status">Press this when the picture shows your account.</span></div>
       <div class="screen ${Site.big ? "big" : ""}"><p class="empty">Opening ${SITES[name]}. The first time takes a few seconds.</p></div></section></div>`;
-  api("site", { act: "open", site: name }).then(() => (Site.timer = setTimeout(watchSite, 2500)), (error) => ($(".screen").innerHTML = `<p class="empty">${esc(error.message)}</p>`));
+  api("site", { act: "open", site: name }).then(
+    () => (Site.timer = setTimeout(watchSite, 2500)),
+    (error) => ($(".screen").innerHTML = `<p class="empty">${esc(error.message)}</p>`),
+  );
 }
 async function watchSite() {
   clearTimeout(Site.timer);

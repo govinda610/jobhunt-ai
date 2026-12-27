@@ -46,8 +46,8 @@ def policy(person):
     own = json.loads(store.person(person)["policy"])
     names = ("modes", "caps", "never_auto", "approval_ttl_hours")
     merged = {name: own.get(name, prefs.DEFAULTS[name]) for name in names}
-    for table in ("modes", "caps"):
-        merged[table] = {**prefs.DEFAULTS[table], **own.get(table, {})}
+    merged["modes"] = {**dict.fromkeys(prefs.DEFAULTS["modes"], "ask"), **own.get("modes", {})}  # nothing goes by itself until they say so
+    merged["caps"] = {**prefs.DEFAULTS["caps"], **own.get("caps", {})}
     return merged
 
 

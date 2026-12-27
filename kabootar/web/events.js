@@ -38,23 +38,25 @@ function find() {
     `<div class="stack"><h2 id="sheet-title">Search</h2><input type="search" id="ff" aria-label="Search everything" placeholder="A job, company, person or document"><ul class="rows" id="fr"></ul></div>`,
   );
   const all = [
-    ...D.jobs.map((job) => [`#/jobs/${job.id}`, job.title, job.company]),
+    ...D.jobs.map((job) => [`#/jobs/${job.id}`, job.title, job.company, job.text]),
     ...everyItem().map((x) => [`#/approve/${x.id}`, titleOf(x), x.state === "proposed" ? KINDS[x.kind] : stateOf(x)]),
     ...D.jobs.flatMap((job) => job.people.map((p) => [`#/jobs/${job.id}`, p.name, `${p.title.slice(0, 40)}, ${job.company}`])),
     ...D.applied.map((a) => [`#/sent/${encodeURIComponent(a.company || a.title)}`, `${a.title}, ${a.company || ""}`, `Applied ${day(a.at)}`]),
-    ...Object.values(D.docs).map((doc) => [`#/docs/${doc.id}`, doc.name, "Document"]),
+    ...Object.values(D.docs).map((doc) => [`#/docs/${doc.id}`, doc.name, "Document", JSON.stringify(doc.data)]),
   ];
   const show = () => {
     const words = $("#ff").value.toLowerCase().split(/\s+/).filter(Boolean);
     $("#fr").innerHTML =
       all
-        .filter((a) => words.every((w) => `${a[1]} ${a[2]}`.toLowerCase().includes(w)))
+        .filter((a) => words.every((w) => `${a[1]} ${a[2]} ${a[3] || ""}`.toLowerCase().includes(w)))
         .slice(0, 7)
         .map((a) => `<li><a href="${a[0]}"><b>${esc(a[1])}</b><span class="small soft">${esc(a[2])}</span></a></li>`)
         .join("") || `<li class="empty">I haven't seen anything by that name.</li>`;
   };
-  $("#ff").oninput = show;
-  $("#ff").onkeydown = (e) => e.key === "Enter" && $("#fr a")?.click();
+  $("#ff").addEventListener("input", show);
+  $("#ff").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") $("#fr a")?.click();
+  });
   show();
   $("#ff").focus();
 }
@@ -86,7 +88,7 @@ const docMenu = () =>
     <h3>All documents</h3><ul class="rows">${Object.values(D.docs).map(docRow).join("")}</ul><div class="row"><input type="file" id="file" accept=".pdf,.docx,.txt,.md" hidden><label class="btn" for="file">Add a CV</label><button class="btn bare" data-do="close">Close</button></div><p class="small" id="cvsay" role="status"></p></div>`);
 const lookSheet = () =>
   sheet(
-    `<div class="stack"><h2 id="sheet-title">Pick a design</h2><p class="soft">Only the look changes. Your words stay.</p><div class="looks">${D.looks.map((look) => `<button data-look="${look.id}" aria-pressed="${D.docs[DOC].look === look.id}">${look.picture ? `<img src="/api/look/${look.id}" alt="" loading="lazy">` : `<span class="mine">Yours</span>`}<b>${esc(look.name)}</b></button>`).join("")}</div><div class="row"><button class="btn" data-do="close">Close</button></div></div>`,
+    `<div class="stack"><h2 id="sheet-title">Pick a design</h2><p class="soft">Only the look changes. Your words stay.</p><div class="looks">${D.looks.map((look) => `<button data-look="${look.id}" aria-pressed="${D.docs[DOC].look === look.id}">${look.picture ? `<img src="/api/look/${look.id}" alt="" loading="lazy">` : `<span class="mine">Yours</span>`}<b>${esc(look.name)}</b><span class="small soft">${esc(look.about)}</span></button>`).join("")}</div><div class="row"><button class="btn" data-do="close">Close</button></div></div>`,
   );
 function history_() {
   const past = D.docs[DOC].past,
@@ -400,6 +402,18 @@ document.addEventListener("click", (e) => {
 });
 
 /* ---------- typing ---------- */
+/* On a phone the bars step aside while the keyboard is up (body.typing). They come back only once no finger is down: a button
+   that moves between the touch and the click would not be pressed. */
+const TYPED_IN = 'main :is(textarea, select, [contenteditable="true"], input:not([type="checkbox"], [type="file"]))';
+let fingerDown = false;
+const settle = () => fingerDown || document.body.classList.toggle("typing", !!document.activeElement?.matches(TYPED_IN));
+document.addEventListener("focusin", (e) => {
+  settle();
+  if (e.target.id === "t") setTimeout(() => $(".says")?.scrollTo(0, 1e6), 350); // the keyboard took half the room: show the last words
+});
+document.addEventListener("focusout", () => setTimeout(settle, 80));
+document.addEventListener("pointerdown", () => (fingerDown = true), true);
+for (const end of ["pointerup", "pointercancel"]) document.addEventListener(end, () => setTimeout(() => ((fingerDown = false), settle()), 120), true);
 const settingTimers = {};
 function setSetting(input) {
   const key = input.dataset.set,
@@ -515,13 +529,14 @@ const SUBMIT = {
   },
   invite: () => invite({ name: $("#who").value.trim() }, $("#who").value.trim() || "someone new"),
   async password() {
+    $("#pwsay").textContent = "";
     try {
       await api("password", { email: $("#pw-mail").value, password: $("#pw-new").value });
       await refresh();
       route();
       toast("Saved. You can sign in with that now.");
     } catch (error) {
-      toast(error.message);
+      $("#pwsay").textContent = error.message;
     }
   },
 };

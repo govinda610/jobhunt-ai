@@ -1,5 +1,5 @@
-name = "Classic serif"
-description = "Serif (Charter, or Noto Serif where Charter is missing), centred name, capital headings, black rules. Traditional; suits research and senior roles."
+name = "Classic"
+description = "Serif letters, centred name, black lines. Suits senior and research roles."
 engine = "chrome"
 page = "Letter"
 license = "MIT (jobhuntai)"

@@ -12,7 +12,7 @@ import zipfile
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from jh import cdp, cmd_people, prefs, remote, resume, vetting
+from jh import cdp, cmd_people, prefs, remote, resume, templating, vetting
 from jh import jobs_store as jobs_store
 from jh.shared import UsageError, open_db
 from jh.timeutil import iso, utc_now
@@ -381,7 +381,7 @@ def word_doc(home, doc):
     data = read_content(path)
     out = made_folder() / f"{hashlib.sha256(json.dumps([doc, data], sort_keys=True).encode()).hexdigest()[:20]}.docx"
     write_docx(out, doc_lines(data))
-    return {"file": out.name, "name": f"{name}.docx"}
+    return {"file": out.name, "name": f"{basics(home).get('name', '')}, {name}.docx".removeprefix(", ")}
 
 
 def doc_lines(data):
@@ -389,10 +389,10 @@ def doc_lines(data):
     if "p" in data:
         return [("Normal", part) for part in data["p"]]
     me = data["basics"]
-    lines = [("Title", me["name"]), ("Normal", me.get("label", "")), ("Normal", " | ".join(me[key] for key in ("email", "phone", "url") if me.get(key)))]
+    lines = [("Title", me["name"]), ("Normal", me.get("label", "")), ("Normal", " | ".join(part for part in (me.get("email"), me.get("phone"), (me.get("location") or {}).get("city"), me.get("url")) if part))]
     if me.get("summary"):
         lines += [("Heading1", "Summary"), ("Normal", me["summary"])]
-    dates = lambda item: " - ".join(part for part in (item.get("startDate"), item.get("endDate") or ("Present" if item.get("startDate") else "")) if part)  # noqa: E731
+    dates = lambda item: " to ".join(templating.month_year(part) if part != "now" else part for part in (item.get("startDate"), item.get("endDate") or ("now" if item.get("startDate") else "")) if part)  # noqa: E731
     for heading, key, title in (("Experience", "work", ("position", "name")), ("Projects", "projects", ("name",)), ("Education", "education", ("studyType", "area", "institution"))):
         if data.get(key):
             lines.append(("Heading1", heading))
@@ -432,7 +432,7 @@ SETTINGS = {  # what the app calls it: (file, table, key)
     "roles": ("preferences.toml", "search", "roles"), "places": ("preferences.toml", "search", "locations"), "remote": ("preferences.toml", "search", "remote_ok"),
     "pay": ("preferences.toml", "search", "comp_floor"), "currency": ("preferences.toml", "search", "comp_currency"), "skills": ("preferences.toml", "search", "skills"),
     "countries": ("preferences.toml", "search", "countries"), "home_country": ("preferences.toml", "search", "home_country"), "avoid": ("preferences.toml", "search", "dealbreakers"),
-    "min_years": ("preferences.toml", "search", "min_years"), "max_years": ("preferences.toml", "search", "max_years"), "timezone": ("preferences.toml", None, "timezone"),
+    "want": ("preferences.toml", "search", "wish"), "min_years": ("preferences.toml", "search", "min_years"), "max_years": ("preferences.toml", "search", "max_years"), "timezone": ("preferences.toml", None, "timezone"),
     "page": ("preferences.toml", "resume", "page"), "design": ("preferences.toml", "resume", "template"),
     "notice": ("answers.toml", None, "notice_period"), "current_pay": ("answers.toml", None, "current_pay_script"), "expected_pay": ("answers.toml", None, "expected_pay_script"),
     "authorised": ("answers.toml", None, "work_authorisation"), "sponsorship": ("answers.toml", None, "sponsorship_needed"), "relocation": ("answers.toml", None, "relocation"),

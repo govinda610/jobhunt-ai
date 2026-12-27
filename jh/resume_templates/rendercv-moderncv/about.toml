@@ -1,5 +1,5 @@
-name = "RenderCV moderncv"
-description = "RenderCV moderncv: dates in a left margin, coloured name. A European-style CV look."
+name = "Dates on the left"
+description = "Dates in a column of their own, coloured name. Common in Europe. RenderCV's moderncv theme."
 engine = "rendercv"
 theme = "moderncv"
 page = "A4"

@@ -13,7 +13,7 @@ import traceback
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from kabootar import ledger, push, signin, store
 from kabootar.hub import DeskError
@@ -300,7 +300,8 @@ class Web(BaseHTTPRequestHandler):
             return self.json({"title": f"{waiting} waiting for your yes" if waiting else "Something new", "body": self.newest(person)})
         if re.fullmatch(r"made/[\w.-]+", path):
             kind = mimetypes.guess_type(path)[0] or "application/octet-stream"
-            extra = {"Content_Disposition": f'attachment; filename="{re.sub(r"[^\w. -]", "", query["name"])[:80]}"'} if "name" in query else {}
+            shown = "inline" if path.endswith(".pdf") else "attachment"
+            extra = {"Content_Disposition": f"{shown}; filename*=UTF-8''{quote(query['name'][:90])}"} if "name" in query else {}
             return self.reply(200, hub.desk(person, path), kind, "private, max-age=600", **extra)
         if re.fullmatch(r"look/[\w-]+", path):
             return self.reply(200, hub.desk(person, path), "image/png", "private, max-age=86400")

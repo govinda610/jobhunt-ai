@@ -1,5 +1,5 @@
-name = "RenderCV engineering"
-description = "RenderCV engineeringresumes: dense, black and white, the style r/EngineeringResumes recommends."
+name = "Plain and dense"
+description = "Black and white, no decoration. For engineers with a lot to say. RenderCV's engineeringresumes theme."
 engine = "rendercv"
 theme = "engineeringresumes"
 page = "Letter"

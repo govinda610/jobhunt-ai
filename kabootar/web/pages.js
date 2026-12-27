@@ -355,6 +355,7 @@ function jobs(id) {
   const pool = D.jobs.filter((job) => (S.fit === "no" ? job.no : !job.no && (job.ready || job.saved || applied(job))));
   const list = pool.filter((job) => passes(job) && words.every((w) => said(job).includes(w))),
     job = D.jobs.find((x) => String(x.id) === id) || (SMALL() ? null : list[0]);
+  if (id && !job) id = undefined; // it closed, or was never here: show the list
   if (job && !S.seen[job.id]) {
     S.seen[job.id] = 1;
     save("seen", S.seen);

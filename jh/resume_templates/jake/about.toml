@@ -1,5 +1,5 @@
-name = "Jake's Resume"
-description = "The most-used LaTeX resume on Overleaf: small caps headings, dates on the right, compact."
+name = "Compact"
+description = "Small headings, dates on the right, fits a lot on one page. Jake Gutierrez's well-known LaTeX resume."
 engine = "tectonic"
 page = "Letter"
 license = "MIT (Jake Gutierrez)"

@@ -46,9 +46,9 @@ textarea.one { min-height: 46px; resize: none; } .unit { display: flex; align-it
 
 /* while typing on a phone the keyboard leaves little room: the bars step aside */
 @media (max-width: 720px) {
-  body:has(main :is(textarea, select, [contenteditable="true"], input:not([type="checkbox"], [type="file"])):focus) #nav .tabs { display: none; }
-  body:has(main :is(textarea, select, [contenteditable="true"], input:not([type="checkbox"], [type="file"])):focus) :is(.wrap.dock, .detail .dock, .first .foot) { position: static; }
-  body:has(#t:focus) { padding-bottom: 0; } body:has(#t:focus) .talk { height: calc(100dvh - var(--bar)); }
+  body.typing #nav .tabs { display: none; }
+  body.typing :is(.wrap.dock, .detail .dock, .first .foot) { position: static; }
+  body.typing[data-page="chat"] { padding-bottom: 0; } body.typing[data-page="chat"] .talk { height: calc(100dvh - var(--bar)); }
   #nav { background: linear-gradient(var(--sky-top) 90%, color-mix(in oklab, var(--sky-top) 0%, transparent)); }
 }
 main:focus { outline: none; } .two > :only-child { grid-column: 1 / -1; } .bye p { border: 0; } .plainly .all { margin-inline: auto; padding-bottom: 60px; } #sheet h3 { margin-top: 6px; }
@@ -58,8 +58,17 @@ main:focus { outline: none; } .two > :only-child { grid-column: 1 / -1; } .bye p
 @media (max-width: 720px) { .doc > .tools { top: var(--bar); box-shadow: 0 -10px 0 var(--sky-top); } }
 .looks { max-height: none; overflow: visible; } #sheet { overscroll-behavior: contain; }
 .doc > .tools h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; line-height: 1.25; } .doc > .tools h1 span { overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 720px) { .doc > .tools h1 span { display: none; } body:has(.write .blk:focus) .doc > .tools { position: static; } }
+@media (max-width: 720px) { .doc > .tools h1 span { display: none; } body.typing .doc > .tools { position: static; } }
 .works { margin: 14px 0 0; padding: 12px 16px; border-radius: 10px; background: var(--page); color: var(--ink); border: 2px solid var(--edge); max-width: 34rem; font-weight: 400; } .hero .works { font-size: 1rem; margin-top: 16px; pointer-events: auto; } .all .works { border: 0; padding: 0; }
 /* what each short field is, above it, while it is being edited or empty */
 .bits { gap: 10px 14px; } .bits .blk { position: relative; } .bits .blk::after { content: attr(aria-label); position: absolute; left: 10px; bottom: calc(100% - 3px); font: 600 .6875rem/1 var(--body); color: var(--soft); white-space: nowrap; opacity: 0; transition: opacity .15s; pointer-events: none; } .part:is(:hover, :focus-within) .bits .blk::after, .bits:is(:hover, :focus-within) .blk::after { opacity: 1; } .bits .blk:empty::after { content: none; }
 @media (hover: none) { .bits .blk::after { opacity: 1; } .bits { row-gap: 18px; } }
+.stack { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 720px) {
+  [data-page="chat"] main { min-height: 0; } [data-page="chat"] .talk { overflow: clip; }
+  .says:not(.quiet) + .say form { margin-top: 58px; } .says:not(.quiet) + .say .mate { height: 66px; }
+  body.typing[data-page="chat"] .say form { margin-top: 6px; } body.typing[data-page="chat"] .say .mate { display: none; }
+  body.typing #toast { bottom: auto; top: calc(var(--bar) + 8px); }
+}
+
+@media (max-width: 720px) { #nav .tabs a.to[aria-current], [data-dusk] #nav .tabs a.to[aria-current] { background: #ffc21a; color: #14264d; } }
