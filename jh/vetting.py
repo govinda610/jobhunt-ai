@@ -7,13 +7,17 @@ import hashlib
 import json
 import re
 from datetime import timedelta
+from urllib.parse import urlsplit
 
 from jh import jobs_store as store
 from jh import prefs as preferences
-from jh import ratings, score, sources, synonyms, wsparse
+from jh import ratings, score, sources, synonyms, tally, wsparse
 from jh.shared import open_db
 from jh.timeutil import iso, parse
 
+READ_SECONDS, FOLLOW_SECONDS = 100, 200  # the most one page, and the search for a company's own posting, may take
+NEAR_BAR = 8              # fit points under the bar at which a job still gets the full check: the rating may lift it
+POST_DAYS = 14            # a LinkedIn post counts as open this long
 RATING_DAYS = 90          # look a company's rating up again after this many days
 # A company named like this is a recruiting agency or hides the employer; the agent can correct it (jh company set).
 AGENCY_NAME = re.compile(r"staffing|recruit|talent solutions|placements?\b|manpower|hiring for|careers\b|\bhr\b",
@@ -25,7 +29,7 @@ def job_with_company(conn, job_id):
     row = conn.execute(
         """SELECT j.*, c.name AS company, c.tier AS company_tier, c.employer_type, c.rating AS company_rating,
                   c.rating_reviews AS company_reviews, c.culture AS company_culture, c.outlook AS company_outlook,
-                  c.rated_at AS company_rated_at
+                  c.rated_at AS company_rated_at, c.intel_at AS company_intel_at, c.intel_note AS company_intel
            FROM jobs j LEFT JOIN companies c ON c.id = j.company_id WHERE j.id = ?""",
         (job_id,),
     ).fetchone()
@@ -75,27 +79,80 @@ def missing(job, now):
     return excluded + score.missing(job, now)
 
 
-def vet_job(home, job_id, now):
-    """Read the whole posting and the company's own posting, check it is open, and rate the company. A failed read
-    stores nothing about the posting. Returns what was found."""
+def is_post(job):
+    """A job that is a person's LinkedIn post: there is no job page to open, the post itself is the posting."""
+    parts = urlsplit(job["canonical_url"] or "")
+    return (parts.hostname or "").endswith("linkedin.com") and not parts.path.startswith("/jobs/")
+
+
+def vet_job(home, job_id, now, deep=None):
+    """Read a job's posting and check it is open: quickly, on the page it was found on. For a job worth it (`deep`, or a fit
+    near the bar once the posting is read) also find the company's own posting and look up what its employees say.
+    A page that can't be read is noted on the job, which then waits its turn again (due_for_vetting)."""
+    with open_db(home) as conn:
+        job = job_with_company(conn, job_id)
+    if is_post(job):
+        return vet_post(home, job, now)
+    url = job["canonical_url"]
+    code, output, problem = sources.run_command(sources.ws_command("jobs", "--url", url), READ_SECONDS)
+    judged = wsparse.judge_posting(output or problem, code, url)
+    detail = wsparse.parse_detail(output, now) if code == 0 else None
+    if judged["freshness"] != "closed" and not (detail and detail["description"]):
+        return note_unreadable(home, job, problem.strip() or judged["reason"], now)
+    search, groups = scoring_inputs(home)
+    with open_db(home) as conn:
+        store_posting(conn, job, judged, detail, {}, now)
+        tally.add(conn, now, read=1)
+        scored = score_job(conn, job_id, search, now, groups)
+    own, rating = {}, None
+    if judged["freshness"] != "closed" and (deep or (deep is None and scored["fit"] >= search["fit_bar"] - NEAR_BAR)):
+        judged, own = find_own_posting(home, job_id, judged, now)
+        rating = rate_company(home, job, now) if job["company_id"] else None
+        with open_db(home) as conn:
+            scored = score_job(conn, job_id, search, now, groups)
+    return {"id": job_id, "freshness": judged["freshness"], "where": judged["where"], "reason": judged["reason"],
+            "employer_url": own.get("url"), "rating": rating, "fit": scored["fit"]}
+
+
+def find_own_posting(home, job_id, judged, now):
+    """(judged, own): the company's own posting of a job found on a board, stored when there is one."""
     with open_db(home) as conn:
         job = job_with_company(conn, job_id)
     url = job["canonical_url"]
-    code, output, _ = sources.run_command(sources.ws_command("jobs", "--url", url, "--follow"))
-    judged = wsparse.judge_posting(output, code, url)
-    detail = wsparse.parse_detail(output, now) if code == 0 else None
-    own = (detail or {}).get("own") or {}
+    if wsparse.on_ats_host(url):
+        return judged, {}
+    code, output, _ = sources.run_command(sources.ws_command("jobs", "--url", url, "--follow"), FOLLOW_SECONDS)
+    if code != 0:
+        return judged, {}
+    detail = wsparse.parse_detail(output, now)
+    found, own = wsparse.judge_posting(output, code, url), detail["own"] or {}
     if own.get("status") == "unread":  # found on a site with no API: read the page itself
-        judged, own = read_own_page(own, judged)
+        found, own = read_own_page(own, found)
+    if found["freshness"] == "unverified":  # the board's page was open a moment ago: that still stands
+        found = {**judged, "where": judged["where"] or found["where"]}
     with open_db(home) as conn:
-        if detail is not None:
-            store_posting(conn, job, judged, detail, own, now)
-    rating = rate_company(home, job, now) if job["company_id"] else None
+        store_posting(conn, job, found, detail, own, now)
+    return found, own
+
+
+def vet_post(home, job, now):
+    """A post counts as open for a while after it was found, and as gone after that."""
+    fresh = now - parse(job["posted_at"] or job["first_seen"]) <= timedelta(days=POST_DAYS)
+    judged = wsparse.verdict("verified_open" if fresh else "likely_closed", "a LinkedIn post" + ("" if fresh else f", more than {POST_DAYS} days old"), "post")
     search, groups = scoring_inputs(home)
     with open_db(home) as conn:
-        scored = score_job(conn, job_id, search, now, groups)
-    return {"id": job_id, "freshness": judged["freshness"], "where": judged["where"], "reason": judged["reason"],
-            "employer_url": own.get("url"), "rating": rating, "fit": scored["fit"]}
+        store.update_row(conn, "jobs", job["id"], {"vetted_at": iso(now), "freshness": judged["freshness"], "verified_at": iso(now), "verified_where": "post"})
+        tally.add(conn, now, read=1)
+        scored = score_job(conn, job["id"], search, now, groups)
+    rating = rate_company(home, job, now) if fresh and job["company_id"] and scored["fit"] >= search["fit_bar"] - NEAR_BAR else None
+    return {"id": job["id"], "freshness": judged["freshness"], "where": "post", "reason": judged["reason"], "employer_url": None, "rating": rating, "fit": scored["fit"]}
+
+
+def note_unreadable(home, job, problem, now):
+    with open_db(home) as conn:
+        store.update_row(conn, "jobs", job["id"], {"vet_tries": job["vet_tries"] + 1, "vet_tried_at": iso(now), "vet_problem": problem[:300]})
+        tally.add(conn, now, unreadable=1)
+    return {"id": job["id"], "freshness": "unverified", "where": None, "reason": problem[:300], "employer_url": None, "rating": None, "fit": job["fit"], "tries": job["vet_tries"] + 1}
 
 
 def read_own_page(own, judged):
@@ -113,9 +170,12 @@ def read_own_page(own, judged):
 def store_posting(conn, job, judged, detail, own, now):
     """Keep what the read found: open or not and where, the longest description, the company's own link, and any
     fact the job did not have yet."""
-    best = own if own.get("status") == "found" else detail
     changes = {"vetted_at": iso(now), "freshness": judged["freshness"], "verified_at": iso(now),
-               "verified_where": judged["where"]}
+               "verified_where": judged["where"], "vet_tries": 0, "vet_problem": None}
+    if detail is None:  # the site only said that the job is gone
+        store.update_row(conn, "jobs", job["id"], changes)
+        return
+    best = own if own.get("status") == "found" else detail
     description = best.get("description") or detail["description"]
     if len(description) > len(job["description"] or ""):
         changes["description"] = description
@@ -127,6 +187,8 @@ def store_posting(conn, job, judged, detail, own, now):
         value = best.get(column) or detail.get(column)
         if job[column] in (None, "") and value not in (None, ""):
             changes[column] = value
+    if not (job["exp_text"] or changes.get("exp_text")):
+        changes["exp_text"] = wsparse.years_asked(changes.get("description") or job["description"] or "")
     if job["remote"] is None and (best.get("remote") or detail.get("remote")):
         changes["remote"] = 1
     store.update_row(conn, "jobs", job["id"], changes)

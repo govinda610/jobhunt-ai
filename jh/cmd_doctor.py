@@ -1,0 +1,141 @@
+"""`jh doctor`: is the job hunt itself working? Every stage is checked by what it did, not by whether it ran: a board that
+answers with nothing, a queue nobody empties and a routine that reports success while repeating itself are all broken.
+
+Each finding names the evidence and the repair to try. The last findings are kept in the `meta` table for the app, and a
+finding wakes the bot at most once a day, with how often it was seen, so a repair that did not help is noticed."""
+
+import json
+import re
+from datetime import timedelta
+
+from jh import cmd_sweep, searches, sources, tally, vetting
+from jh.cmd_scan import send_wake
+from jh.shared import open_db, require_workspace
+from jh.timeutil import iso, parse, utc_now
+
+ENOUGH = 3            # searches on a board before its results are judged
+DRIED_UP = 0.15       # a board that finds less than this share of its own best is broken, not quiet
+LATE = 2.5            # a search this many times later than planned is not running
+MUST_HAVE = {"IN": ("linkedin_guest", "naukri", "indeed")}  # a market is not covered without these
+WAKE_AGAIN_HOURS = 24
+
+
+def cmd_doctor(args):
+    home = require_workspace(args)
+    now = utc_now()
+    search, groups = vetting.scoring_inputs(home)
+    plan = searches.plan(search, cmd_sweep.target_companies(home), groups)
+    with open_db(home) as conn:
+        past = {row["name"]: dict(row) for row in conn.execute("SELECT * FROM searches")}
+        findings = [*coverage(plan, search), *boards(plan, past, now), *companies(plan, past), *stages(conn, now, search["fit_bar"]), *own_sources(home, now)]
+        findings = remembered(conn, findings, now)
+        report = {"ok": not findings, "findings": findings, "stages": counts(conn, now)}
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('doctor', ?)", (json.dumps({**report, "at": iso(now)}),))
+        tell = [finding for finding in findings if args.wake and finding["told_at"] is None]
+        if tell:
+            conn.executemany("UPDATE meta SET value = json_set(value, '$.told_at', ?) WHERE key = ?", [(iso(now), f"finding:{finding['id']}") for finding in tell])
+    if tell:
+        send_wake("The job hunt needs a repair (sources skill, Repair): " + "; ".join(f"[{finding['id']}] {finding['what']}" + (f" (seen on {finding['days']} days)" if finding["days"] > 1 else "") for finding in tell[:6]))
+    return report
+
+
+def finding(kind, what, repair):
+    return {"id": re.sub(r"[^a-z0-9]+", "-", kind.lower()).strip("-"), "what": what, "repair": repair}
+
+
+def coverage(plan, search):
+    """What is never searched at all: the gap no failing search can show."""
+    lanes = {item.lane for item in plan}
+    if not search["roles"]:
+        return [finding("no-roles", "no target roles are set, so nothing is searched", "ask the person which jobs they want (onboarding skill)")]
+    missing = [board for board in MUST_HAVE.get(search["home_country"], ("linkedin_guest",)) if board not in lanes]
+    found = [finding(f"never-{board}", f"{board} is never searched", "add it to jh/searches.py") for board in missing]
+    if not any(item.company for item in plan):
+        found.append(finding("no-companies", "no target company is set, so no career site is read", "propose target companies to the person (jh company add NAME --tier target)"))
+    return found
+
+
+def boards(plan, past, now):
+    found, lanes = [], {}
+    for item in plan:
+        if not item.company:
+            lanes.setdefault(item.lane, []).append((item, past.get(item.name)))
+    for lane, items in lanes.items():
+        asked = [row for _, row in items if row and row["last_at"]]
+        if not asked:
+            continue
+        failing = [row for row in asked if row["fails"]]
+        latest = max(parse(row["last_at"]) for row in asked)
+        every = min(item.every for item, _ in items)
+        if len(failing) > len(asked) / 2:
+            found.append(finding(f"failing-{lane}", f"{lane}: {len(failing)} of {len(asked)} searches fail: {failing[0]['error']}", "test it by hand, then repair or replace the reader"))
+        elif len(asked) >= ENOUGH and sum(row["found"] for row in asked) < DRIED_UP * sum(row["best"] for row in asked):
+            found.append(finding(f"dry-{lane}", f"{lane} finds {sum(row['found'] for row in asked)} jobs where it once found {sum(row['best'] for row in asked)}, with no error", "open the board in the browser: its page or its limits changed"))
+        if now - latest > timedelta(hours=every * LATE + 6):
+            found.append(finding(f"late-{lane}", f"{lane} was last searched {iso(latest)}, planned every {every} hours", "look at the sweep routine: pots routine runs sweep"))
+    return found
+
+
+def companies(plan, past):
+    unread = [item.company for item in plan if item.company and (past.get(item.name) or {}).get("fails", 0) >= 2]
+    return [finding("company-sites", f"{len(unread)} career sites can't be read: {', '.join(unread[:12])}", "find each one's applicant system and add it (sources skill, Repair 3)")] if unread else []
+
+
+def stages(conn, now, fit_bar):
+    """Work that waits while the stage that should do it did nothing, or nearly nothing, for a day."""
+    found = []
+    waiting = conn.execute("SELECT COUNT(*) FROM jobs WHERE vetted_at IS NULL AND vet_tries = 0 AND status = 'new' AND fit > 0").fetchone()[0]
+    read, unreadable = tally.total(conn, "read", now, 2), tally.total(conn, "unreadable", now, 2)
+    if waiting > 50 and read < 50:
+        found.append(finding("reading-stuck", f"{waiting} jobs wait to be read, and {read} were read since yesterday", "run jh vet --due 5 --json and look at the reasons"))
+    if unreadable > 20 and unreadable > read:
+        reasons = [row[0] for row in conn.execute("SELECT vet_problem FROM jobs WHERE vet_tried_at >= ? AND vet_problem IS NOT NULL GROUP BY 1 ORDER BY COUNT(*) DESC LIMIT 3", (iso(now - timedelta(days=2)),))]
+        found.append(finding("reading-fails", f"{unreadable} job pages could not be read since yesterday against {read} that could: {'; '.join(reasons)}", "find which site it is, then repair its reader"))
+    unjudged = conn.execute("""SELECT COUNT(*) FROM jobs WHERE vetted_at IS NOT NULL AND (work_fit IS NULL OR goal_fit IS NULL) AND freshness = 'verified_open' AND status IN ('new', 'shortlisted') AND fit >= ?""", (fit_bar,)).fetchone()[0]
+    judged = tally.total(conn, "judged", now, 2)
+    if unjudged > 15 and judged < 15:
+        found.append(finding("judging-stuck", f"{unjudged} good jobs wait to be judged, and {judged} were judged since yesterday", "run the judge routine: pots routine run judge"))
+    if tally.total(conn, "asked:", now, 3) and not tally.total(conn, "new:", now, 2):
+        found.append(finding("nothing-new", "not one new job since yesterday, from any board", "run jh sweep --minutes 5 --json and read what each board says"))
+    return found
+
+
+def own_sources(home, now):
+    """The sources in profile/sources.toml, from what their last runs recorded."""
+    state = sources.read_state(home)
+    found = []
+    for entry in sources.read_sources(home):
+        record = state.get(entry["name"], {})
+        if entry["active"] and record.get("last_error"):
+            late = record.get("last_ok") is None or now - parse(record["last_ok"]) > timedelta(days=1)
+            if late:
+                found.append(finding(f"source-{entry['name']}", f"{entry['name']} has failed since {record.get('last_ok') or 'it was added'}: {record['last_error'][:200]}", "a sign-in that ended is the person's to renew: ask once, in the app; anything else: repair or retire it"))
+    return found
+
+
+def remembered(conn, findings, now):
+    """Each finding with the day it was first seen, on how many days, and when the bot was last told, forgotten once it is gone."""
+    kept = []
+    for item in findings:
+        row = conn.execute("SELECT value FROM meta WHERE key = ?", (f"finding:{item['id']}",)).fetchone()
+        old = json.loads(row["value"]) if row else {"since": iso(now), "days": 0, "day": None, "told_at": None}
+        if old["day"] != iso(now)[:10]:
+            old.update(day=iso(now)[:10], days=old["days"] + 1)
+        if old["told_at"] and now - parse(old["told_at"]) > timedelta(hours=WAKE_AGAIN_HOURS):
+            old["told_at"] = None
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (f"finding:{item['id']}", json.dumps(old)))
+        kept.append({**item, **{key: old[key] for key in ("since", "days", "told_at")}})
+    names = [f"finding:{item['id']}" for item in findings]
+    conn.execute(f"DELETE FROM meta WHERE key LIKE 'finding:%' AND key NOT IN ({', '.join('?' for _ in names)})", names)
+    return kept
+
+
+def counts(conn, now):
+    """The last seven days, stage by stage, for the report and the app."""
+    return {stage.rstrip(":"): {"today": tally.total(conn, stage, now, 1), "week": tally.total(conn, stage, now, 7)} for stage in ("asked:", "found:", "new:", "failed:", "read", "unreadable", "judged")}
+
+
+def register(commands, common):
+    doctor = commands.add_parser("doctor", parents=[common], help="check that every board is searched and every stage moves; say what to repair")
+    doctor.add_argument("--wake", action="store_true", help="wake the bot with new findings (each at most once a day)")
+    doctor.set_defaults(handler=cmd_doctor)

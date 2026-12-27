@@ -35,6 +35,7 @@ CLOSED_PHRASES = (
     "no longer accepting", "no longer available", "position has been filled", "job is closed",
     "this job has been closed", "no longer open", "page not found", "404", "expired",
 )
+GONE_PHRASES = ("no longer available", "no longer on the company's board", "http 404", "http 410", "has been closed", "no longer open", "no longer accepting")
 OWN_POSTING = "company's own posting"
 ATS_HOSTS = (
     "myworkdayjobs.com", "greenhouse.io", "lever.co", "ashbyhq.com", "smartrecruiters.com", "workable.com",
@@ -46,6 +47,7 @@ ATS_MIN_CHARS = 300
 BOARD_HOSTS = ("naukri.com", "linkedin.com", "indeed.com", "foundit.in", "instahyre.com", "hirist.tech", "hirist.com",
                "iimjobs.com", "glassdoor.co.in", "glassdoor.com")
 BOARD_MIN_CHARS = 600
+SAID_AT_TOP = 500
 
 
 def parse_ws_output(text, now=None):
@@ -120,6 +122,20 @@ def classify_detail(detail, now):
     return None, None
 
 
+YEARS_ASKED = re.compile(r"(\d{1,2})\s*(?:\+|(?:-|–|to)\s*(\d{1,2}))?\s*\+?\s*(?:years|yrs)", re.IGNORECASE)
+
+
+def years_asked(description):
+    """The experience a posting asks for, from its own words ("5+ years of experience with..."), as the boards write it; None
+    when it doesn't say. A number of years counts only next to what it is for: "20 years of innovation" is the company's age."""
+    for match in YEARS_ASKED.finditer(description):
+        around = description[max(0, match.start() - 60):match.end() + 60].lower()
+        low, high = int(match[1]), match[2] and int(match[2])
+        if low <= 25 and re.search(r"\bexp\b|experience|required|minimum|at least|background in|hands.on|working (?:in|with|on)", around):
+            return f"{low}-{high} years" if high and high > low else f"{low}+ years"
+    return None
+
+
 def parse_posted(text, now):
     """An ISO UTC time for `2026-12-08`, or relative text like `2 days ago` or `Just Now`; None when it is not a date."""
     stripped = text.strip()
@@ -165,11 +181,14 @@ def judge_freshness(output, exit_code, url):
 def judge_posting(output, exit_code, url):
     """Whether a posting is open, and where that was seen: `employer` (its own page or applicant system) or `board`
     (only a job board: the company has no posting we could find). Pure: returns freshness, reason and where."""
-    if exit_code != 0:
-        return verdict("unverified", f"ws exited {exit_code}")
     text = output.lower()
+    if exit_code != 0:
+        gone = next((phrase for phrase in GONE_PHRASES if phrase in text), None)
+        return verdict("closed", f'the site says "{gone}"') if gone else verdict("unverified", f"ws exited {exit_code}")
+    # a site says so at the top, or on a page with little else; the words deep in a long description are the job's own
+    said = text if len(text) < BOARD_MIN_CHARS * 2 else text[:SAID_AT_TOP]
     for phrase in CLOSED_PHRASES:
-        if re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", text):
+        if re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", said):
             return verdict("closed", f'page says "{phrase}"')
     own = parse_detail(output)["own"]
     if own and own["status"] == "found" and len(own["description"]) >= ATS_MIN_CHARS:

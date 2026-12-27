@@ -1,0 +1,95 @@
+"""What `jh sweep` searches: every role the person wants, in every place they'd work, on every board that serves the place,
+and the whole career site of each target company. Pure: preferences and company names in, a list of searches out."""
+
+import re
+from collections import namedtuple
+
+from jh import places, synonyms
+
+Search = namedtuple("Search", "name lane args pages every days company", defaults=(1, 24, 14, None))
+Board = namedtuple("Board", "source every pages", defaults=(1,))
+
+COUNTRY_NAMES = {"IN": "India", "US": "United States", "GB": "United Kingdom", "IE": "Ireland", "NL": "Netherlands", "DE": "Germany", "FR": "France",
+                 "SE": "Sweden", "DK": "Denmark", "FI": "Finland", "ES": "Spain", "PT": "Portugal", "PL": "Poland", "CH": "Switzerland",
+                 "AE": "United Arab Emirates", "SG": "Singapore", "JP": "Japan", "CA": "Canada", "AU": "Australia"}
+LINKEDIN = "linkedin_guest"  # signed out: never the person's account
+CITY_BOARDS = {"IN": [Board(LINKEDIN, 6, 3), Board("indeed", 6), Board("foundit", 8), Board("instahyre", 12), Board("hirist", 12)]}  # one search a city
+COUNTRY_BOARDS = {"IN": [Board("naukri", 6, 3), Board("iimjobs", 24), Board("shine", 24), Board("freehire", 12)], "AE": [Board("bayt", 24)],
+                  "CH": [Board("jobup", 24)], "US": [Board("dice", 24)], "SG": [Board("jobstreet", 24)], "GB": [Board("reed", 24)], "AU": [Board("seek", 24)],
+                  "FR": [Board("hellowork", 24)]}
+REMOTE_BOARDS = [Board(name, 12) for name in ("weworkremotely", "workingnomads", "jobicy", "remotive", "himalayas", "remoteok")] + [Board("wellfound", 24), Board("workatastartup", 24)]
+COMPANY_EVERY = 12
+COMPANY_LANES = 3        # career sites are different hosts, so three at a time
+MOST = "50"
+
+# Words any job title may have. A role is recognised by its other words ("ai", "robotics", "tax"), or by all of its words.
+COMMON = set("""engineer engineering scientist manager management architect developer analyst specialist consultant associate executive officer lead leader head
+director principal staff senior junior sr jr i ii iii iv technical technology product solutions solution software data research applied forward deployed
+business project program operations systems platform quantitative quant the and of for in to a an""".split())
+
+
+# In a title these say it is another kind of work, unless a wanted role says so itself.
+OTHER_WORK = set("""account sales recruiter recruiting intern interns internship apprentice marketing counsel accountant technician buyer paralegal nurse
+teacher tutor trainer telecaller""".split())
+LAB_TITLE = "technical staff"  # what frontier labs call an engineer or researcher
+
+
+def plan(search, companies, groups=synonyms.DEFAULT_GROUPS):
+    """Every search, from the [search] table of preferences.toml and the names of the target companies."""
+    roles = list(dict.fromkeys(role.strip() for role in search["roles"] if role.strip()))
+    home, found = search["home_country"], []
+
+    def add(board, place, role, **more):
+        args = [role, *(["--in", place] if place else []), "--sources", board.source, "-n", MOST]
+        found.append(Search(f"{board.source}: {role}{f' in {place}' if place else ''}", board.source, args, board.pages, board.every, **more))
+
+    country = COUNTRY_NAMES.get(home, home)
+    cities = [f"{city}, {country}" for city in search["locations"]]
+    for role in roles:
+        for board in CITY_BOARDS.get(home, [Board(LINKEDIN, 6, 3)]):
+            for city in cities:
+                add(board, city if board.source == LINKEDIN else city.split(",")[0], role)
+        for board in COUNTRY_BOARDS.get(home, []):
+            add(board, ", ".join(search["locations"]) if board.source == "naukri" and cities else country, role)
+        if search["remote_ok"]:
+            add(Board(LINKEDIN, 8, 2), country, f"{role} remote")
+            for board in REMOTE_BOARDS:
+                add(board, "", role)
+        for code in dict.fromkeys(places.country_of(country) or country for country in search["countries"]):
+            if code != home:
+                add(Board(LINKEDIN, 12, 2), COUNTRY_NAMES.get(code, code), role)
+                for board in COUNTRY_BOARDS.get(code, []):
+                    add(board, COUNTRY_NAMES.get(code, code), role)
+    if roles:
+        terms = ", ".join(roles)
+        found += [Search(f"company: {name}", f"company-{number % COMPANY_LANES}", [terms, "--company", name, "-n", "1000"], 1, COMPANY_EVERY, 0, name) for number, name in enumerate(companies)]
+    return found
+
+
+def beside_board(company, roles):
+    """For a company whose own board can't be read: LinkedIn's copies of its jobs. The rows are kept by company name."""
+    first = " ".join(roles[0].split()) if roles else ""
+    return [f"{company} {first}".strip(), "--sources", LINKEDIN, "-n", MOST]
+
+
+def word_list(text, groups):
+    """The words in canonical form; the AI in "generative AI" counts as the AI in "AI engineer"."""
+    words = re.findall(r"[a-z0-9+#.]+", synonyms.canonical(text or "", groups))
+    return [part for word in words for part in (("artificial", "intelligence") if word == "ai" else (word,))]
+
+
+def fits_a_role(title, search, groups=synonyms.DEFAULT_GROUPS):
+    """Whether a title belongs to a kind of job the person wants. Boards and career sites return everything that shares a
+    word; a title counts when it has the telling words of a role ("AI", "robotics") or a skill, or all the words of a role."""
+    listed = word_list(title, groups)
+    words = set(listed)
+    if words & (OTHER_WORK - {word for role in search["roles"] for word in role.lower().split()}):
+        return False
+    for role in search["roles"]:
+        parts = word_list(role, groups)
+        telling = [part for part in parts if part not in COMMON]
+        if set(parts) <= words or (telling and set(telling) <= words):
+            return True
+    text = f" {' '.join(listed)} "
+    skills = (" ".join(word_list(skill, groups)) for skill in search["skills"])
+    return any(len(skill) > 3 and f" {skill} " in text for skill in skills)

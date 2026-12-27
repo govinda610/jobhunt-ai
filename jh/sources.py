@@ -132,9 +132,9 @@ def source_command(source):
     return shlex.split(source["command"])
 
 
-def run_command(argv):
+def run_command(argv, limit=None):
     """Run a program without a shell. Returns (exit code, stdout, stderr); 124 on timeout, 127 if it is missing."""
-    limit = timeout_seconds()
+    limit = limit or timeout_seconds()
     try:
         done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=limit)
     except subprocess.TimeoutExpired:

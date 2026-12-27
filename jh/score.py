@@ -25,6 +25,7 @@ PENALTY = 0.5             # the company is on the avoid list, or the posting nam
 GONE = ("closed", "likely_closed")
 AGENCY_FACTOR = 0.6       # an agency hides the employer: its company part counts this much
 REMOTE_UNSTATED = 0.8     # a remote job that does not say where it can be done from
+POST_DESCRIPTION = 120    # ...except a LinkedIn post, which is short and whole
 READY_DESCRIPTION = 400   # a description shorter than this was not really read
 READY_HOURS = 72          # an open check older than this is stale
 
@@ -68,14 +69,15 @@ def missing(job, now):
     """What a job still lacks before it may be suggested to the person; [] when it is ready. `job` carries its
     company's rated_at, culture and outlook as company_rated_at, company_culture, company_outlook."""
     gaps = []
-    if not job.get("vetted_at") or len(job.get("description") or "") < READY_DESCRIPTION:
+    enough = POST_DESCRIPTION if job.get("verified_where") == "post" else READY_DESCRIPTION
+    if not job.get("vetted_at") or len(job.get("description") or "") < enough:
         gaps.append("the full posting read (jh vet)")
     checked = job.get("verified_at")
     if job.get("freshness") != "verified_open" or not checked or now - parse(checked) > timedelta(hours=READY_HOURS):
         gaps.append(f"an open check in the last {READY_HOURS} hours (jh vet)")
     if not job.get("company_rated_at"):
         gaps.append("the company's rating looked up (jh vet)")
-    if job.get("company_culture") is None or job.get("company_outlook") is None:
+    if (job.get("company_culture") is None or job.get("company_outlook") is None) and not job.get("company_intel_at"):
         gaps.append("the company judged: culture and outlook (jh company set)")
     if job.get("work_fit") is None or job.get("goal_fit") is None:
         gaps.append("the job judged: work and goals (jh judge)")

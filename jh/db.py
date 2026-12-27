@@ -236,6 +236,29 @@ INSERT INTO company_ratings (company_id, source, rating, reviews, fetched_at)
 ALTER TABLE events ADD COLUMN card TEXT;        -- JSON: who, which job, subject, attachments; what a person needs to decide
 ALTER TABLE events ADD COLUMN hold_until TEXT;  -- after a yes, the person can still call it back until then
 """,
+    """
+ALTER TABLE jobs ADD COLUMN vet_tries INTEGER NOT NULL DEFAULT 0;  -- times its page could not be read, since it last could
+ALTER TABLE jobs ADD COLUMN vet_tried_at TEXT;
+ALTER TABLE jobs ADD COLUMN vet_problem TEXT;                      -- why, in the reader's words
+CREATE TABLE searches (                         -- one row per search `jh sweep` makes, so each runs again when it is due
+    name TEXT PRIMARY KEY,
+    lane TEXT NOT NULL,                         -- the board, or company-N: one lane works one search at a time
+    last_at TEXT,
+    last_ok TEXT,
+    found INTEGER NOT NULL DEFAULT 0,           -- jobs the board returned last time
+    fits INTEGER NOT NULL DEFAULT 0,            -- of those, a title the person wants
+    new INTEGER NOT NULL DEFAULT 0,             -- of those, never seen before
+    best INTEGER NOT NULL DEFAULT 0,            -- the most it ever found: a board that dries up is broken, not empty
+    fails INTEGER NOT NULL DEFAULT 0,           -- in a row
+    error TEXT
+);
+CREATE TABLE tallies (                          -- what each stage did each day (UTC): the doctor and the app read it
+    day TEXT NOT NULL,
+    stage TEXT NOT NULL,                        -- "found:BOARD", "new:BOARD", "failed:BOARD", "read", "unreadable", "judged", ...
+    count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, stage)
+);
+""",
 ]
 
 

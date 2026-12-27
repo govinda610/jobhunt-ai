@@ -1,0 +1,200 @@
+"""Tests for `jh sweep` (every role, place and board; whole career sites), the reading queue that a broken page can't block, and
+`jh doctor`. Through the real CLI with a fake `ws` that answers from files named after the board or company."""
+
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import closing
+from datetime import timedelta
+from pathlib import Path
+
+from jh import prefs, searches
+from jh.timeutil import iso, utc_now
+
+REPO = Path(__file__).resolve().parent.parent
+# $FAKE/<board> or $FAKE/company-<name>; page N of a board is <board>.N; read-<last URL segment> for one posting
+FAKE_WS = """#!/bin/sh
+echo "$*" >> "$FAKE/calls"
+board=""; page=""; company=""; url=""; all="$*"
+while [ $# -gt 0 ]; do case "$1" in --sources) board="$2";; --page) page=".$2";; --company) company="$2";; --url) url="$2";; esac; shift; done
+if [ -n "$url" ]; then f="$FAKE/read-$(basename "$url")"; elif [ -n "$company" ]; then f="$FAKE/company-$company"; else f="$FAKE/$board$page"; fi
+[ -f "$f" ] || { case "$f" in *read-*) echo "ws: HTTP 500" >&2; exit 1;; esac; echo "sources: $board: 0"; exit 0; }
+cat "$f"
+"""
+PREFS = """timezone = "Asia/Kolkata"
+approvers = []
+[search]
+roles = ["AI Engineer", "Applied Scientist"]
+skills = ["PyTorch"]
+locations = ["Pune"]
+countries = ["SG"]
+"""
+
+
+def rows(board, titles, company="Acme"):
+    return f"sources: {board}: {len(titles)}\n\n== {board} ==\n" + "\n".join(f"{title} · {company} · Pune · 2 days ago · https://{board}.test/{n}" for n, title in enumerate(titles)) + "\n"
+
+
+class SweepCase(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home, self.fake = Path(tmp.name) / "home", Path(tmp.name) / "fake"
+        self.fake.mkdir()
+        for name, body in (("ws", FAKE_WS), ("wake", '#!/bin/sh\necho "$*" >> "$FAKE/wakes"\n')):
+            (self.fake / name).write_text(body)
+            (self.fake / name).chmod(0o755)
+        self.jh("init")
+        (self.home / "profile" / "preferences.toml").write_text(PREFS)
+
+    def jh(self, *args, code=0):
+        env = {**{k: v for k, v in os.environ.items() if not k.startswith("JH_")}, "JH_HOME": str(self.home), "JH_WS": str(self.fake / "ws"), "JH_WAKE_CMD": str(self.fake / "wake"), "FAKE": str(self.fake)}
+        done = subprocess.run([sys.executable, "-m", "jh.cli", *args, "--json"], cwd=REPO, env=env, capture_output=True, text=True)
+        self.assertEqual(done.returncode, code, done.stdout + done.stderr)
+        return json.loads(done.stdout)
+
+    def sql(self, text, *values):
+        with closing(sqlite3.connect(self.home / "jh.db")) as conn, conn:
+            conn.row_factory = sqlite3.Row
+            return [dict(row) for row in conn.execute(text, values)]
+
+    def calls(self):
+        path = self.fake / "calls"
+        return path.read_text().splitlines() if path.exists() else []
+
+    def board(self, name, titles, **more):
+        (self.fake / name).write_text(rows(name.split(".")[0], titles, **more))
+
+
+class PlanTests(unittest.TestCase):
+    search = {**prefs.DEFAULTS["search"], "roles": ["AI Engineer", "Applied Scientist"], "skills": ["PyTorch", "RAG"], "locations": ["Pune", "Mumbai"], "countries": ["SG", "India"]}
+
+    def test_every_role_in_every_place_on_the_boards_that_serve_it(self):
+        plan = searches.plan(self.search, ["OpenAI"])
+        names = [item.name for item in plan]
+        self.assertEqual(len(names), len(set(names)))
+        for name in ("linkedin_guest: AI Engineer in Pune, India", "linkedin_guest: Applied Scientist in Mumbai, India", "indeed: AI Engineer in Mumbai", "naukri: AI Engineer in Pune, Mumbai",
+                     "linkedin_guest: AI Engineer remote in India", "linkedin_guest: AI Engineer in Singapore", "remotive: AI Engineer", "company: OpenAI"):
+            self.assertIn(name, names)
+
+    def test_titles_that_fit(self):
+        for title in ("Senior AI/ML Developer", "GenAI Engineer - RAG", "Applied Scientist II", "Lead PyTorch Developer"):
+            self.assertTrue(searches.fits_a_role(title, self.search), title)
+        for title in ("Accountant", "Software Engineer", "Account Executive, AI", "AI Engineer Intern", "Mechanical Engineer"):
+            self.assertFalse(searches.fits_a_role(title, self.search), title)
+
+
+class SweepTests(SweepCase):
+    def test_jobs_are_kept_once_and_only_the_fitting_ones(self):
+        self.board("linkedin_guest", ["AI Engineer", "Plumber"])
+        self.board("naukri", ["AI Engineer"])  # the same job on another board
+        report = self.jh("sweep")
+        self.assertEqual((report["left"], report["failed"]), (0, []))
+        jobs = self.sql("SELECT title, sources, fit FROM jobs")
+        self.assertEqual([job["title"] for job in jobs], ["AI Engineer"])
+        self.assertEqual(set(jobs[0]["sources"].split(",")), {"linkedin_guest", "naukri"})
+        self.assertIsNotNone(jobs[0]["fit"])
+
+    def test_a_full_page_is_followed_by_the_next(self):
+        self.board("naukri", [f"AI Engineer {n}" for n in range(40)])
+        self.board("naukri.2", ["Lead AI Engineer"])
+        self.jh("sweep", "--lane", "naukri")
+        self.assertIn("Lead AI Engineer", [job["title"] for job in self.sql("SELECT title FROM jobs")])
+
+    def test_a_search_runs_again_only_when_it_is_due(self):
+        self.jh("sweep")
+        before = len(self.calls())
+        self.assertEqual(self.jh("sweep")["due"], 0)
+        self.sql("UPDATE searches SET last_at = ?, last_ok = ? WHERE lane = 'naukri'", iso(utc_now() - timedelta(hours=7)), iso(utc_now() - timedelta(hours=7)))
+        self.assertEqual(self.jh("sweep")["due"], 2)
+        self.assertIn("--days 2", self.calls()[before])
+
+    def test_a_board_that_fails_is_reported_and_asked_again_soon(self):
+        (self.fake / "naukri").write_text("sources: naukri: failed (blocked: HTTP 403)\n\n")
+        report = self.jh("sweep", "--lane", "naukri")
+        self.assertIn("HTTP 403", report["failed"][0]["error"])
+        self.assertEqual(self.jh("sweep", "--lane", "naukri")["due"], 0)
+        self.sql("UPDATE searches SET last_at = ?", iso(utc_now() - timedelta(hours=2)))
+        self.assertEqual(self.jh("sweep", "--lane", "naukri")["due"], 2)
+
+    def test_a_target_companys_whole_site_and_linkedin_when_it_has_none(self):
+        self.jh("company", "add", "Lab", "--tier", "target")
+        self.jh("company", "add", "Nosite", "--tier", "target")
+        (self.fake / "company-Lab").write_text("Lab: 3 jobs on its own board\n\nMember of Technical Staff · Lab · Pune · https://lab.test/1\nAI Engineer · Lab · Pune · https://lab.test/2\nCook · Lab · Pune · https://lab.test/3\n")
+        (self.fake / "linkedin_guest").write_text(rows("linkedin_guest", ["AI Engineer"], company="Nosite") + "AI Engineer · Another · Pune · https://linkedin_guest.test/9\n")
+        self.jh("sweep", "--lane", "company")
+        jobs = self.sql("SELECT j.title, c.name, j.sources FROM jobs j JOIN companies c ON c.id = j.company_id ORDER BY c.name, j.title")
+        self.assertEqual([(job["name"], job["title"]) for job in jobs], [("Lab", "AI Engineer"), ("Lab", "Member of Technical Staff"), ("Nosite", "AI Engineer")])
+
+
+class ReadingQueueTests(SweepCase):
+    def add(self, name, url=None):
+        return self.jh("add", url or f"https://jobs.test/{name}", "--title", f"AI Engineer {name}", "--company", "Acme")["id"]
+
+    def test_pages_that_cannot_be_read_do_not_block_the_rest(self):
+        broken = [self.add(f"broken{n}") for n in range(3)]
+        good = self.add("good")
+        (self.fake / "read-good").write_text("AI Engineer good · Acme · Pune\nurl: https://jobs.test/good\n\n" + "You will build agents with PyTorch. " * 40)
+        self.sql("UPDATE jobs SET fit = 90 WHERE id != ?", good)
+        self.sql("UPDATE jobs SET fit = 40 WHERE id = ?", good)
+        self.assertEqual(self.jh("vet", "--due", "3")["unreadable"], 3)
+        self.assertEqual([item["id"] for item in self.jh("vet", "--due", "3")["results"]], [good])
+        rows = self.sql("SELECT id, vet_tries, vet_problem FROM jobs WHERE vet_tries > 0")
+        self.assertEqual(({row["id"] for row in rows}, rows[0]["vet_problem"]), (set(broken), "ws: HTTP 500"))
+        self.sql("UPDATE jobs SET vet_tried_at = ? WHERE id = ?", iso(utc_now() - timedelta(days=2)), broken[0])
+        self.assertEqual([item["id"] for item in self.jh("vet", "--due", "3")["results"]], [broken[0]])
+
+    def test_a_linkedin_post_is_its_own_posting(self):
+        post = self.add("post", "https://www.linkedin.com/in/someone?post=we-are-hiring-ai-engineers")
+        self.sql("UPDATE jobs SET description = ? WHERE id = ?", "We are hiring AI engineers in Pune for our agents team. Send me your CV. " * 3, post)
+        result = self.jh("vet", str(post))
+        self.assertEqual((result["freshness"], result["where"]), ("verified_open", "post"))
+        self.sql("UPDATE jobs SET first_seen = '2020-01-01T00:00:00Z'")
+        self.assertEqual(self.jh("vet", str(post))["freshness"], "likely_closed")
+
+    def test_a_long_description_with_the_word_expired_is_not_a_closed_job(self):
+        job = self.add("long")
+        (self.fake / "read-long").write_text("AI Engineer · Acme · Pune\n\n" + "You will build agents. " * 80 + "You renew expired certificates and fix 404 pages.")
+        self.assertNotEqual(self.jh("vet", str(job))["freshness"], "closed")
+
+
+class DoctorTests(SweepCase):
+    def findings(self, *args):
+        return {item["id"]: item for item in self.jh("doctor", *args)["findings"]}
+
+    def test_a_board_that_dries_up_without_an_error_is_found(self):
+        (self.home / "profile" / "preferences.toml").write_text(PREFS.replace('["Pune"]', '["Pune", "Mumbai"]'))
+        self.board("naukri", [f"AI Engineer {n}" for n in range(30)])
+        self.board("indeed", [f"AI Engineer {n}" for n in range(30)])
+        self.jh("sweep")
+        self.sql("UPDATE searches SET last_at = '2026-01-01T00:00:00Z'")
+        (self.fake / "indeed").unlink()
+        self.jh("sweep")
+        found = self.findings()
+        self.assertIn("finds 0 jobs where it once found 120", found["dry-indeed"]["what"])
+        self.assertNotIn("dry-naukri", found)
+
+    def test_a_queue_that_does_not_move_is_found_and_told_once_a_day(self):
+        with closing(sqlite3.connect(self.home / "jh.db")) as conn, conn:
+            conn.executemany("INSERT INTO jobs (canonical_url, title, first_seen, last_seen, fit) VALUES (?, 'AI Engineer', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z', 50)", [(f"https://x.test/{n}",) for n in range(60)])
+        self.assertIn("reading-stuck", self.findings("--wake"))
+        self.assertIn("60 jobs wait to be read", (self.fake / "wakes").read_text())
+        self.findings("--wake")
+        self.assertEqual((self.fake / "wakes").read_text().count("reading-stuck"), 1)
+        self.sql("UPDATE jobs SET vetted_at = first_seen")
+        self.assertNotIn("reading-stuck", self.findings())
+
+    def test_a_failing_board_and_missing_companies(self):
+        (self.fake / "naukri").write_text("sources: naukri: failed (blocked: HTTP 403)\n\n")
+        self.jh("sweep")
+        found = self.findings()
+        self.assertIn("HTTP 403", found["failing-naukri"]["what"])
+        self.assertIn("no-companies", found)
+
+
+if __name__ == "__main__":
+    unittest.main()

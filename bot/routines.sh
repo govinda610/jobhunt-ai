@@ -16,14 +16,19 @@ r() { pots routine add "$@" --bot "$bot"; }
 # Children default to the bot's model at "xhigh" thinking, which is costly for routine work: pin them.
 child_model=${JH_CHILD_MODEL:-zai/glm-5.3-flash}
 
-# Heartbeat: discover -> verify -> score in one pass. No wake: a scored card is a guess, not a suggestion.
-r scan --every 4h --run "jh scan" --timeout 20m
-# Vetting: read whole postings, check them open (at the employer when possible), rate companies; wakes the bot to
-# judge once 3 jobs wait for it (discover skill, step 2). Only judged jobs reach the person (jh list --ready).
-# About 2.5 min a job when the company is new (the own-posting search ~2 min, reviews ~40 s; ratings cache 90 days).
-r vet --every 2h --run "jh vet --due 10 --wake-if 3" --timeout 40m
+# The sweep: every role in every place on every board, and every target company's whole career site (jh/searches.py). Each
+# search has its own rhythm (6 to 24 hours); a run does what is due, all boards at once, and the next goes on from there.
+r sweep --every 1h --run "jh sweep --minutes 45" --timeout 60m
+# The person's own extra sources (profile/sources.toml): job-alert emails, readers the bot wrote.
+r scan --every 4h --run "jh scan --no-verify" --timeout 20m
+# Read whole postings, check them open (at the employer when possible), rate companies, four pages at a time.
+r vet --every 1h --run "jh vet --due 400 --minutes 50" --timeout 70m
+# Judge what was read: a small model call a job. Wakes the bot only for a strong new one.
+r judge --every 1h --run "python3 $repo/scripts/judge.py $workspace --limit 80 --tell 82" --timeout 50m
+# Is any of this broken, dried up, stuck or missing? Wakes the bot with what to repair (sources skill, Repair).
+r doctor --cron "15 7,13,19 * * *" --run "jh doctor --wake" --timeout 5m
 # Jobs the person already follows: did any close? Then the jobs still on the list that nobody has checked in 72 hours.
-r recheck --cron "0 7 * * *" --run "jh verify --due && jh verify --stale" --timeout 30m
+r recheck --cron "0 5 * * *" --run "jh verify --due" --timeout 60m
 # Delete the jobs nobody needs any more (closed, or unseen for 30 days; see jh prune).
 r prune --cron "30 3 * * *" --run "jh prune" --timeout 5m
 # Follow-ups, assessments, offer deadlines.

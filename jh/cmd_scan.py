@@ -37,9 +37,9 @@ def cmd_scan(args):
         return run_scan(home, args.source, args.no_verify, args.dry_run, args.wake_if)
 
 
-def acquire_scan_lock(home):
+def acquire_scan_lock(home, name=SCAN_LOCK):
     """An exclusive, non-blocking lock on the workspace. None when another scan holds it."""
-    handle = open(home / SCAN_LOCK, "a")
+    handle = open(home / name, "a")
     try:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
