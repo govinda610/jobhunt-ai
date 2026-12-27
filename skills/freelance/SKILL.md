@@ -73,7 +73,7 @@ Onboarding asks the questions; this section is what it sets up.
 11. **Invoice.** Fill `templates/invoice.html` (every `{{placeholder}}`, including the GST block) into `out/gig-ID/invoice.html`.
     Render: `jh print out/gig-ID/invoice.html --out out/gig-ID/invoice.pdf --json`.
     Check: `jh pdfcheck out/gig-ID/invoice.pdf --json --max-pages 2`, and `grep -c '{{' out/gig-ID/invoice.html` must print 0.
-    Propose the send: `jh act propose --kind email_send --target gig:ID --summary "Invoice INV-NO to CLIENT, AMOUNT CURRENCY" --payload out/gig-ID/invoice-email.txt --json`.
+    Propose the send: `jh act propose --kind email_send --target gig:ID --summary "Invoice INV-NO to CLIENT, AMOUNT CURRENCY" --why "REASON" --payload out/gig-ID/invoice-email.txt --json`.
 12. **Send, then record.** On approve: `gws gmail +send --to CLIENT_EMAIL --subject "Invoice INV-NO" --body "$(cat out/gig-ID/invoice-email.txt)" -a out/gig-ID/invoice.pdf`.
     Then `jh gig invoice ID --no INV-NO --amount AMOUNT --currency CUR --due YYYY-MM-DD --json` (this sets status `invoiced`),
     then `jh act done EVENT_ID`, then tell the person.

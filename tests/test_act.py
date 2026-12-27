@@ -211,7 +211,7 @@ class ClickCheckTests(unittest.TestCase):
         prefs = self.home / PREFERENCES
         text = prefs.read_text().replace("approvers = []", f'approvers = ["{APPROVER}"]')
         prefs.write_text(text.replace('click_log = ""', 'click_log = "../bot.sqlite"'))
-        code, data = run_json(self.home, "act", "propose", "--kind", "message", "--target", "contact:1")
+        code, data = run_json(self.home, "act", "propose", "--kind", "profile_edit", "--target", "profile:headline")
         self.assertEqual(code, 0, data)
         self.event_id = data["id"]
 

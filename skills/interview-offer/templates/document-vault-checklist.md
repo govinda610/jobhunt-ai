@@ -20,7 +20,7 @@ Tick an item only when the file is there and readable. Copies you share go to `o
 ## Before a share
 1. Confirm the person approved sharing this exact document with this company.
 2. Make a redacted copy in `out/<application>/` (Aadhaar and PAN masked). Never edit the original in `vault/`.
-3. Propose it: `jh act propose --kind email_send --target app:APP_ID --summary "Send FILE to COMPANY" --payload out/<application>/FILE --json`.
+3. Propose it: `jh act propose --kind email_send --target app:APP_ID --summary "Send FILE to COMPANY" --why "REASON" --payload out/<application>/email.txt --json`.
 
 ## Reminders
 - A week before a company names a date for documents: `pots wake --at "YYYY-MM-DD 09:00" --id docs-APP_ID --note "Documents due at COMPANY on DATE: list"`.

@@ -6,8 +6,11 @@ from datetime import timedelta
 from pathlib import Path
 
 from jh import jobs_store as store
+from jh import profiles
 from jh.timeutil import iso, parse, utc_now
 
+TO_PEOPLE = ("connect", "message", "first_message_known", "referral_ask", "follow_up")
+WORDED = (*TO_PEOPLE, "email_send")  # a yes to these is a yes to exact words, so they are kept with the request
 STATES = ("logged", "proposed", "approved", "done", "rejected", "expired")
 
 
@@ -107,23 +110,72 @@ def require_no_cooldown(conn, job_id, now):
             raise Refused(f"company {row['name']} is in cooldown until {row['cooldown_until'][:10]}")
 
 
-def propose(conn, prefs, kind, target, summary=None, payload_path=None):
+def read_words(kind, payload_path, reason):
+    """The exact text of a message, kept in the ledger: drafts live in temporary files and vanish."""
+    if kind not in WORDED:
+        return None
+    try:
+        words = Path(payload_path).read_text(encoding="utf-8").strip() if payload_path else ""
+    except (OSError, UnicodeDecodeError) as error:
+        raise Refused(f"cannot read the text in --payload {payload_path}: {error}") from None
+    if not words:
+        raise Refused(f"{kind} needs --payload FILE with the exact text that will be sent")
+    if not (reason or "").strip():
+        raise Refused(f"{kind} needs --why: one sentence for the person, why this person and what we want from it")
+    return words
+
+
+def require_connectable(contact, now):
+    """A connection request needs a person jh knows, whose profile was read in the last days and says: not connected."""
+    if contact is None:
+        raise Refused("record the person first: jh contact add NAME --profile-url URL --connected yes|no|pending")
+    problem = profiles.why_not_connect(contact)
+    if problem:
+        raise Refused(problem)
+    if not profiles.checked_lately(contact, iso(now)[:10]):
+        raise Refused(f"open the profile of {contact['name']} and read whether LinkedIn shows 1st, Pending or Connect, then "
+                      f"jh contact set {contact['id']} connected=yes|pending|no")
+
+
+def require_still_connectable(conn, row):
+    contact = profiles.contact_for(conn, row["target"] or "") if row["kind"] == "connect" else None
+    problem = contact and profiles.why_not_connect(contact)
+    if problem:
+        raise Refused(problem)
+
+
+def propose(conn, prefs, kind, target, summary=None, payload_path=None, reason=None):
     now = utc_now()
+    contact = profiles.contact_for(conn, target) if kind in WORDED else None
+    if kind == "connect":
+        require_connectable(contact, now)
+    if contact is not None:
+        target = f"contact:{contact['id']}"  # one spelling, so the same request is never made twice
+    body = read_words(kind, payload_path, reason)
     job_id = apply_job_id(kind, target)
     if job_id is not None:
         require_no_cooldown(conn, job_id, now)
-    result = propose_event(conn, prefs, kind, target, summary, payload_path, now)
+    result = propose_event(conn, prefs, kind, target, summary, payload_path, now, body, reason)
     if job_id is not None:
         result["history"] = store.application_history(conn, job_id)
     return result
 
 
-def propose_event(conn, prefs, kind, target, summary, payload_path, now):
+def propose_event(conn, prefs, kind, target, summary, payload_path, now, body=None, reason=None):
     key = f"{kind}:{target}"
     existing = conn.execute("SELECT * FROM events WHERE idem_key = ?", (key,)).fetchone()
     live = ("proposed", "approved", "done")
-    if existing is not None and existing["state"] in live and not is_stale(existing, now):
+    is_live = existing is not None and existing["state"] in live and not is_stale(existing, now)
+    new_words = existing is not None and body is not None and body != existing["body"]
+    if is_live and not new_words:
         return proposal_result(existing, existing=True)
+    if is_live and existing["state"] == "approved":
+        raise Refused(f"event {existing['id']} is approved with other words: send those, or jh act withdraw {existing['id']} first")
+    if new_words:
+        # A new request with its own button: a tap on the old message must never approve text it did not show.
+        conn.execute("UPDATE events SET idem_key = ?, state = CASE state WHEN 'proposed' THEN 'expired' ELSE state END WHERE id = ?",
+                     (f"{key}#{existing['id']}", existing["id"]))
+        existing = None
 
     auto = auto_approves(conn, prefs, kind, now)
     fields = {
@@ -134,6 +186,8 @@ def propose_event(conn, prefs, kind, target, summary, payload_path, now):
         "state": "approved" if auto else "proposed",
         "summary": summary,
         "payload_path": payload_path,
+        "body": body,
+        "reason": reason,
         "approved_by": "auto" if auto else None,
         "approved_at": iso(now) if auto else None,
         "done_at": None,
@@ -164,6 +218,7 @@ def approve(conn, prefs, event_id, by):
     require_approver(prefs, by)
     row = get_event(conn, event_id)
     require_state(row, "proposed")
+    require_still_connectable(conn, row)
     require_press(prefs, row, by)
     now = utc_now()
     if now > parse(row["expires_at"]):
@@ -185,14 +240,31 @@ def reject(conn, prefs, event_id, by):
 
 
 def done(conn, event_id):
-    require_state(get_event(conn, event_id), "approved")
+    row = get_event(conn, event_id)
+    require_state(row, "approved")
+    contact = profiles.contact_for(conn, row["target"] or "") if row["kind"] == "connect" else None
+    if contact is not None:
+        conn.execute("UPDATE contacts SET connected = 'pending', connected_as_of = ? WHERE id = ? AND connected IS NOT 'yes'",
+                     (iso(utc_now())[:10], contact["id"]))
     conn.execute("UPDATE events SET state = 'done', done_at = ? WHERE id = ?", (iso(utc_now()), event_id))
     return {"id": event_id, "state": "done"}
 
 
 def check(conn, event_id):
-    require_state(get_event(conn, event_id), "approved")
-    return {"id": event_id, "state": "approved"}
+    """The last look before acting: still approved, still sensible, and the exact text to send."""
+    row = get_event(conn, event_id)
+    require_state(row, "approved")
+    require_still_connectable(conn, row)
+    return {"id": event_id, "state": "approved", "target": row["target"], "body": row["body"]}
+
+
+def withdraw(conn, event_id):
+    """The bot takes back a request that no longer makes sense. It can only stop an action, so it needs no approver."""
+    row = get_event(conn, event_id)
+    if row["state"] not in ("proposed", "approved"):
+        raise Refused(f"event {event_id} is {row['state']}: nothing to withdraw")
+    conn.execute("UPDATE events SET state = 'expired' WHERE id = ?", (event_id,))
+    return {"id": event_id, "state": "expired"}
 
 
 def list_events(conn, state=None, kind=None):

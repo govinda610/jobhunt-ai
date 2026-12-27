@@ -12,10 +12,10 @@ import re
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit
 
 from jh import jobs_store as store
 from jh.cmd_people import CONTACT_SELECT, cell, file_day, import_connections, insert_row
+from jh.profiles import canonical
 from jh.shared import UsageError, open_db, require_workspace
 from jh.timeutil import iso, utc_now
 
@@ -45,15 +45,6 @@ def parse_utc(text):
         except ValueError:
             return None
     return iso(moment.replace(tzinfo=timezone.utc) if moment.tzinfo is None else moment)
-
-
-def profile_key(url):
-    """One key per LinkedIn profile: https, no www., no query, no trailing slash. None for no URL."""
-    if not url:
-        return None
-    parts = urlsplit(url.strip())
-    host = parts.netloc.lower().removeprefix("www.")
-    return urlunsplit(("https", host, parts.path.rstrip("/"), "", ""))
 
 
 def strength_for(message_count):
@@ -156,7 +147,7 @@ def message_parties(row):
     recipient_urls = [url.strip() for url in (cell(row, "RECIPIENT PROFILE URLS") or "").split(",") if url.strip()]
     recipient_name = cell(row, "TO") if len(recipient_urls) == 1 else None
     parties = [(cell(row, "SENDER PROFILE URL"), cell(row, "FROM")), *[(url, recipient_name) for url in recipient_urls]]
-    return [(profile_key(url), url, name) for url, name in parties if url]
+    return [(canonical(url), url, name) for url, name in parties if url]
 
 
 def people_from_messages(rows):
@@ -195,7 +186,7 @@ def message_changes(contact, person):
 
 def save_people(conn, people, now):
     """Add strangers and update known contacts. Returns counts; a second run with the same export changes nothing."""
-    contacts = {profile_key(row["profile_url"]): row for row in conn.execute(CONTACT_SELECT) if row["profile_url"]}
+    contacts = {row["profile_url"]: row for row in conn.execute(CONTACT_SELECT) if row["profile_url"]}
     counts = {"new": 0, "updated": 0, "recruiters": 0, "unnamed": 0}
     for key, person in people.items():
         contact = contacts.get(key)
@@ -207,7 +198,7 @@ def save_people(conn, people, now):
                 "name": person["name"],
                 "kind": "stranger",
                 "strength": strength_for(person["count"]),
-                "profile_url": person["url"],
+                "profile_url": key,
                 "last_contact": person["last"],
                 "created_at": iso(now),
                 "updated_at": iso(now),

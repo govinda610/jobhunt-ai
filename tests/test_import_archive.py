@@ -13,7 +13,7 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-from jh import cmd_import
+from jh import cmd_import, profiles
 
 REPO = Path(__file__).resolve().parent.parent
 ARCHIVE = REPO / "tests" / "fixtures" / "linkedin_archive"
@@ -37,9 +37,9 @@ class ParserTests(unittest.TestCase):
         self.assertIsNone(cmd_import.parse_utc("someday"))
 
     def test_profile_keys_match_across_spellings(self):
-        self.assertEqual(cmd_import.profile_key("http://WWW.Fixture-Social.test/in/someone/?trk=x"),
+        self.assertEqual(profiles.canonical("http://WWW.Fixture-Social.test/in/someone/?trk=x"),
                          "https://fixture-social.test/in/someone")
-        self.assertIsNone(cmd_import.profile_key(None))
+        self.assertIsNone(profiles.canonical(None))
 
     def test_strength_follows_message_count(self):
         self.assertEqual([cmd_import.strength_for(count) for count in (1, 2, 3, 9, 10, 29, 30)],
@@ -112,7 +112,7 @@ class ArchiveImportTests(unittest.TestCase):
         ravi = self.contact("Ravi Fixture")
         self.assertEqual((ravi["kind"], ravi["strength"], ravi["last_contact"], ravi["company_id"]),
                          ("stranger", 4, "2026-11-02T08:15:00Z", None))
-        self.assertEqual(ravi["profile_url"], "https://www.fixture-social.test/in/ravi-fixture")
+        self.assertEqual(ravi["profile_url"], "https://fixture-social.test/in/ravi-fixture")
         self.assertEqual(self.query("SELECT COUNT(*) AS n FROM contacts WHERE name = 'Avery Owner'")[0]["n"], 0)
 
     def test_message_text_is_never_stored(self):

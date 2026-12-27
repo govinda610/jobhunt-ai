@@ -8,7 +8,8 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-from jh import act, jobs_store as store
+from jh import act, profiles
+from jh import jobs_store as store
 from jh.shared import UsageError, open_db, require_workspace
 from jh.timeutil import iso, utc_now
 
@@ -35,6 +36,7 @@ CONTACT_COLUMNS = {
     "reference": "reference",
     "do_not_contact": "do_not_contact",
     "notes_path": "notes_path",
+    "connected": "connected",
 }
 IMPORT_DEFAULTS = {"kind": "first-degree", "strength": 3}
 LINKEDIN_HEADER = "First Name"
@@ -106,6 +108,10 @@ def contact_value(conn, key, text):
         return parse_range(text, 0, 10, key)
     if key == "kind":
         return choice(text, REFERRAL_ORDER, key)
+    if key == "connected":
+        return choice(text, profiles.CONNECTED, key)
+    if key == "profile_url":
+        return profiles.canonical(text)
     if key in ("reference", "do_not_contact"):
         return parse_range(text, 0, 1, key)
     return text or None
@@ -118,6 +124,8 @@ def contact_columns(conn, given, now):
         values[CONTACT_COLUMNS[key]] = contact_value(conn, key, text)
     if "company_id" in values or "title" in values:
         values["as_of"] = today(now)  # company and title are only true as of the date they were recorded
+    if "connected" in values:
+        values["connected_as_of"] = today(now)
     return values
 
 
@@ -155,6 +163,8 @@ def get_contact(conn, contact_id):
 
 def referral_key(row, job_company_id):
     rank = REFERRAL_ORDER.index(row["kind"]) if row["kind"] in REFERRAL_ORDER else len(REFERRAL_ORDER)
+    if row["connected"] == "yes":
+        rank = min(rank, REFERRAL_ORDER.index("first-degree"))  # someone you can write to today, whatever their role
     # Within a tier: the job's own company first, then stronger ties; never-contacted (empty last_contact) first.
     other_company = row["company_id"] != job_company_id
     return (rank, other_company, -(row["strength"] or 0), row["last_contact"] or "")
@@ -163,7 +173,9 @@ def referral_key(row, job_company_id):
 def path_reason(row):
     strength = row["strength"] if row["strength"] is not None else "unrated"
     last = row["last_contact"][:10] if row["last_contact"] else "never"
-    return f"{row['kind'] or 'unknown'} contact, strength {strength}, last contact: {last}."
+    link = {"yes": "connected on LinkedIn: message, don't connect", "pending": "connection request waiting", "no": "not connected"}
+    return (f"{row['kind'] or 'unknown'} contact, {link.get(row['connected'], 'connection unknown: read the profile')}, "
+            f"strength {strength}, last contact: {last}.")
 
 
 def cell(row, column):
@@ -204,13 +216,17 @@ def cmd_contact_add(args):
             "email": args.email,
             "can_refer": args.can_refer,
             "notes_path": args.notes_path,
+            "connected": args.connected,
         }
     )
     now = utc_now()
     with open_db(home) as conn:
         values = {"name": args.name, **contact_columns(conn, given, now)}
         contact_id, created = save_contact(conn, values, {}, now)
-    return {"id": contact_id, "created": created}
+        contact = get_contact(conn, contact_id)
+        same_name = conn.execute(f"{CONTACT_SELECT} WHERE c.name = ? COLLATE NOCASE AND c.id != ?", (args.name, contact_id)).fetchall()
+    return {"id": contact_id, "created": created, "connected": contact["connected"],
+            "same_name": [{key: row[key] for key in ("id", "company", "title", "connected", "profile_url")} for row in same_name]}
 
 
 def cmd_contact_list(args):
@@ -223,6 +239,12 @@ def cmd_contact_list(args):
     if args.kind:
         clauses.append("c.kind = ?")
         params.append(choice(args.kind, REFERRAL_ORDER, "kind"))
+    if args.name:
+        clauses.append("c.name LIKE ?")
+        params.append(f"%{args.name}%")
+    if args.connected:
+        clauses.append("c.connected = ?")
+        params.append(args.connected)
     params.append(args.limit)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     with open_db(home) as conn:
@@ -265,6 +287,7 @@ def path_entry(row, job_company_id):
         "name": row["name"],
         "title": row["title"],
         "tier": row["kind"],
+        "connected": row["connected"],
         "reason": path_reason(row),
         "company": row["company"],
         "same_company": row["company_id"] == job_company_id,
@@ -311,10 +334,15 @@ def import_connections(conn, path, as_of):
             "company_id": store.upsert_company(conn, company) if company else None,
             "title": cell(row, "Position"),
             "email": cell(row, "Email Address"),
-            "profile_url": cell(row, "URL"),
+            "profile_url": profiles.canonical(cell(row, "URL")),
             "as_of": as_of,
         }
-        _, created = save_contact(conn, values, IMPORT_DEFAULTS, now)
+        known_id = find_contact_id(conn, values)
+        if known_id is not None and (get_contact(conn, known_id)["as_of"] or "") > as_of:
+            values = {key: value for key, value in values.items() if key not in ("company_id", "title", "as_of")}
+        contact_id, created = save_contact(conn, values, IMPORT_DEFAULTS, now)
+        conn.execute("UPDATE contacts SET connected = 'yes', connected_as_of = ? WHERE id = ? AND COALESCE(connected_as_of, '') <= ?",
+                     (as_of, contact_id, as_of))
         counts["new" if created else "updated"] += 1
     return counts
 
@@ -340,11 +368,14 @@ def register(commands, common):
     add.add_argument("--email")
     add.add_argument("--can-refer")
     add.add_argument("--notes-path")
+    add.add_argument("--connected", choices=profiles.CONNECTED, help="what LinkedIn shows now: 1st = yes, Pending = pending")
     add.set_defaults(handler=cmd_contact_add)
 
     listing = actions.add_parser("list", parents=[common])
     listing.add_argument("--company")
     listing.add_argument("--kind")
+    listing.add_argument("--name", help="part of the name")
+    listing.add_argument("--connected", choices=profiles.CONNECTED)
     listing.add_argument("--limit", type=int, default=LIST_LIMIT)
     listing.set_defaults(handler=cmd_contact_list)
 

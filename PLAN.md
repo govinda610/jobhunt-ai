@@ -210,12 +210,13 @@ flagged, never guessed. Target: ~1.2-1.7k lines + ~0.8k lines of tests.
   company cooldown date after a rejection.
 - `contacts` people: name, company + title **as of a date**, kind (ex-colleague, alumni, 1st, 2nd, recruiter-agency,
   recruiter-in-house, hiring manager, leader), relationship strength, profile URL, email, last contact, can refer
-  where, reference (yes/no, last asked), do-not-contact, notes file.
+  where, reference (yes/no, last asked), do-not-contact, notes file, `connected` on LinkedIn (yes | no | pending) as of a date:
+  separate from the kind, because a hiring manager can be a connection too.
 - `gigs` freelance: platform, URL, client, budget, rate, client quality, fit, status (found, proposed, won, active,
   invoiced, paid, closed), proposal path, invoice no, amount, currency, due, paid at, hours.
 - `events` append-only timeline for everything: inbound (reply, rejection, interview invite, offer, recruiter
   reach-out) and outbound (apply, email, message, connect, proposal, invoice, follow-up), each with state
-  (proposed, approved, done, rejected, expired), payload path, who approved, and an idempotency key. The approval
+  (proposed, approved, done, rejected, expired), payload path, the exact words and the reason (`body`, `reason`), who approved, and an idempotency key. The approval
   trail and the learning loop both read it.
 
 Files next to the tables: company cards (`companies/<slug>.md`, linked from the `companies` table), answers bank (`profile/answers.toml`), pay observations
@@ -248,7 +249,8 @@ jh resume templates|render|check         resumes: content (JSON Resume, **bold**
                                          ligatures, fonts, columns, headings, contacts, dates, keywords) + facts
                                          against the master CV + likeness to an original PDF
 jh print HTML --out PDF                  any self-contained HTML (invoices) to PDF with the same Chrome
-jh act propose|approve|done|list         approvals: modes, never-auto, caps, cooldowns, 48 h expiry, idempotency
+jh act propose|approve|done|list         approvals: modes, never-auto, caps, cooldowns, 48 h expiry, idempotency,
+                                         exact words + reason for messages, no connect to a connection
 jh act audit [--wake]                    outward browser actions (send, submit, post, pay, connect) no approval covers
 ```
 

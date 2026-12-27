@@ -90,11 +90,12 @@ description: "Finds and ranks jobs for the person's target roles and companies. 
       re-read of the same post lands on the same job); FILE holds the post text, the poster and any email.
       `jh score ID`. Duplicate posts land on the same job.
     - the poster: `jh contact add "NAME" --company "COMPANY" --title "HEADLINE" --kind hiring-manager|recruiter-inhouse
-      |recruiter-agency --profile-url URL --json` (people who post openings hire again: they are worth knowing).
+      |recruiter-agency --profile-url URL --connected yes|no|pending --json` (1st, Connect or Pending on their profile; people who post openings hire again: they are worth knowing).
     - the route the post asks for: an apply link goes to the apply skill; "send your CV to EMAIL" is an email with the
       tailored resume (tailor skill, then kind `email_send`); "DM me" or "comment" is a LinkedIn message to the poster
-      with the one-line fit and the resume (people skill, kind `message`). Also propose a connection request with a
-      note that names the post (kind `connect`). All of these go through the approvals flow.
+      with the one-line fit and the resume (people skill). **One request per person:** already connected (`connected: yes`)
+      is a message, kind `first_message_known`; not connected is a connection request that names the post (kind
+      `connect`), or a message when the post asked for one. All of these go through the approvals flow.
     Stop at a checkpoint or "unusual activity" notice (AGENTS rule 8).
 13. **Saved searches.** `ws call watch '{"action":"list"}'` first. Propose a new saved search in chat
     (`kind` `ats_jobs` or `jobs`, the query, the interval); add it only after a yes:

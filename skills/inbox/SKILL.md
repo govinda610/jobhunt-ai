@@ -48,7 +48,7 @@ to start"), and tell the person.
    one specific detail. Save it as `out/inbox/YYYY-MM-DD-COMPANY.txt`. Send the draft and the thread to a reviewer child on
    a different model (`task` tool); apply its fixes. Run `jh claims out/inbox/FILE` if the draft has a number, date or title.
    To place the draft in their Gmail without sending: `gws gmail +reply --message-id MSG_ID --body "$(cat FILE)" --draft`.
-9. **Propose.** `jh act propose --kind email_send --target thread:THREAD_ID --summary "Reply to RECRUITER at COMPANY: ONE LINE" --payload out/inbox/FILE --json`.
+9. **Propose.** `jh act propose --kind email_send --target thread:THREAD_ID --summary "Reply to RECRUITER at COMPANY: ONE LINE" --why "REASON" --payload out/inbox/FILE --json`.
    Then follow the approval flow in AGENTS.md. The Telegram message shows the exact text.
 10. **On approve**: `jh act approve EVENT_ID --by WHO`. Re-check the thread: if the last message is ours, or the
     thread has changed since the draft, stop and tell the person. Otherwise send the same file on the same thread:

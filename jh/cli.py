@@ -71,7 +71,7 @@ def cmd_act_propose(args):
     elif job_id is not None:
         summary = f"{summary or ''} [not ready, forced: {args.force}]".strip()
     with open_db(home) as conn:
-        return act.propose(conn, prefs.load(home), args.kind, args.target, summary, args.payload)
+        return act.propose(conn, prefs.load(home), args.kind, args.target, summary, args.payload, args.why)
 
 
 def require_ready(home, job_id):
@@ -104,6 +104,11 @@ def cmd_act_done(args):
 def cmd_act_check(args):
     with open_db(require_workspace(args)) as conn:
         return act.check(conn, args.id)
+
+
+def cmd_act_withdraw(args):
+    with open_db(require_workspace(args)) as conn:
+        return act.withdraw(conn, args.id)
 
 
 def cmd_act_list(args):
@@ -153,7 +158,8 @@ def build_parser():
     propose.add_argument("--kind", required=True)
     propose.add_argument("--target", required=True)
     propose.add_argument("--summary")
-    propose.add_argument("--payload", metavar="PATH")
+    propose.add_argument("--payload", metavar="PATH", help="the exact text or filled form; its words are saved with the request")
+    propose.add_argument("--why", metavar="REASON", help="for the person: why this person, what we want from it")
     propose.add_argument("--force", metavar="REASON", help="apply: propose a job that is not ready (the person asked)")
     propose.set_defaults(handler=cmd_act_propose)
 
@@ -163,7 +169,7 @@ def build_parser():
         approver_step.add_argument("--by", required=True, metavar="WHO")
         approver_step.set_defaults(handler=handler)
 
-    for verb, handler in [("done", cmd_act_done), ("check", cmd_act_check)]:
+    for verb, handler in [("done", cmd_act_done), ("check", cmd_act_check), ("withdraw", cmd_act_withdraw)]:
         event_step = actions.add_parser(verb, parents=[common])
         event_step.add_argument("id", type=int)
         event_step.set_defaults(handler=handler)

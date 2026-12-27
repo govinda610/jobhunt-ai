@@ -19,6 +19,7 @@ from typing import NamedTuple
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from jh import timeutil
+from jh.profiles import canonical
 from jh.shared import UsageError
 
 BOARD_BY_SENDER = {
@@ -499,7 +500,7 @@ def profile_url(href):
     path = urlsplit(href or "").path
     if not path.startswith(PROFILE_PATH) or len(path) == len(PROFILE_PATH):
         return None
-    return f"https://www.linkedin.com/in/{path[len(PROFILE_PATH):].strip('/')}"
+    return canonical(f"https://www.linkedin.com{path}")
 
 
 def stated_email(lines):

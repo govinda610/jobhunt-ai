@@ -2,6 +2,8 @@
 
 import sqlite3
 
+from jh.profiles import canonical
+
 DB_FILENAME = "jh.db"
 
 def merge_company(conn, kept_id, merged_id):
@@ -36,6 +38,38 @@ def add_company_keys_and_groups(conn):
             "SELECT id FROM companies WHERE name_key = ? ORDER BY id", (key,)).fetchall()]
         for merged_id in merged_ids:
             merge_company(conn, kept_id, merged_id)
+
+
+def merge_contact(conn, kept, extra):
+    """The same person saved twice: what was learned last wins, nothing known is lost, proposals move to the kept row."""
+    newer, older = sorted((kept, extra), key=lambda row: row["as_of"] or "", reverse=True)
+    merged = {column: newer[column] if newer[column] not in (None, "") else older[column]
+              for column in ("company_id", "title", "as_of", "kind", "email", "can_refer", "notes_path")}
+    for column in ("strength", "last_contact", "reference", "do_not_contact"):
+        merged[column] = max((row[column] for row in (kept, extra) if row[column] is not None), default=None)
+    assignments = ", ".join(f"{column} = ?" for column in merged)
+    conn.execute(f"UPDATE contacts SET {assignments} WHERE id = ?", (*merged.values(), kept["id"]))
+    conn.execute("UPDATE events SET target = ? WHERE target = ?", (f"contact:{kept['id']}", f"contact:{extra['id']}"))
+    conn.execute("DELETE FROM contacts WHERE id = ?", (extra["id"],))
+
+
+def one_row_per_person(conn):
+    """Profile URLs get one spelling, so a connection seen again with a trailing slash is not a new stranger. Being
+    connected gets its own column: the kind (hiring-manager, ...) used to overwrite it. Proposals keep their words."""
+    conn.execute("ALTER TABLE contacts ADD COLUMN connected TEXT CHECK(connected IN ('yes','no','pending'))")
+    conn.execute("ALTER TABLE contacts ADD COLUMN connected_as_of TEXT")
+    conn.execute("ALTER TABLE events ADD COLUMN body TEXT")
+    conn.execute("ALTER TABLE events ADD COLUMN reason TEXT")
+    conn.execute("UPDATE contacts SET connected = 'yes', connected_as_of = as_of WHERE kind = 'first-degree'")
+    kept = {}
+    for row in conn.execute("SELECT * FROM contacts WHERE profile_url IS NOT NULL ORDER BY connected IS NULL, id").fetchall():
+        url = canonical(row["profile_url"])
+        if url in kept:
+            merge_contact(conn, conn.execute("SELECT * FROM contacts WHERE id = ?", (kept[url],)).fetchone(), row)
+        else:
+            kept[url] = row["id"]
+    for url, contact_id in kept.items():
+        conn.execute("UPDATE contacts SET profile_url = ? WHERE id = ?", (url, contact_id))
 
 
 # Each migration runs once, in order, inside one transaction; PRAGMA user_version records how many have run.
@@ -196,6 +230,7 @@ INSERT INTO company_ratings (company_id, source, rating, reviews, fetched_at)
     SELECT id, COALESCE(rating_source, 'unknown'), rating, rating_reviews, COALESCE(rated_at, updated_at)
     FROM companies WHERE rating IS NOT NULL;
 """,
+    one_row_per_person,
 ]
 
 

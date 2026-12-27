@@ -360,7 +360,7 @@ class CooldownTests(WorkspaceTestCase):
 
     def test_cooldown_does_not_block_other_kinds(self):
         self.ok("company", "set", "Acme", "cooldown_until=2999-01-01")
-        code, _ = self.propose("message", self.other_job)
+        code, _ = self.propose("profile_edit", self.other_job)
         self.assertEqual(code, 0)
 
     def test_apply_is_allowed_once_the_cooldown_has_passed(self):
