@@ -49,9 +49,20 @@ def cmd_vet(args):
         return {"skipped": "another run is reading already"}
     until = time.monotonic() + args.minutes * 60
 
+    failed = []
+
+    def one(work, job_id):
+        if time.monotonic() >= until:
+            return None
+        try:
+            return work(home, job_id, now)
+        except Exception as error:  # one job must never end the run for the others
+            failed.append(f"job {job_id}: {type(error).__name__}: {error}"[:200])
+            return None
+
     def line(work, job_ids, workers):
         with ThreadPoolExecutor(workers) as pool:
-            return [result for result in pool.map(lambda job_id: work(home, job_id, now) if time.monotonic() < until else None, job_ids) if result]
+            return [result for result in pool.map(lambda job_id: one(work, job_id), job_ids) if result]
 
     # two lines side by side: the quick one reads postings, the slow one looks up employers of what was read
     slow = max(1, args.workers // 3)
@@ -60,7 +71,9 @@ def cmd_vet(args):
         results = line(read_job, due_for_vetting(home, args.due, now), args.workers - slow or 1)
         enriched = enriching.result()
     enriched += line(enrich_job, due_for_enriching(home, args.due), args.workers)  # what was read just now
-    report = {"vetted": len(results), "unreadable": sum("tries" in result for result in results), "enriched": len(enriched), "results": results}
+    if len(failed) > len(results) + len(enriched):  # not one odd page: something is broken, and the routine must show it
+        raise RuntimeError(f"{len(failed)} jobs failed, first {failed[0]}")
+    report = {"vetted": len(results), "unreadable": sum("tries" in result for result in results), "enriched": len(enriched), "failed": failed[:20], "results": results}
     if args.wake_if:
         fit_bar = preferences.load(home)["search"]["fit_bar"]
         waiting = [job for job in jobs_with_gaps(home, now) if only_judgment_missing(job) and job["fit"] >= fit_bar]

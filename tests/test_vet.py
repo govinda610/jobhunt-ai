@@ -12,6 +12,10 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from jh import cmd_vet
 
 REPO = Path(__file__).resolve().parent.parent
 FIXTURES = REPO / "tests" / "fixtures"
@@ -178,6 +182,21 @@ class VetTests(VetTestCase):
         self.ok("vet", str(job_id))
         job = self.row("SELECT vetted_at, freshness FROM jobs")
         self.assertEqual((job["vetted_at"], job["freshness"]), (None, "unverified"))
+
+    def test_one_failing_job_does_not_end_the_run(self):
+        ids = [self.ok("add", f"https://www.hirist.com/j/some-{n}", "--title", "Data Scientist", "--company", f"Acme {n}")["id"] for n in range(3)]
+
+        def read(home, job_id, now):
+            if job_id == ids[0]:
+                raise sqlite3.OperationalError("database is locked")
+            return {"id": job_id}
+
+        args = SimpleNamespace(job_id=None, due=10, home=str(self.home), minutes=5, workers=3, wake_if=None)
+        with mock.patch.object(cmd_vet, "read_job", read):
+            result = cmd_vet.cmd_vet(args)
+        self.assertEqual((result["vetted"], len(result["failed"])), (2, 1))
+        with mock.patch.object(cmd_vet, "read_job", side_effect=OSError("disk full")), self.assertRaisesRegex(RuntimeError, "3 jobs failed"):
+            cmd_vet.cmd_vet(args)
 
     def test_due_vets_unvetted_jobs_best_first_and_wakes_for_judgment(self):
         low = self.ok("add", "https://www.hirist.com/j/low-1", "--title", "Accountant", "--company", "Acme")["id"]
