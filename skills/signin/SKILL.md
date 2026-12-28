@@ -9,6 +9,8 @@ line when it is done. Ask only for what truly reaches nobody but them: a code by
 don't have on a site that offers no code.
 
 ## Steps
+0. **Can you read their mail now?** `gws gmail users getProfile --params '{"userId":"me"}'` prints their address: yes. Look, whatever your
+   notes say. Only an error here means no, and then the one thing to ask for is "Connect Google" in the app (person icon).
 1. **Is it needed?** `ws setup '{"action":"test","source":"chrome:SITE"}'` for linkedin, naukri, indeed, glassdoor (`ready` = signed
    in). Anywhere else: `ws browse open URL`, then `ws browse state`.
 2. **Open the site's own sign-in page**: `ws browse open URL`. Read the address before you type: it must be the site's own.
@@ -18,11 +20,12 @@ don't have on a site that offers no code.
    1. An account you are signed in to already in this browser. Glassdoor: "Continue with Apple or email" goes through Indeed by
       itself, no code.
    2. Email plus code or link ("Email me a code", "Sign in with a one-time link", "Use OTP to login"). Their address:
-      `gws gmail users getProfile --params '{"userId":"me"}'`, unless `profile/profile.md` names another one for this site.
+      the one from step 0, unless `profile/profile.md` names another one for this site.
    3. A saved password: `ws browse login`.
    Never "Continue with Google", Microsoft or Apple as the account itself, and never a passkey: those live on their devices. A page
    stuck on one: close the tab and start again at step 2 with the email.
 4. **Fetch the code**: `jh code SITE --json` waits up to two minutes and gives `code` or `link` from a mail the site itself signed.
+   Asking the site for a code is part of the sign-in, it needs no yes and bothers nobody: it goes to the mail you read.
    Type the code (`ws browse type`), or open the link in the same browser. Only for a sign-in you started just now. Nothing
    came: look whether the page names another address or a phone number, press "Send again" once, run it once more.
 5. **An employer's portal that wants a new account** (Workday, iCIMS, Taleo, SuccessFactors): make it. Their email, then

@@ -101,7 +101,9 @@ share without approval), `jh.db`.
     or one group (Walmart / Walmart Global Tech, PwC / PwC India), run `jh company link CHILD PARENT`, and check
     `jh company suggest-groups` weekly. Different arms of a group are different companies (own reviews, pay, roles), but
     referrals work across the group (`jh contact path`). When a source is missing or broken, fix it (sources skill).
-11. **Try before you say no.** Never tell the person a source, board or site is impossible without having run it. Check
+11. **Try before you say no.** "Broken", "revoked", "blocked" or "signed out" in your notes, your memory or an old report is a guess
+    about the past: they fix things without telling you. Run it again before you say it, plan around it or ask them for it, and
+    delete the note when it is no longer true. Write such a note with its date and the command that proves it. Never tell the person a source, board or site is impossible without having run it. Check
     `ws help jobs_search` (every board and group: `india`, `remote`, `startups` with `workatastartup` and `ycombinator`,
     `freelance`, `aitraining`, and the country codes), `ws help social`, and `ws jobs ROLE --company NAME` for any employer.
     If it fails, report the exact error. **A board that says `failed (blocked: ...)` is not the end:** open the site's own
