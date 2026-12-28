@@ -136,10 +136,21 @@ def google_works():
     return '"token_valid": true' in done.stdout
 
 
+def way_out():
+    """The person's own device the server's browser leaves through for sites that turn servers away: {"name", "join"} (name empty when none is
+    online, join: the link that lets the server into their Tailscale network, until it is in). None when this server has no such thing."""
+    note = Path(os.environ.get("JH_WAY_OUT_NOTE", "/run/wsm-tailscale-exit.json"))
+    try:
+        found = json.loads(note.read_text())
+    except (OSError, ValueError):
+        return None
+    return {"name": found.get("name") or "", "join": found.get("join") or ""}
+
+
 def status(asked):
     if asked.get("fresh"):
         SEEN.clear()
-    return {**bot_status(), "google": cached("google", 1800, google_works), "sites": cached("sites", 900, site_status)}
+    return {**bot_status(), "google": cached("google", 1800, google_works), "sites": cached("sites", 900, site_status), "way_out": way_out()}
 
 
 # ---------------------------------------------------------------- the person's own browser on the server

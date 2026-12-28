@@ -305,6 +305,8 @@ const DO = {
   },
   further: (d, b) => moreOfPile(b),
   byhand: (d) => byHand(d.id),
+  wayout: wayOut,
+  "wayout-look": lookForWayOut,
   openform: (d) => siteAct({ act: "open", url: d.url }),
   filters: filterSheet,
   coverage: coverageSheet,

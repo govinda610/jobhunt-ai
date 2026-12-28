@@ -112,6 +112,16 @@ function connections() {
     google +
     sites.join("") +
     telegram +
+    (status?.way_out
+      ? row(
+          "A phone's internet",
+          "Indeed and a few others turn servers away. I reach them through a phone or computer of yours",
+          status.way_out.name
+            ? `<span class="good small">Works${KB.me.owner ? `, through ${esc(status.way_out.name)}` : ""}</span>`
+            : '<span class="soft small">None online now</span>',
+          `<button class="btn" data-do="wayout">${status.way_out.name ? "Add another" : "Set it up"}</button>`,
+        )
+      : "") +
     row(
       "Notifications on this device",
       Push.why(),
@@ -119,6 +129,35 @@ function connections() {
       Push.possible() ? `<button class="btn" data-do="push">${Push.on ? "Turn off" : "Turn on"}</button>` : "",
     )
   );
+}
+/* lending the server a device's internet: Tailscale on the device, once, and a yes in the network owner's list */
+function wayOut() {
+  const { join } = KB.status.way_out,
+    link = (href, words) => `<a class="link" href="${esc(href)}" target="_blank" rel="noreferrer">${words}</a>`,
+    apple = /iPhone|iPad/.test(navigator.userAgent),
+    store = apple ? "https://apps.apple.com/app/tailscale/id1470499037" : "https://play.google.com/store/apps/details?id=com.tailscale.ipn";
+  const steps = [
+    ...(join && KB.me.owner ? [`${link(join, "Let the server into your Tailscale network")} and press <b>Connect</b>. Only once.`] : []),
+    KB.me.owner
+      ? `Install ${link(store, "Tailscale")} on the phone and sign in. For someone else's phone, ${link("https://login.tailscale.com/admin/users", "invite them")} first. It's free for six people.`
+      : `Ask whoever invited you here for an invitation to their Tailscale network, then install ${link(store, "Tailscale")} and sign in.`,
+    "In the Tailscale app: <b>Exit node</b>, then <b>Run exit node</b>.",
+    ...(/Android/.test(navigator.userAgent) || !apple
+      ? ["On Android, also: phone Settings, Apps, Tailscale, Battery, <b>Unrestricted</b>. Otherwise the phone puts it to sleep."]
+      : []),
+    KB.me.owner
+      ? `${link("https://login.tailscale.com/admin/machines", "Open the list of devices")}. Next to the phone: the three dots, <b>Edit exit node</b>, tick it, <b>Save</b>.`
+      : "Tell them it's done: they tick your phone once in their list.",
+  ];
+  sheet(
+    `<div class="stack"><h2 id="sheet-title">Lend me a phone's internet</h2><p>I use it only for the job sites that turn servers away, a few pages at a time. I can't see anything on the phone. It uses a little battery and data; switch it off there any time.</p><ol class="howto">${steps.map((step) => `<li>${step}</li>`).join("")}</ol><p class="small soft">I look for it every minute and use whichever device is online.</p><div class="row"><button class="btn go" data-do="wayout-look">Look now</button><button class="btn" data-do="close">Close</button></div></div>`,
+  );
+}
+async function lookForWayOut() {
+  await checkStatus(true);
+  const name = KB.status?.way_out?.name;
+  toast(name ? "Found it. It works." : "I can't see one yet. It can take a minute after the last step.");
+  if (name) close();
 }
 async function checkStatus(fresh) {
   try {
