@@ -95,6 +95,7 @@ Object.assign(I, {
   tick: '<path d="m5 13 4 4L19 7"/>',
   clip: '<path d="m20 11-8.500 8.500a5 5 0 0 1-7-7L13 4a3.300 3.300 0 0 1 4.700 4.700l-8.500 8.500a1.700 1.700 0 0 1-2.400-2.400L14 7.500"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  browser: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
   side: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/>',
   full: '<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>',
   x: '<path d="m6 6 12 12M18 6 6 18"/>',

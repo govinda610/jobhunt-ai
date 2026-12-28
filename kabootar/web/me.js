@@ -1,9 +1,11 @@
 "use strict";
 /* You: what the bot goes by, what it may do alone, and what it is connected to. */
-const SITES = { linkedin: "LinkedIn", naukri: "Naukri" };
+const SITES = { linkedin: "LinkedIn", naukri: "Naukri", indeed: "Indeed", glassdoor: "Glassdoor" };
 const SITE_USE = {
   linkedin: "Find people, read their posts, send what you approve",
   naukri: "See your matches and apply",
+  indeed: "Apply there with your profile. I find its jobs without it",
+  glassdoor: "Read whole reviews. I see the ratings without it",
 };
 const ALONE = [
   ["apply", "Send applications", "Only to jobs that passed every check, at most a few a day."],
@@ -107,12 +109,6 @@ function connections() {
   return (
     google +
     sites.join("") +
-    row(
-      "Indeed and Glassdoor",
-      "Nothing to connect: they turn my server's browser away. I read jobs and ratings there without an account, and their pages open in your own browser",
-      "",
-      "",
-    ) +
     telegram +
     row(
       "Notifications on this device",
@@ -218,7 +214,7 @@ function siteView(name) {
   Object.assign(Site, { name, info: null, big: SMALL() });
   $("#main").innerHTML =
     `<div class="wrap site"><section class="card"><div class="between"><h1>Sign in to ${SITES[name]}</h1><a class="btn" href="${back}">Cancel</a></div>
-      <p class="soft">Below is a browser that belongs only to you. Tap a box in the picture, type here below, then tap the next box, as you always do. Enter works too. Your password goes to ${SITES[name]}, and I don't keep it. To end it, sign out here the same way.</p>
+      ${["indeed", "glassdoor"].includes(name) ? `<p class="note">Sign in with your email and the code they send you. "Continue with Google" doesn't work in this browser. If a page asks whether you're human, your Mac is asleep: these two sites open through it.</p>` : ""}<p class="soft">Below is a browser that belongs only to you. Tap a box in the picture, type here below, then tap the next box, as you always do. Enter works too. Your password goes to ${SITES[name]}, and I don't keep it. To end it, sign out here the same way.</p>
       <form id="typing" class="row tight"><input type="text" id="keys" class="masked" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Tap a box in the picture, then type here" aria-label="Text to type"><button class="btn">Type</button></form>
       <div class="row small keys"><button class="btn" data-site="show">Show typing</button><button class="btn" data-key="Tab">Next box</button><button class="btn" data-key="Enter">Enter</button><button class="btn" data-key="Backspace">Delete</button><button class="btn" data-site="scroll">Scroll</button><button class="btn" data-site="big">${BIGGER[Site.big]}</button></div>
       <div class="row done"><button class="btn go" data-do="sitedone">I'm signed in</button><span class="soft small" id="sitesay" role="status">Press this when the picture shows your account.</span></div>

@@ -3,7 +3,7 @@
    in a form there; the last Submit is always the person's: their yes (Approve and apply), or their own click.
    One row on top, the picture takes the rest. On a laptop you click in the picture and type, as in any browser; on a phone a
    box under the picture brings up the keyboard. */
-const Browse = { url: "" };
+const Browse = { url: "", bot: "", follow: true, mine: false, went: "", offered: false }; // bot: the tab it works in; mine: the person took over
 const bareUrl = (url) => url.replace(/^https:\/\//, ""); // the row is short
 function browserPane(form, ask) {
   Site.big = SMALL() ? 1 : 0; // on a phone the page is shown large, and scrolls
@@ -18,10 +18,51 @@ function browserPane(form, ask) {
     <p class="small" id="driver">${driver()}</p><p class="small warn" id="sitesay" role="status"></p></div>`;
 }
 /* who is moving the mouse: the bot while it says it is using the browser, else the person */
+const botBrowses = () => !!Talk.working.length && (!!Browse.bot || /browser/i.test(Talk.doing));
 function driver() {
-  return Talk.working.length && /browser/i.test(Talk.doing)
-    ? `<i class="dot"></i><b>Kabootar is driving.</b> Watch, or click in the picture to take over.`
-    : `<b>You're driving.</b> Click in the picture and type. The last Submit is yours.`;
+  if (Browse.mine) return `<b>You have control.</b> I wait until you give it back. <button class="btn" data-drive="back">Give it back</button>`;
+  if (!botBrowses()) return `<b>You're driving.</b> Click in the picture and type. The last Submit is yours.`;
+  const away = Browse.bot && Browse.bot !== Site.info?.tab ? ` <button class="btn" data-drive="there">Show me where</button>` : "";
+  return `<i class="dot"></i><b>Kabootar has control.</b> ${esc(Talk.doing || "Working in this browser")} <button class="btn" data-drive="take">Take over</button>${away}`;
+}
+/* the bot has no brake: taking over asks it, in the chat it is working in, to stop at its next step */
+const DRIVE = {
+  take() {
+    Browse.mine = true;
+    send(
+      Talk.working[0] || Talk.at,
+      "I'm taking over the browser. Stop at your next step and leave the page as it is. I'll tell you when it's yours again.",
+    );
+  },
+  back() {
+    Object.assign(Browse, { mine: false, follow: true, went: "" });
+    send(Talk.used?.chat || Talk.at, "The browser is yours again. Look at the page as it is now, then go on.");
+  },
+  there: () => Object.assign(Browse, { follow: true, went: "" }),
+};
+document.addEventListener("click", (e) => {
+  const button = e.target.closest("[data-drive]");
+  if (!button) return;
+  DRIVE[button.dataset.drive]();
+  $("#driver").innerHTML = driver();
+});
+/* the picture goes to the tab the bot works in, until the person picks another tab themselves */
+function followBot() {
+  if (!Browse.bot || !Browse.follow || Browse.mine || Browse.bot === Site.info.tab || Browse.went === Browse.bot) return;
+  Browse.went = Browse.bot;
+  siteAct({ act: "tab", id: Browse.bot });
+}
+/* the bot started to use the browser in the chat on screen: it opens beside the chat, once each time it works */
+function offerBrowser() {
+  const using = Talk.working.includes(Talk.at) && /browser/i.test(Talk.doing);
+  if (!Talk.working.includes(Talk.at)) Browse.offered = false;
+  if (!using || Browse.offered || !WIDE() || !chatting() || Talk.drafts[Talk.at]) return;
+  Browse.offered = true;
+  if (onChatPage()) openCanvas("#/browser");
+  else if (inCanvas() && !Ask.tabs.includes("#/browser")) {
+    Ask.tabs.push("#/browser");
+    paintCanvas();
+  }
 }
 function browserPage() {
   Object.assign(Site, { info: null, name: "" });
@@ -32,7 +73,10 @@ function browserPage() {
 function paintBrowser(shot) {
   if (!$("#driver")) return;
   Browse.url = shot.url || Browse.url;
-  $("#driver").innerHTML = driver();
+  Browse.bot = shot.bot || "";
+  followBot();
+  const words = driver();
+  if ($("#driver")._html !== words) $("#driver").innerHTML = $("#driver")._html = words;
   const tabs = shot.tabs || [],
     html =
       tabs.length > 1
@@ -50,6 +94,7 @@ function paintBrowser(shot) {
 function openAddress(text) {
   const url = text.trim();
   if (!url) return;
+  Browse.follow = false;
   siteAct({ act: "open", url: /^https?:\/\//.test(url) ? url : `https://${url}` });
 }
 

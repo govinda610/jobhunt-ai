@@ -87,7 +87,7 @@
   background: var(--glass-firm);
 }
 /* words that stand on the open glass by themselves */
-.thread :is(.dayline, .msgacts:not(:empty), .earlier, .brief > p),
+.thread :is(.dayline, .msgacts:not(:empty), .earlier, .brief > p, .msg > .on),
 .convo > .status:not(:empty) {
   background: var(--glass-firm);
   border-radius: 8px;
@@ -460,4 +460,7 @@
 /* the little remove buttons stay findable over glass */
 .drop {
   opacity: 0.85;
+}
+.thread .msg > .on {
+  padding: 1px 8px;
 }

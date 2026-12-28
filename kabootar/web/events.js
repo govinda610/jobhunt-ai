@@ -596,7 +596,10 @@ document.addEventListener("input", (e) => {
 });
 document.addEventListener("change", (e) => {
   if (e.target.id === "file" && e.target.files[0]) addCv(e.target.files[0]);
-  if (e.target.id === "btab") siteAct({ act: "tab", id: e.target.value });
+  if (e.target.id === "btab") {
+    Browse.follow = e.target.value === Browse.bot; // looking at another tab: the picture stays there
+    siteAct({ act: "tab", id: e.target.value });
+  }
   if (e.target.id === "sort") rearrange({ sort: e.target.value });
   if (e.target.dataset.filter) setFilter(e.target.dataset.filter, e.target.type === "checkbox" ? e.target.checked : e.target.value);
 });

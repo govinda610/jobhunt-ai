@@ -220,7 +220,7 @@ function placeOf(hash) {
     return job ? ["Job", `${job.title}, ${job.company}`, `Fit ${job.fit} out of 100`] : null;
   }
   if (top === "people") return ["People", "Who to write to next", "And who posted an opening"];
-  if (top === "browser") return ["Your browser", "See it live, click and type in it", ""];
+  if (top === "browser") return ["Browser", "Your browser", "See it live, click and type in it"];
   return null;
 }
 const cardsOf = (text) =>

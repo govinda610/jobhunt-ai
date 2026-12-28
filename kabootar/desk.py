@@ -29,7 +29,8 @@ HOME = Path(os.environ["JH_HOME"]).resolve()
 BOT_DIR = HOME.parent
 BOT = BOT_DIR.name
 WS = os.environ.get("WS_URL", "http://127.0.0.1:8765")
-SITES = {"linkedin": "https://www.linkedin.com/login", "naukri": "https://www.naukri.com/nlogin/login"}  # Indeed and Glassdoor turn a server's address away: their sign-in never ends
+SITES = {"linkedin": "https://www.linkedin.com/login", "naukri": "https://www.naukri.com/nlogin/login", "indeed": "https://secure.indeed.com/auth",
+         "glassdoor": "https://www.glassdoor.co.in/member/profile/login"}
 PRINTING, SEEN = threading.Lock(), {}
 LARGEST_FILE, LARGEST_ATTACHED = 12_000_000, 10_000_000  # Pots leaves a bigger attachment where it is
 APP = workspace.APP
@@ -177,7 +178,7 @@ def site(asked):
             content, info = answer.read(), json.loads(answer.headers["x-info"])
     except OSError:  # no picture while a page is loading: the app asks again
         return {"loading": True}
-    return {"picture": base64.b64encode(content).decode(), "width": info["width"], "height": info["height"], **{key: info[key] for key in ("url", "title", "tab", "tabs") if key in info}}
+    return {"picture": base64.b64encode(content).decode(), "width": info["width"], "height": info["height"], **{key: info[key] for key in ("url", "title", "tab", "tabs", "bot") if key in info}}
 
 
 # ---------------------------------------------------------------- setting up

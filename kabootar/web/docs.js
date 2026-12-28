@@ -200,7 +200,7 @@ function mountDoc(k, el, full) {
   el.innerHTML = `<div class="${full ? "doc" : ""}"><div class="tools ${full ? "card" : ""}">${full ? `<h1>${esc(doc.name)}<span>${note}</span></h1>` : ""}
       <div class="chips only-s">${sides.map(([v, t]) => `<button class="chip" data-show="${v}" aria-pressed="${S.show === v}">${t}</button>`).join("")}</div>
       <button class="btn bare" data-do="undo" ${doc.past.length ? "" : "disabled"}>${icon("undo")}Undo</button>
-      ${full ? `<button class="btn bare" data-do="docmenu">More</button><button class="btn bare not-p" data-do="chatdoc">Ask me</button>` : `<button class="btn bare" data-do="versions">History</button>`}</div>
+      ${full ? `<button class="btn bare not-p" data-do="versions">History</button><button class="btn bare" data-do="docmenu">More</button><button class="btn bare not-p" data-do="chatdoc">Ask me</button>` : `<button class="btn bare" data-do="versions">History</button>`}</div>
     <div class="panes" data-show="${S.show}"><div class="write">${full ? pg("pencil", "clerk") : ""}<div class="in card">${writeSide(k)}</div></div>
       <div class="sheetwrap"><p class="small" id="pdf-state"></p><div class="fitpage"></div></div></div></div>`;
   $$(".blk", el).forEach((b) => (b.dataset.doc = k));

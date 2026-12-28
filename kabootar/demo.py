@@ -157,7 +157,7 @@ class FakeBrowser(BaseHTTPRequestHandler):
             tab["boxes"] = json.loads(found["result"]["value"])  # where each box is, for clicks
             picture = base64.b64decode(chrome.call("Page.captureScreenshot", session=session, format="jpeg", quality=70)["data"])
             chrome.call("Target.closeTarget", targetId=target)
-        info = {"width": 1280, "height": 760, "url": tab["url"], "title": tab["title"], "tab": tab["id"], "tabs": [{"id": t["id"], "title": t["title"]} for t in page["tabs"]]}
+        info = {"width": 1280, "height": 760, "url": tab["url"], "title": tab["title"], "tab": tab["id"], "tabs": [{"id": t["id"], "title": t["title"]} for t in page["tabs"]], "bot": page.get("bot", "")}
         self.reply(picture, "image/jpeg", json.dumps(info))
 
     def do_POST(self):
@@ -351,7 +351,9 @@ class Bot:
         for field in form["fields"]:
             field["a"] = typed.get(field["q"], field.get("a"))
         page = FakeBrowser.people.setdefault(self.person, {"tabs": [{"id": "t1", "url": "about:blank", "title": "New tab", "kind": "blank"}], "at": "t1"})
+        shown = page["at"]
         open_tab(page, form["url"], [(field["q"], field.get("a") or "") for field in form["fields"]], f"Apply: {apply['card']['job']['title']}")
+        page["bot"], page["at"] = page["at"], shown  # the bot works in its own tab; the app follows it there
         empty = [field["q"] for field in form["fields"] if not field.get("a") and not field.get("optional")]
         return (f"The form is open in your browser with your answers in. {'Still empty: ' + '; '.join(q.rstrip('?') for q in empty) + '. ' if empty else ''}"
                 f"I haven't submitted anything: that's yours. [See your browser](#/browser)")

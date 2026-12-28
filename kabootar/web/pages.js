@@ -131,7 +131,7 @@ function nav() {
     <div class="tabs row">${NAV.map(([k, t]) => `<a class="to ${k === "docs" ? "not-p" : ""}" href="#/${k}" ${on === k ? 'aria-current="page"' : ""}>${icon(k)}<span>${t}</span>${badge(k)}</a>`).join("")}</div>
     <div class="end"><button class="ask-open" data-do="ask" aria-expanded="${document.body.classList.contains("asking")}" aria-keyshortcuts="Control+J Meta+J" title="Ask me about what you see (Ctrl or Cmd + J)">${icon("chat")}<span>Ask</span></button><button data-do="find" aria-label="Search">${icon("search")}</button>
       <a class="to only-p" href="#/docs" aria-label="Documents" ${page === "docs" ? 'aria-current="page"' : ""}>${icon("docs")}</a>
-      <button class="not-p" data-do="places" aria-label="City: ${City.name}" title="The painted city, and the time of day in it">${icon("place")}<span class="where">${City.name}</span></button>
+      <button class="not-p" data-do="places" aria-label="The painted city: ${City.name}" title="Change the painted city">${icon("place")}</button>
       <button data-do="night" aria-label="${City.dark ? "Make it day" : "Make it night"}">${icon(City.dark ? "day" : "night")}</button>
       <a class="to" href="#/me" aria-label="You: settings and connections" ${page === "me" ? 'aria-current="page"' : ""}>${icon("me")}</a></div></div>`;
 }

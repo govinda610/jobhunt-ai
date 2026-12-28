@@ -5,7 +5,9 @@
 const Ask = {
   open: sessionStorage.getItem("kb.ask") === "1",
   canvas: sessionStorage.getItem("kb.canvas") === "1",
+  full: false,
   tabs: JSON.parse(sessionStorage.getItem("kb.tabs") || "[]"),
+  shut: [],
   list: false,
   q: "",
   found: [],
@@ -21,7 +23,7 @@ const inCanvas = () => Ask.canvas && Ask.open && WIDE() && !onChatPage() && KB.m
 function setCanvas(on) {
   Ask.open = on;
   Ask.canvas = on;
-  Ask.list = Ask.min = false;
+  Ask.list = Ask.min = Ask.full = false;
   sessionStorage.setItem("kb.ask", on ? "1" : "0");
   sessionStorage.setItem("kb.canvas", on ? "1" : "0");
 }
@@ -47,6 +49,7 @@ function paintCanvas() {
     on = inCanvas(),
     here = location.hash;
   document.body.classList.toggle("canvas", on);
+  document.body.classList.toggle("full", on && Ask.full);
   bar.hidden = !on;
   if (!on) return;
   if (!here.startsWith("#/canvas")) {
@@ -55,15 +58,19 @@ function paintCanvas() {
     else Ask.tabs = [...Ask.tabs, here].slice(-7);
     sessionStorage.setItem("kb.tabs", JSON.stringify(Ask.tabs));
   }
-  bar.innerHTML = `<div class="ctabs">${Ask.tabs
-    .map((tab) => {
-      const now = tabKey(tab) === tabKey(here);
-      return `<span class="ctab ${now ? "on" : ""}"><a href="${esc(tab)}" ${now ? 'aria-current="page"' : ""} title="${esc(tabName(tab))}">${esc(cut(tabName(tab), 30))}</a><button data-talk="shut" data-tab="${esc(tabKey(tab))}" aria-label="Close ${esc(tabName(tab))}">${icon("x")}</button></span>`;
-    })
-    .join(
-      "",
-    )}</div><a class="cbtn" href="#/canvas" ${here.startsWith("#/canvas") ? 'aria-current="page"' : ""} aria-label="Open something here" title="Open something here">${icon("plus")}</a>
-    <span class="end"><button class="cbtn" data-talk="whole" aria-label="Full page, without the chat" title="Full page, without the chat">${icon("full")}</button><button class="cbtn" data-talk="uncanvas" aria-label="Close the canvas" title="Close the canvas">${icon("x")}</button></span>`;
+  const tabHtml = (tab) => {
+    const now = tabKey(tab) === tabKey(here),
+      name = esc(tabName(tab)),
+      top = tab.split("/")[1],
+      mark = tab === "#/browser" && botBrowses() ? '<i class="dot" aria-label="Kabootar is using it"></i>' : icon(I[top] ? top : "docs");
+    return `<span class="ctab ${now ? "on" : ""}" draggable="true" data-tab="${esc(tabKey(tab))}"><a href="${esc(tab)}" draggable="false" ${now ? 'aria-current="page"' : ""} title="${name}">${mark}${esc(cut(tabName(tab), 28))}</a><button data-talk="shut" data-tab="${esc(tabKey(tab))}" aria-label="Close ${name}">${icon("x")}</button></span>`;
+  };
+  const button = (does, sign, words) => `<button class="cbtn" data-talk="${does}" aria-label="${words}" title="${words}">${icon(sign)}</button>`;
+  const html = `${Ask.full ? button("whole", "side", "Show the chat (Ctrl or Cmd + \\)") : ""}<div class="ctabs">${Ask.tabs.map(tabHtml).join("")}</div>
+    <a class="cbtn" href="#/canvas" ${here.startsWith("#/canvas") ? 'aria-current="page"' : ""} aria-label="Open something here" title="Open something here">${icon("plus")}</a>
+    <span class="end">${Ask.full ? "" : button("whole", "full", "Hide the chat (Ctrl or Cmd + \\)")}${button("uncanvas", "x", "Close the canvas")}</span>`;
+  if (bar._html === html) return;
+  bar.innerHTML = bar._html = html;
   $(".ctab.on", bar)?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 /* an empty canvas: what can be opened on it */
@@ -72,9 +79,14 @@ function canvasPage() {
       `<section class="tile"><header><h3>${title}</h3>${more}</header>${rows.length ? `<ul>${rows.join("")}</ul>` : `<p class="soft">${empty}</p>`}</section>`,
     line = (to, name, words, end = "") => `<li><a href="${to}"><b>${esc(name)}</b><span class="small soft">${esc(words)}</span></a>${end}</li>`,
     all = (to, words) => `<a class="small" href="${to}">${words}</a>`,
-    docs = Object.values(D.docs);
+    docs = Object.values(D.docs),
+    linkedHere = [...new Set((Talk.lines[Talk.at] || []).toReversed().flatMap((said) => (said.me ? [] : placesIn(said.t))))].filter(
+      (hash) => !hash.startsWith("#/chat") && placeOf(hash),
+    ),
+    places = (list) => list.slice(0, 5).map((hash) => line(hash, placeOf(hash)[1], [placeOf(hash)[0], placeOf(hash)[2]].filter(Boolean).join(", "))),
+    shut = Ask.shut.filter(placeOf);
   $("#main").innerHTML =
-    `<div class="wrap canvas-home"><section class="card"><h1>What shall we work on?</h1><p class="soft">It opens here, beside our chat. I see what you see, and you can change anything yourself.</p><div class="tiles-4">${tile(
+    `<div class="wrap canvas-home"><section class="card"><h1>What shall we work on?</h1><p class="soft">It opens here, beside our chat. I see what you see, and you can change anything yourself.</p><div class="tiles-4">${linkedHere.length ? tile("From this chat", "", places(linkedHere), "") : ""}${shut.length ? tile("Closed lately", "", places(shut), "") : ""}${tile(
       "Open",
       "",
       [
@@ -388,7 +400,7 @@ function paintPanel(again) {
     show = Ask.open && !onChatPage() && KB.me.state === "ready";
   document.body.classList.toggle("asking", show);
   paintCanvas();
-  $("#grip").hidden = !show || !WIDE();
+  $("#grip").hidden = !show || !WIDE() || (inCanvas() && Ask.full);
   document.body.classList.toggle("ask-min", show && !!Ask.min && !WIDE());
   panel.hidden = !show;
   $$(".ask-open").forEach((b) => b.setAttribute("aria-expanded", show));
@@ -460,6 +472,7 @@ function painted() {
   } else if (Ask.open && !Ask.list) paintPanel();
   if (chatting() && markRead(Talk.at)) return painted(); // the dots and counts of what is on screen go at once
   for (const chat of Object.keys(Talk.lines)) nameChat(chat);
+  offerBrowser();
   openBeside();
 }
 /* on a laptop, a request or document the bot just linked in this chat opens beside it */
@@ -494,9 +507,10 @@ const TALK = {
     b.setAttribute("aria-expanded", on);
     save("listed", on);
   },
-  whole: () => (setCanvas(false), route()),
+  whole: () => ((Ask.full = !Ask.full), paintPanel()),
   shut(d) {
     const here = d.tab === tabKey(location.hash);
+    Ask.shut = [...new Set([...Ask.tabs.filter((tab) => tabKey(tab) === d.tab), ...Ask.shut])].slice(0, 5);
     Ask.tabs = Ask.tabs.filter((tab) => tabKey(tab) !== d.tab);
     sessionStorage.setItem("kb.tabs", JSON.stringify(Ask.tabs));
     if (here) go(Ask.tabs.at(-1) || "#/canvas");
@@ -637,6 +651,17 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     return Ask.open && !onChatPage() ? closeAsk() : openAsk();
   }
+  const wide = (e.metaKey || e.ctrlKey) && WIDE() && KB.me.state === "ready";
+  if (wide && e.key === "\\" && inCanvas()) {
+    e.preventDefault();
+    return TALK.whole();
+  }
+  if (wide && e.key.toLowerCase() === "b" && !e.shiftKey && !e.target.isContentEditable) {
+    e.preventDefault();
+    if (onChatPage()) $("[data-talk=side]")?.click();
+    else if (Ask.open && !Ask.full) TALK.list();
+    return;
+  }
   if (e.key === "Escape" && Ask.open && !$("#sheet").open && e.target.closest?.("#panel")) return closeAsk();
   if (e.target.id === "t" && e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) {
     e.preventDefault();
@@ -690,3 +715,24 @@ grip.addEventListener("keydown", (e) => {
   if (step) save("chatw", chatWidth($("#panel").offsetWidth + step * (inCanvas() ? 1 : -1)));
 });
 addEventListener("resize", () => chatWidth(load("chatw", 0)));
+
+/* tabs of the canvas are put in order by dragging them */
+let dragged = "";
+document.addEventListener("dragstart", (e) => (dragged = e.target.closest?.(".ctab")?.dataset.tab || ""));
+document.addEventListener("dragover", (e) => {
+  const over = dragged && e.target.closest?.(".ctab");
+  if (!over) return;
+  e.preventDefault();
+  if (over.dataset.tab === dragged) return;
+  const at = (key) => $$(".ctab").findIndex((tab) => tab.dataset.tab === key),
+    before = at(dragged) > at(over.dataset.tab);
+  over[before ? "before" : "after"]($(`.ctab[data-tab="${CSS.escape(dragged)}"]`)); // moved where it stands: drawn anew, the drag would end
+});
+document.addEventListener("dragend", () => {
+  if (!dragged) return;
+  dragged = "";
+  const order = $$(".ctab").map((tab) => tab.dataset.tab);
+  Ask.tabs.sort((a, b) => order.indexOf(tabKey(a)) - order.indexOf(tabKey(b)));
+  sessionStorage.setItem("kb.tabs", JSON.stringify(Ask.tabs));
+  paintCanvas();
+});

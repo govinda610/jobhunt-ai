@@ -719,6 +719,11 @@ body.asking .sums [aria-selected="true"] {
 .browser p {
   margin: 0;
 }
+#driver .btn {
+  min-height: 34px;
+  padding: 2px 12px;
+  margin-left: 6px;
+}
 .driver .dot {
   margin-right: 6px;
 }
