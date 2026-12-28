@@ -76,7 +76,7 @@ const EXTRA = new Map();
 const FURTHER = new Map();
 /* rows for jobs; a row knows more once the job was opened */
 function addExtra(rows) {
-  const extra = rows.map((row) => (D.byId.get(String(row.id))?.extra ?? true ? { ...row, extra: true } : row));
+  const extra = rows.map((row) => ((D.byId.get(String(row.id))?.extra ?? true) ? { ...row, extra: true } : row));
   for (const row of extra) if (row.extra) EXTRA.set(row.id, row);
   addJobs(extra);
 }
@@ -104,6 +104,12 @@ function countApps() {
   for (const x of D.items) if (x.kind === "application" && x.job) D.apps.set(x.job.id, [...(D.apps.get(x.job.id) || []), x]);
 }
 
+/* the applications: all of them, and those that went out */
+function setTracked(rows) {
+  D.tracked = rows;
+  D.applied = rows.filter((a) => a.stage !== "preparing");
+}
+
 function take(all) {
   Object.assign(KB, { me: all.me, people: all.people, ways: all.ways, push: all.push, stamp: all.stamp });
   const items = (all.events || []).map(itemOf);
@@ -111,7 +117,6 @@ function take(all) {
     jobs: [],
     byId: new Map(),
     unlisted: { passed: 0, found: 0, out: 0, ...all.unlisted }, // how many jobs each pile has beyond the rows here
-    applied: all.applied || [],
     docs: Object.fromEntries((all.docs || []).map((doc) => [doc.id, doc])),
     settings: all.settings || {},
     looks: all.looks || [],
@@ -119,6 +124,7 @@ function take(all) {
     coverage: all.coverage || null,
     items,
   });
+  setTracked(all.applied || []);
   addJobs(all.jobs || []);
   const further = [...FURTHER.values()].filter((row) => !D.byId.has(String(row.id)));
   addJobs(further);

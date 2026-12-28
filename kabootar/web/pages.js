@@ -110,6 +110,7 @@ const orgOf = (x) => (x.person?.company && !/^(unknown|unspecified)/i.test(x.per
 const NAV = [
   ["today", "Today"],
   ["jobs", "Jobs"],
+  ["applied", "Applied"],
   ["people", "People"],
   ["approve", "Approve"],
   ["docs", "Documents"],
@@ -118,7 +119,7 @@ const NAV = [
 const UNDER = { sent: "today", me: "", site: "" };
 function nav() {
   const page = location.hash.split("/")[1] || "today",
-    on = inCanvas() ? "chat" : (UNDER[page] ?? page),
+    on = inCanvas() ? "chat" : SMALL() && page === "applied" ? "today" : (UNDER[page] ?? page), // on a phone Today leads there
     n = live().length,
     news = unreadCount();
   const badge = (k) =>
@@ -128,7 +129,7 @@ function nav() {
         ? `<span class="count num" aria-label="${news} with news">${news}</span>`
         : "";
   $("#nav").innerHTML = `<div class="wrap"><a class="brand" href="#/today">Kabootar</a>
-    <div class="tabs row">${NAV.map(([k, t]) => `<a class="to ${k === "docs" ? "not-p" : ""}" href="#/${k}" ${on === k ? 'aria-current="page"' : ""}>${icon(k)}<span>${t}</span>${badge(k)}</a>`).join("")}</div>
+    <div class="tabs row">${NAV.map(([k, t]) => `<a class="to ${["docs", "applied"].includes(k) ? "not-p" : ""}" href="#/${k}" ${on === k ? 'aria-current="page"' : ""}>${icon(k)}<span>${t}</span>${badge(k)}</a>`).join("")}</div>
     <div class="end"><button class="ask-open" data-do="ask" aria-expanded="${document.body.classList.contains("asking")}" aria-keyshortcuts="Control+J Meta+J" title="Ask me about what you see (Ctrl or Cmd + J)">${icon("chat")}<span>Ask</span></button><button data-do="find" aria-label="Search">${icon("search")}</button>
       <a class="to only-p" href="#/docs" aria-label="Documents" ${page === "docs" ? 'aria-current="page"' : ""}>${icon("docs")}</a>
       <button class="not-p" data-do="places" aria-label="The painted city: ${City.name}" title="Change the painted city">${icon("place")}</button>
@@ -184,7 +185,7 @@ function today() {
 }
 const restOfToday = () => {
   if (!Net.data && !Net.failed) network().then(() => $("#next-people") && ($("#next-people").outerHTML = nextPeople()));
-  return `${bestJob()}<div class="two">${otherJobs()}${nextPeople()}</div>${delivered()}`;
+  return `${comingUp()}${bestJob()}<div class="two">${otherJobs()}${nextPeople()}</div>${delivered()}`;
 };
 /* the first three people worth a note */
 function nextPeople() {
@@ -317,7 +318,7 @@ function delivered() {
   if (!flown.length && !D.applied.length) return "";
   return `<section class="card sent"><div class="between"><h2>Delivered</h2><a href="#/sent">Everything I carried</a></div><ul class="rows">
     ${flown.map((x) => `<li><a href="#/approve/${x.id}">${esc(isApp(x) ? `Application to ${titleOf(x)}` : `${kindName(x)} to ${nameOf(x)}`)}</a><br><span class="small soft">${x.state === "done" ? ago(x.at) : "On its way"}</span></li>`).join("")}
-    ${D.applied.length ? `<li><a href="#/sent"><b>${plural(D.applied.length, "application")}</b></a> out in the world</li>` : ""}</ul></section>`;
+    ${D.applied.length ? `<li><a href="#/applied"><b>${plural(D.applied.length, "application")}</b></a> out in the world</li>` : ""}</ul></section>`;
 }
 /* the ones that ran out of time sleep on a parapet; others live on the roofs and the pavement, on every page */
 function residents() {
@@ -369,7 +370,7 @@ function sent() {
       plural(apps.length, "application"),
       apps.map(
         (a) =>
-          `<li class="it"><div><b>${esc(a.title)}</b><p class="soft">${esc(a.company || "")}${a.stage === "applied" ? "" : `, ${esc(a.stage.replace(/_/g, " "))}`}</p></div><span class="small soft">${day(a.at)}</span></li>`,
+          `<li class="it"><div><b><a href="#/applied/${a.id}">${esc(a.title)}</a></b><p class="soft">${esc(a.company || "")}${a.stage === "applied" ? "" : `, ${STAGE[a.stage].toLowerCase()}`}</p></div><span class="small soft">${day(a.at)}</span></li>`,
       ),
     )}
     ${yes.length + no.length + jobsNo.length + apps.length ? "" : `<p class="empty">${words.length ? "I never carried anything by that name." : "Nothing yet. What you say yes to will be listed here, word for word."}</p>`}</section></div>`;

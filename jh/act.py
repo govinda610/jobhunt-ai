@@ -346,12 +346,17 @@ def done(conn, event_id):
     if not row["started_at"]:
         raise Refused(f"event {event_id} was never started: run jh act start {event_id} right before the action, then done after it")
     move(conn, event_id, "approved", {"state": "done", "done_at": iso(utc_now())})
-    note_request_sent(conn, row)
+    note_sent(conn, row)
     return {"id": event_id, "state": "done"}
 
 
-def note_request_sent(conn, row):
-    """A connection request that went out: the person is pending now, so nobody asks them again."""
+def note_sent(conn, row):
+    """What went out is recorded at once. A connection request: the person is pending now, so nobody asks them again.
+    An application: it is applied, from today."""
+    job_id = apply_job_id(row["kind"], row["target"] or "")
+    if job_id and conn.execute("SELECT 1 FROM jobs WHERE id = ?", (job_id,)).fetchone():  # the approval service has no jobs
+        from jh import applications  # it writes its events through this file
+        applications.sent(conn, job_id, "agent")
     contact = profiles.contact_for(conn, row["target"] or "") if row["kind"] == "connect" else None
     if contact is not None:
         conn.execute("UPDATE contacts SET connected = 'pending', connected_as_of = ? WHERE id = ? AND connected IS NOT 'yes'",
@@ -369,7 +374,7 @@ def start_remote(conn, event_id, not_sent=None):
 def done_remote(conn, event_id):
     row = remote.call("get", id=event_id)
     result = remote.call("done", id=event_id)
-    note_request_sent(conn, row)
+    note_sent(conn, row)
     return result
 
 

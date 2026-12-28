@@ -13,7 +13,7 @@ from datetime import timedelta
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from jh import cdp, cmd_network, cmd_people, prefs, remote, resume, templating, vetting
+from jh import applications, cdp, cmd_app, cmd_network, cmd_people, prefs, remote, resume, templating, vetting
 from jh import jobs_store as jobs_store
 from jh.shared import UsageError, open_db
 from jh.timeutil import iso, utc_now
@@ -222,7 +222,7 @@ def jobs_stamp(home):
     """Changes at once with what the person or the bot did to a job, and every ten minutes with what the rounds found: the app
     fetches everything again when it changes."""
     with open_db(home) as conn:
-        return "/".join(str(value) for value in conn.execute("SELECT (SELECT SUBSTR(MAX(judged_at), 1, 15) FROM jobs), (SELECT MAX(updated_at) FROM applications), "
+        return "/".join(str(value) for value in conn.execute("SELECT (SELECT SUBSTR(MAX(judged_at), 1, 15) FROM jobs), (SELECT MAX(updated_at) || COUNT(*) FROM applications), "
                                                                 "(SELECT COUNT(*) FROM jobs WHERE label = -1), (SELECT COUNT(*) FROM jobs WHERE status = 'shortlisted'), (SELECT SUBSTR(MAX(updated_at), 1, 15) FROM contacts)").fetchone())
 
 
@@ -262,9 +262,43 @@ def job_rest(conn, people, job):
 
 def applied(home):
     with open_db(home) as conn:
-        rows = conn.execute("""SELECT a.id, j.id AS job, j.title, c.name AS company, a.stage, a.updated_at AS at FROM applications a JOIN jobs j ON j.id = a.job_id
-                               LEFT JOIN companies c ON c.id = j.company_id WHERE a.stage != 'preparing' ORDER BY a.updated_at DESC""").fetchall()
-    return [dict(row) for row in rows]
+        return applications.overview(conn)
+
+
+def application(home, app_id):
+    """One application with everything that happened to it, and who the person could write to there."""
+    with open_db(home) as conn:
+        app = jobs_store.get_row(conn, "applications", app_id, "application")
+        job = jobs_store.get_row(conn, "jobs", app["job_id"], "job")
+        return {"id": app_id, "job": job["id"], "history": applications.history(conn, app_id), "people": People(conn).at(job["company_id"])}
+
+
+def change_application(home, asked):
+    """What the person says about an application: a stage, a note, that something was wrong, or one they made themselves."""
+    act, app_id = asked["act"], int(asked.get("id") or 0)
+    note = str(asked.get("note") or "").strip()[:500] or None
+    when, at = (cmd_app.moment(str(asked[key])) if asked.get(key) else None for key in ("when", "at"))
+    with open_db(home) as conn:
+        if act == "stage":
+            changed = applications.record(conn, app_id, asked["stage"], "person", at=at, when=when, note=note)
+        elif act == "note" and note:
+            changed = applications.note(conn, app_id, note)
+        elif act == "undo":
+            changed = applications.undo(conn, int(asked["event"]))
+        elif act == "sent":
+            changed = applications.sent(conn, int(asked["job"]), "person")
+        elif act == "add":
+            url = str(asked.get("url") or "").strip()
+            if url and not re.fullmatch(r"https?://[^\s/]+\S*", url):
+                raise UsageError("That link doesn't look right. It starts with https://")
+            title, company = (str(asked.get(key) or "").strip()[:200] for key in ("title", "company"))
+            if not url and not (title and company):
+                raise UsageError("Give me the link, or the company and the role.")
+            changed = applications.add(conn, company or None, title or f"Job on {re.sub(r'^https?://(www[.])?|[/?#].*', '', url)}", "person", url=url or None, at=at, note=note)
+            changed["unnamed"] = changed["created"] and not (title and company)
+        else:
+            raise UsageError("nothing to change")
+        return {**changed, "applied": applications.overview(conn)}
 
 
 def mark_job(home, job_id, act, why=""):

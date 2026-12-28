@@ -6,7 +6,7 @@ import subprocess
 from datetime import timedelta
 
 from jh import remote
-from jh.applications import CLOSED
+from jh.applications import CLOSED, until
 from jh.shared import UsageError, open_db, require_workspace
 from jh.timeutil import iso, utc_now
 
@@ -80,7 +80,7 @@ def cmd_due(args):
         result = {
             "follow_ups": application_rows(conn, "next_action_at", iso(now)),
             "assessments": application_rows(conn, "assessment_due", iso(now + timedelta(hours=48))),
-            "interviews": [row for row in application_rows(conn, "interview_at", iso(now + timedelta(hours=48))) if row["due_at"] >= iso(now)],
+            "interviews": [row for row in application_rows(conn, "interview_at", iso(now + timedelta(hours=48))) if until(row["due_at"]) >= iso(now)],
             "offers": application_rows(conn, "offer_expires", iso(now + timedelta(hours=72))),
             "proposals": proposal_rows(conn, iso(now + timedelta(hours=6))),
             "overdue_invoices": invoice_rows(conn, iso(now)),

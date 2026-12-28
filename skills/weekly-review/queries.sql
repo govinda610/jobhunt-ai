@@ -25,7 +25,7 @@ WITH moves AS (
                    THEN substr(summary, instr(summary, ' -> ') + 4, instr(summary, ':') - instr(summary, ' -> ') - 4)
                    ELSE substr(summary, instr(summary, ' -> ') + 4) END) AS stage
   FROM events
-  WHERE kind = 'app_stage' AND target LIKE 'app:%' AND instr(summary, ' -> ') > 0
+  WHERE kind = 'app_stage' AND state = 'logged' AND target LIKE 'app:%' AND instr(summary, ' -> ') > 0
 ),
 reached AS (
   SELECT id AS application_id, stage FROM applications
@@ -38,8 +38,8 @@ GROUP BY stage
 ORDER BY reached DESC;
 
 .print '== 3. Reply rate by channel, resume variant and first source (applications past preparing)'
--- A reply is an inbound event on the application (jh act log --target app:ID) of a reply kind.
--- app_stage events are excluded: they are our own moves, not replies.
+-- A reply is an inbound event on the application (jh act log --target app:ID) of a reply kind, or a stage only their answer
+-- can bring (jh app stage). What was taken back is not logged any more.
 WITH sent AS (
   SELECT a.id, a.channel, a.resume_variant,
          CASE WHEN instr(j.sources, ',') > 0 THEN substr(j.sources, 1, instr(j.sources, ',') - 1) ELSE j.sources END AS first_source
@@ -51,7 +51,10 @@ replied AS (
   SELECT DISTINCT CAST(substr(target, 5) AS INTEGER) AS application_id
   FROM events
   WHERE direction = 'in' AND target LIKE 'app:%'
-    AND kind IN ('reply', 'interview_invite', 'assessment', 'offer', 'rejection')
+    AND state = 'logged'
+    AND (kind IN ('reply', 'interview_invite', 'assessment', 'offer', 'rejection')
+         OR (kind = 'app_stage' AND (summary LIKE '% -> screening%' OR summary LIKE '% -> assessment%' OR summary LIKE '% -> interview%'
+                                     OR summary LIKE '% -> offer%' OR summary LIKE '% -> accepted%' OR summary LIKE '% -> rejected%')))
 )
 SELECT 'channel' AS dimension, COALESCE(s.channel, '(none)') AS value,
        COUNT(*) AS sent, COUNT(r.application_id) AS replied,

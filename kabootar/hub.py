@@ -135,9 +135,11 @@ class Hub:
     def by_hand(self, person, event_id):
         event = ledger.by_hand(person, event_id)
         self.in_telegram("settle", person, event_id, f"✅ You sent this one yourself, {clock()}")
+        if event["target"].startswith("job:"):
+            self.desk(person, "app", {"act": "sent", "job": event["target"].removeprefix("job:")})
         self.desk(person, "wake", {"id": f"by-hand-{event_id}", "note": (
-            f"[Kabootar app] The person submitted application {event_id} ({event['target']}) themselves on the site. Never submit it again. Record it: the application's stage is applied, today, "
-            "and set the follow-up. Say nothing about it unless something is missing.")})
+            f"[Kabootar app] The person submitted application {event_id} ({event['target']}) themselves on the site. It is recorded as applied, today. Never submit it again. "
+            "Say nothing about it unless something is missing.")})
         return event
 
     def undecide(self, person, event_id):

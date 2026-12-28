@@ -366,10 +366,34 @@ class GateTests(Base):
         with mock.patch.object(self.hub, "desk", return_value={}) as desk:
             self.assertEqual(self.post("byhand", {"id": event})[1]["event"]["state"], "done")
             self.assertEqual(self.post("decide", {"id": event, "yes": True})[0], 400)
-        self.assertIn("Never submit it again", desk.call_args_list[0][0][2]["note"])
+        self.assertIn("Never submit it again", desk.call_args[0][2]["note"])
+        self.assertIn(mock.call("asker", "app", {"act": "sent", "job": "7"}), desk.call_args_list)
         self.assertEqual(self.jh("act", "start", str(event), expect=2)["ok"], False)
         self.assertEqual(ledger.propose("asker", "apply", "job:7", "Apply", None, json.dumps({"fields": [{"q": "Name", "a": "B"}]}), "Again.", card)["state"], "done")
         self.assertEqual(self.post("byhand", {"id": self.ask()})[0], 400)
+
+    def test_the_person_tells_the_app_about_an_application_and_takes_it_back(self):
+        added = self.post("app", {"act": "add", "company": "Marigold Foods", "title": "Data Analyst", "url": "", "at": "2026-01-05T06:30:00Z", "note": ""})[1]
+        row = next(row for row in added["applied"] if row["id"] == added["id"])
+        self.assertEqual((row["stage"], row["by"], row["sentAt"]), ("applied", "person", "2026-01-05T06:30:00Z"))
+        moved = self.post("app", {"act": "stage", "id": added["id"], "stage": "interview", "when": "2027-03-04T10:30:00Z", "note": "with Ritu"})[1]
+        self.post("app", {"act": "note", "id": added["id"], "note": "Six people in the team"})
+        with ledger.opened("asker") as conn:
+            act.propose_event(conn, {"modes": {}, "caps": {}, "never_auto": [], "approval_ttl_hours": 48}, "referral_ask", "contact:1", "Ask", None, web.ledger.utc_now(), "Hi", "Why",
+                              json.dumps({"job": {"id": added["job"]}}))
+        found = self.post("application", {"id": added["id"]})[1]
+        self.assertEqual([item["stage"] or item["note"] for item in found["history"]], ["Six people in the team", "interview", "applied"])
+        self.assertEqual([event["kind"] for event in found["requests"]], ["referral_ask"])
+        undone = self.post("app", {"act": "undo", "event": moved["event"]})[1]
+        self.assertEqual(next(row for row in undone["applied"] if row["id"] == added["id"])["stage"], "applied")
+        for wrong in ({"act": "add"}, {"act": "add", "url": "javascript:alert(1)"}, {"act": "stage", "id": added["id"], "stage": "famous"}, {"act": "note", "id": added["id"], "note": " "}):
+            self.assertEqual(self.post("app", wrong)[0], 400)
+
+    def test_a_bare_link_is_enough_and_the_bot_reads_the_rest(self):
+        added = self.post("app", {"act": "add", "url": "https://jobs.acorn.example/apply/77", "company": "", "title": ""})[1]
+        self.assertTrue(added["unnamed"])
+        said = (self.workspace.parent / "terminal" / "platform.jsonl").read_text().splitlines()[-1]
+        self.assertIn(f"jh app set {added['id']}", json.loads(said)["text"])
 
     def test_a_year_in_a_cv_stays_a_year(self):
         cv = "Acme, 2019 - 2022\nLotus, Mar 2022 to 05/2024"

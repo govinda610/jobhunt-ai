@@ -38,7 +38,7 @@ CHROME = next((path for path in ("/Applications/Google Chrome.app/Contents/MacOS
 CDP, FAKE_BROWSER = PORT + 1000, PORT + 2000
 os.environ.update(KABOOTAR_HOME=str(TOP / "home"), KABOOTAR_DESKS=str(TOP / "desks"), KABOOTAR_MOST_PEOPLE="50")
 
-from jh import db  # noqa: E402
+from jh import applications, db  # noqa: E402
 from kabootar import ledger, store, web, words  # noqa: E402
 from kabootar.gate import Gate  # noqa: E402
 from kabootar.hub import Hub  # noqa: E402
@@ -581,8 +581,7 @@ def settle_asha(workspace):
     with db.connect(workspace / "jh.db") as conn:
         jobs = [job_card(conn, row["id"]) for row in conn.execute("SELECT id FROM jobs WHERE sources = 'demo' ORDER BY fit DESC").fetchall()]
         people = {row["name"]: dict(row) for row in conn.execute("SELECT c.*, o.name AS company FROM contacts c JOIN companies o ON o.id = c.company_id")}
-        conn.execute("INSERT INTO applications (job_id, stage, created_at, updated_at) VALUES (?, 'applied', ?, ?)", (jobs[6]["id"], stamp(days=6), stamp(days=5)))
-        conn.execute("UPDATE jobs SET status = 'applied' WHERE id = ?", (jobs[6]["id"],))
+    apply_as_before(workspace, jobs[6]["id"])
     application("asha", workspace, jobs[0]["id"])
 
     def to(name, job):
@@ -598,6 +597,37 @@ def settle_asha(workspace):
     propose("asha", workspace, "message", f"contact:{people['Noor Bhatia']['id']}", "Reactivate Noor at Monsoon Retail", None, "Noor works on the team you'd join.", to("Noor Bhatia", jobs[3]))
     for name, job in (("Farah Khan", jobs[0]), ("Dev Pillai", jobs[0])):
         propose("asha", workspace, "message", f"contact:{people[name]['id']}", f"Write to {name}", f"Hi {name.split()[0]}, are you still hiring analysts? I'd love to hear about the team.", f"{name} works at Lotus Logistics.", to(name, job), hours=-30)
+
+
+def apply_as_before(workspace, sent_by_bot):
+    """Applications at every stage, known from every source, and a pile of old ones nobody ever answered."""
+    def mail(number, sender, subject):
+        return {"source": "mail", "mail": {"id": f"demo{number}", "thread": f"demo{number}", "subject": subject, "from": sender}}
+
+    rng = random.Random(5)
+    with db.connect(workspace / "jh.db") as conn:
+        add = lambda company, title, days, **how: applications.add(conn, company, title, **{"source": how.get("by") or "person", "at": stamp(days=days), **how})["id"]  # noqa: E731
+        said = lambda app, stage, how, **more: applications.record(conn, app, stage, **{"source": "agent", **how}, **more)  # noqa: E731
+        first = add(*conn.execute("SELECT c.name, j.title FROM jobs j JOIN companies c ON c.id = j.company_id WHERE j.id = ?", (sent_by_bot,)).fetchone(), 6, by="agent")
+        said(first, "seen", mail(1, "jobs-noreply@linkedin.com", "Your application was viewed by Ganga Insurance"), at=stamp(hours=20))
+        talk = add("Marigold Foods", "Senior Analyst, Pricing", 16, by="agent")
+        said(talk, "screening", mail(2, "ritu@marigoldfoods.example", "Quick call about your application?"), at=stamp(days=9))
+        said(talk, "interview", mail(3, "ritu@marigoldfoods.example", "Invitation: interview with the pricing team"), at=stamp(hours=26), when=later(50)[:14] + "30:00Z", note="Round 1 with Ritu Sethi, 45 minutes, video call")
+        applications.note(conn, talk, "Ritu said the team is six people and reports to the CFO.")
+        test = add("Juniper Works", "Analytics Engineer", 11, by="agent")
+        said(test, "assessment", mail(4, "no-reply@tests.example", "Your take-home task for Juniper Works"), at=stamp(days=1), when=later(96)[:10] + "T00:00:00Z", note="SQL and a short write-up, about two hours")
+        met = add("Harbour Capital", "Business Analyst", 24)
+        said(met, "interview", {"source": "person"}, at=stamp(days=7), when=stamp(days=1))
+        said(add("Teak Insurance", "Lead Analyst", 33, by="agent"), "offer", mail(5, "offers@teakinsurance.example", "Your offer from Teak Insurance"), at=stamp(days=2), when=later(140)[:10] + "T00:00:00Z", note="24 LPA fixed, 2 LPA variable")
+        said(add("Neem Health", "Product Analyst", 19, by="agent"), "rejected", mail(6, "careers@neemhealth.example", "About your application"), at=stamp(days=8))
+        said(add("Cobalt Pay", "Data Analyst", 12, by="agent"), "seen", {"source": "portal"}, at=stamp(days=4))
+        add("Saffron Labs", "BI Developer", 25)
+        add("Lantern Media", "Marketing Analyst", 8, **mail(7, "no-reply@greenhouse-mail.io", "Thank you for applying to Lantern Media"))
+        add("Basil Travel", "Data Analyst", 3, by="agent")
+        for n in range(80):  # years of applying by hand, brought in from a LinkedIn export
+            old = add(rng.choice(FIRMS) + rng.choice([" Labs", " Group", " Digital", " India"]), f"{rng.choice(TITLES)}{rng.choice(['', ', Growth', ', Risk', ' II', ', Supply'])}", rng.randint(120, 900))
+            if n % 9 == 0:
+                said(old, "rejected", {"source": "person"}, at=stamp(days=100))
 
 
 def beside(command, **how):

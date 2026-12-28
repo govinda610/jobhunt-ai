@@ -136,6 +136,15 @@ function lookAt() {
         unsaved: unsavedOf(x),
       };
   }
+  if (top === "applied" && id) {
+    const a = applications().find((x) => String(x.id) === id);
+    if (a)
+      return {
+        name: `Application to ${a.title}${a.company ? `, ${a.company}` : ""}`,
+        ref: `application ${a.id}, job ${a.job}`,
+        hash: `#/applied/${a.id}`,
+      };
+  }
   if (top === "docs") {
     const doc = D.docs[id] || D.resume;
     if (doc) return { name: doc.name, ref: `document ${doc.id}`, hash: `#/docs/${doc.id}` };
@@ -143,6 +152,7 @@ function lookAt() {
   const page = {
     today: "Today",
     jobs: "the jobs",
+    applied: "my applications",
     people: "the people I could write to",
     approve: "what waits for my yes",
     sent: "everything you carried",

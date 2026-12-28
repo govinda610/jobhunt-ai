@@ -9,9 +9,9 @@ from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
-from jh import act, applications, cli, cmd_app, cmd_mail, db, mailstatus
+from jh import act, applications, cli, cmd_mail, db, mailstatus
 from jh import jobs_store as store
-from jh.shared import UsageError, open_db
+from jh.shared import UsageError
 from jh.timeutil import iso, parse, utc_now
 from tests.test_mail import MailCase, mail
 
@@ -19,8 +19,11 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 SENT_PAGE = next(FIXTURES.rglob("linkedin-application.html")).read_text()
 
 
+NOW = utc_now()  # one clock for a whole run: a second that passes in the middle of a test changes nothing
+
+
 def ago(**how):
-    return iso(utc_now() - timedelta(**how))
+    return iso(NOW - timedelta(**how))
 
 
 class AppCase(unittest.TestCase):
@@ -140,6 +143,27 @@ class StageTests(AppCase):
         self.assertEqual((self.row(talking)["quiet"], self.row(talking)["next"]["what"]), ("quiet", "how_was_it"))
         self.record(quiet, "rejected")
         self.assertIsNone(self.row(quiet)["quiet"])
+
+    def test_an_interview_called_off_leaves_no_time_behind(self):
+        app = self.add()["id"]
+        self.record(app, "interview", when="2027-03-04T10:30:00Z")
+        self.record(app, "screening")
+        self.assertIsNone(self.row(app)["next"])
+
+    def test_a_day_without_an_hour_lasts_until_its_end(self):
+        app = self.add()["id"]
+        self.record(app, "interview", when=iso(utc_now())[:10] + "T00:00:00Z")
+        self.assertEqual(self.row(app)["next"]["what"], "interview")
+
+    def test_an_application_that_went_out_is_applied_at_once(self):
+        with self.conn:
+            job, _ = store.upsert_job(self.conn, "https://jobs.example.com/1", title="Data Analyst", company="Acme")
+            event = act.propose_event(self.conn, {"modes": {}, "caps": {}, "never_auto": [], "approval_ttl_hours": 48}, "apply", f"job:{job}", "Apply", None, utc_now())["id"]
+            self.conn.execute("UPDATE events SET state = 'approved', started_at = 'x' WHERE id = ?", (event,))
+            act.done(self.conn, event)
+        row = applications.overview(self.conn)[0]
+        self.assertEqual((row["job"], row["stage"], row["by"], row["last"]["from"]), (job, "applied", "agent", "agent"))
+        self.assertIsNotNone(row["sentAt"])
 
     def test_closing_leaves_nothing_due(self):
         app = self.add()["id"]

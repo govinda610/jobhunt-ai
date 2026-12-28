@@ -130,6 +130,12 @@ def list(person, state=None, kind=None):  # noqa: A001 - named like the jh comma
         return {"events": [shown(row) for row in act.list_events(conn, state, kind)["events"]]}
 
 
+def about_job(person, job_id):
+    """Everything that was sent, or asked to be sent, about one job, newest first."""
+    return [event for event in list(person)["events"] if event["direction"] == "out" and event["state"] in ("proposed", "approved", "done")
+            and (event["target"] == f"job:{job_id}" or (event["card"].get("job") or {}).get("id") == job_id)]
+
+
 def count(person):
     with opened(person) as conn:
         return dict(conn.execute("SELECT state, COUNT(*) FROM events GROUP BY state").fetchall())

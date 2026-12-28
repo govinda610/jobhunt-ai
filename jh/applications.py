@@ -69,6 +69,14 @@ def add(conn, company, title, source, stage="applied", url=None, by=None, **how)
     return {"id": app_id, "job": job_id, "created": True, **record(conn, app_id, stage, source, by=by or "person", made=made, **how)}
 
 
+def sent(conn, job_id, by):
+    """The application to this job just went out."""
+    row = conn.execute("SELECT id, stage FROM applications WHERE job_id = ?", (job_id,)).fetchone()
+    now = iso(utc_now())
+    app_id = row["id"] if row else conn.execute("INSERT INTO applications (job_id, created_at, updated_at) VALUES (?, ?, ?)", (job_id, now, now)).lastrowid
+    return {"id": app_id, **(record(conn, app_id, "applied", by, by=by) if not row or row["stage"] == "preparing" else {})}
+
+
 # ---------------------------------------------------------------- what happens to it
 
 def record(conn, app_id, stage, source, at=None, when=None, note=None, mail=None, by=None, made=None):
@@ -116,9 +124,13 @@ def changes_for(app, stage, source, at, when, by):
         changes["seen_at"] = at
     if when:
         changes[WHEN[stage]] = when
+    elif changes.get("stage") in ("screening", "interview"):
+        changes["interview_at"] = None  # the time of an earlier talk, or of one that was called off
     if changes.get("stage") == "applied":
         follow_up = iso(parse(at) + timedelta(days=FOLLOW_UP_DAYS))
         changes["next_action_at"] = follow_up if follow_up > iso(utc_now()) else None
+    if changes.get("stage") in ANSWERS:
+        changes["next_action_at"] = None  # it was for their silence
     if changes.get("stage") in CLOSED:
         changes |= {"next_action_at": None, "assessment_due": None, "interview_at": None}
     elif changes.get("stage") in ("interview", "offer"):
@@ -188,6 +200,11 @@ def is_answer(item):
     return item["stage"] in ANSWERS or item["kind"] in ANSWER_KINDS
 
 
+def until(moment):
+    """The end of a date: midnight stands for a day whose hour nobody said, and that day is not over at midnight."""
+    return moment.replace("T00:00:00Z", "T23:59:59Z")
+
+
 def next_step(app, now):
     """The one thing that comes next, with its date, or None: then it is their turn."""
     stage = app["stage"]
@@ -196,7 +213,7 @@ def next_step(app, now):
     if stage == "offer" and app["offer_expires"]:
         return {"what": "offer", "at": app["offer_expires"]}
     if stage in ("screening", "interview") and app["interview_at"]:
-        return {"what": "interview" if app["interview_at"] >= iso(now - JUST_BEFORE) else "how_was_it", "at": app["interview_at"]}
+        return {"what": "interview" if until(app["interview_at"]) >= iso(now - JUST_BEFORE) else "how_was_it", "at": app["interview_at"]}
     if app["assessment_due"] and stage in ("screening", "assessment"):
         return {"what": "assessment", "at": app["assessment_due"]}
     if app["next_action_at"] and stage != "preparing":
@@ -207,7 +224,7 @@ def next_step(app, now):
 def silence(app, last_at, coming, now):
     """None, quiet (time to say so) or past (never answered, long ago)."""
     limit = QUIET_DAYS.get(app["stage"])
-    if not limit or (coming and coming["what"] in ("interview", "assessment") and coming["at"] >= iso(now)):
+    if not limit or (coming and coming["what"] in ("interview", "assessment") and until(coming["at"]) >= iso(now)):
         return None
     days = (now - parse(max(last_at, app["interview_at"] or "", app["assessment_due"] or ""))).days
     return "past" if days >= PAST_DAYS else "quiet" if days >= limit else None

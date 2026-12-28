@@ -80,6 +80,7 @@ const I = {
   chat: '<path d="M4 5h16v11H9l-5 4z"/>',
   people:
     '<circle cx="9" cy="8" r="3.5"/><path d="M2.500 20c.7-4 3-6 6.500-6s5.800 2 6.500 6M15.500 4.800a3.500 3.500 0 0 1 0 6.400M17.500 14.400c2.200.8 3.500 2.600 4 5.600"/>',
+  applied: '<path d="M21 4 3 11l7 3 3 7z"/><path d="m10 14 5-5"/>',
   look: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/>',
   back: '<path d="m14 6-6 6 6 6"/>',
   me: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>',

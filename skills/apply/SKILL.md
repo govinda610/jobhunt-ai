@@ -68,7 +68,7 @@ Nobody asked for these; the person sees them in Approve, ready to send, and says
     `ws browse state` to find the submit button, `ws browse click REF`. Read the confirmation with
     `ws browse read`. Save it: `ws browse shot` to `out/<application>/submitted.png`, and write the confirmation text
     (or the reference number) to `out/<application>/confirmation.txt`.
-11. **Record.** `jh act done EVENT_ID`, then `jh app stage APP_ID applied --note "portal confirmation: REF"`, then
+11. **Record.** `jh act done EVENT_ID` (it marks the application as applied, sent by you), then `jh app note APP_ID "portal confirmation: REF"`, then
     `jh app set APP_ID next_action_at=YYYY-MM-DD archive_path=out/<application>`. The follow-up date is 7 days out
     unless the company card says otherwise. Only then tell the person.
 
@@ -86,7 +86,7 @@ the signin skill.
 Decision first, in Telegram size:
 Nothing before the yes: the app shows the request.
 After submit: `Applied: ROLE at ACME. Confirmation REF. Follow-up on 2026-12-28.`
-Never say "applied" before `jh act done` and `jh app stage` have both succeeded.
+Never say "applied" before `jh act done` has succeeded.
 
 ## Pitfalls
 - A posting that looks fresh in the scan may be closed. Always re-verify at the moment of action.
