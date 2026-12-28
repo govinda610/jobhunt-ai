@@ -82,7 +82,7 @@ class Web(BaseHTTPRequestHandler):
         self.send_header("Content-Security-Policy", CSP)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "same-origin")
-        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(self), geolocation=()")
         for name, value in headers.items():
             self.send_header(name.replace("_", "-"), value)
         for cookie in self.set_cookies:
@@ -421,7 +421,7 @@ class Web(BaseHTTPRequestHandler):
             return store.set_person(person, state="ready")
         if path == "say" and asked.get("chat") == "telegram":
             return hub.say_in_telegram(person, str(asked.get("text") or "").strip()[:3500])
-        if path in ("say", "attach", "history", "found", "title", "more", "rest", "find", "network", "site", "upload", "ask", "roles", "job", "app", "settings", "company", "company/change", "askbot", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/show", "doc/word"):
+        if path in ("say", "attach", "history", "found", "title", "more", "rest", "find", "network", "site", "upload", "ask", "roles", "job", "app", "settings", "company", "company/change", "askbot", "round", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/show", "doc/word"):
             return hub.desk(person, path, asked)
         raise Refuse(404, "no such thing")
 

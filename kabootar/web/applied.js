@@ -135,7 +135,11 @@ function nextWords(a) {
   }[n.what];
 }
 const sentWords = (a) => (a.sentAt ? `Sent ${a.by === "person" ? "by you" : "by me"} ${longAgo(a.sentAt)}` : "Not sent yet");
-const happened = (item) => HAPPENED[item.stage] || HAPPENED[item.kind] || cap(item.kind.replace(/_/g, " "));
+const happened = (item) =>
+  (item.talk ? `Round ${item.talk.round}: ${WENT[item.talk.went].toLowerCase()}` : "") ||
+  HAPPENED[item.stage] ||
+  HAPPENED[item.kind] ||
+  cap(item.kind.replace(/_/g, " "));
 const lastWords = (a) =>
   a.last && !["applied", "preparing"].includes(a.last.stage) ? `${happened(a.last)}, ${longAgo(a.last.at)}, ${KNOWN_FROM[a.last.from]}` : "";
 /* a stage I read out of a mail or a page is my reading, until the person says otherwise */
@@ -157,7 +161,7 @@ function appRow(a, showStage) {
 }
 function rowButtons(a) {
   const buttons = [];
-  if (a.next?.what === "how_was_it") buttons.push(`<button class="btn" data-do="appstage" data-id="${a.id}">Say how it went</button>`);
+  if (isTalk(a) && needsThem(a)) buttons.push(talkButton(a));
   if (a.quiet === "quiet" && !needsThem(a))
     buttons.push(
       `<button class="btn" data-do="appnudge" data-id="${a.id}">Write to them</button>`,
@@ -244,7 +248,7 @@ function paintApplication(a, more) {
     <p class="soft">${a.company ? companyLink(a) : "Company not known yet"}${a.where ? `, ${esc(a.where)}` : ""}</p><h1>${esc(a.title)}</h1>
     <p class="now">${stageMark(a, next)}${next ? `<b class="${needsThem(a) ? "due" : ""}">${next}</b>` : ""}</p>
     ${isGuess(a) ? `<p class="note">My guess from ${a.last.from === "mail" ? `their email${a.last.mail?.subject ? `, "${esc(a.last.mail.subject)}"` : ""}` : "their site"}. <button class="link" data-do="appundo" data-event="${a.undo}">That's wrong, put it back</button></p>` : ""}
-    <div class="row"><button class="btn go" data-do="appstage" data-id="${a.id}">Something happened</button><button class="btn" data-do="appnote" data-id="${a.id}">Add a note</button>${isOver(a) ? "" : `<button class="btn" data-do="appnudge" data-id="${a.id}">Write to them</button>`}<a class="btn bare" href="#/jobs/${a.job}">See the job</a></div>
+    <div class="row">${talkButton(a).replace('"btn"', '"btn go"')}<button class="btn ${isTalk(a) ? "" : "go"}" data-do="appstage" data-id="${a.id}">Something happened</button><button class="btn" data-do="appnote" data-id="${a.id}">Add a note</button>${isOver(a) ? "" : `<button class="btn" data-do="appnudge" data-id="${a.id}">Write to them</button>`}<a class="btn bare" href="#/jobs/${a.job}">See the job</a></div>
     ${more ? restOfApplication(a, more) : `<p class="fetching soft">Fetching the rest</p>`}</section></div>`;
 }
 function restOfApplication(a, more) {
@@ -282,7 +286,7 @@ function comingUp() {
       .sort((a, b) => urgency(a) - urgency(b)),
     open_ = all.filter((a) => !isOver(a) && !["yes", "preparing"].includes(a.stage)).length;
   const row = (a) =>
-    `<li class="it"><div><b class="due">${nextWords(a)}</b><br><a href="${wayTo(a)}">${esc(a.title)}${a.company ? `, ${esc(a.company)}` : ""}</a></div>${a.next?.what === "how_was_it" ? `<button class="btn" data-do="appstage" data-id="${a.id}">Say how it went</button>` : ""}</li>`;
+    `<li class="it"><div><b class="due">${nextWords(a)}</b><br><a href="${wayTo(a)}">${esc(a.title)}${a.company ? `, ${esc(a.company)}` : ""}</a></div>${talkButton(a)}</li>`;
   return `<section class="card coming"><div class="between"><h2>${soon.length ? "Coming up" : "Your applications"}</h2><a href="#/applied">${soon.length ? "All applications" : "See them all"}</a></div>
     ${soon.length ? `<ul class="rows">${soon.slice(0, 5).map(row).join("")}</ul>` : ""}<p class="soft">${open_ ? `${plural(open_, "application")} still open.` : "None is open right now."} <button class="link" data-do="appadd">I applied elsewhere</button></p></section>`;
 }

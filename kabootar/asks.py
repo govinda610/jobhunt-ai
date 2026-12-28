@@ -7,6 +7,10 @@ from jh.shared import UsageError, open_db
 ASKS = {
     "company": "The person wants to know more about the company {name} (jh company {id}). Load the company-intel skill and make its card now, or bring it up to date, for the roles they want. "
                "They read it on its page in the app: say nothing in the chat.",
+    "brief": "The person asks for the brief for their next round: application {id}, {title} at {company}. Load the interview-offer skill and do its section A now; `jh app show {id} --json` says which "
+             "round it is and in which folder its file goes. They read it on its page in the app: say nothing in the chat.",
+    "debrief": "The person just said in the app how their interview went: application {id}, {title} at {company}. `jh app show {id} --json` has it, with the file of their words. Load the interview-offer "
+               "skill and do steps 9 and 10. Don't write another debrief, and don't ask how it went.",
 }
 ABOUT_A_COMPANY = ("company",)
 

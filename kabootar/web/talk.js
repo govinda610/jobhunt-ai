@@ -219,6 +219,10 @@ function placeOf(hash) {
     const job = jobById(id);
     return job ? ["Job", `${job.title}, ${job.company}`, `Fit ${job.fit} out of 100`] : null;
   }
+  if (["applied", "round"].includes(top) && id) {
+    const a = D.tracked.find((x) => String(x.id) === id);
+    return a ? [top === "round" ? "Interview" : "Application", `${a.title}, ${a.company || "company not known"}`, nextWords(a) || STAGE[a.stage]] : null;
+  }
   if (top === "company" && id) return ["Company", D.jobs.find((job) => String(job.companyId) === id)?.company || COMPANY.get(id)?.name || "What I know about them", ""];
   if (top === "people") return ["People", "Who to write to next", "And who posted an opening"];
   if (top === "browser") return ["Browser", "Your browser", "See it live, click and type in it"];

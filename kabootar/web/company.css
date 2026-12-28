@@ -7,3 +7,6 @@
 .scores { display: grid; gap: 12px; margin-bottom: 12px; } .scores li { display: grid; grid-template-columns: 3.4rem minmax(0, 1fr); gap: 14px; align-items: start; } .score { font: 400 1.9rem/1.1 var(--display); } .scores span { display: block; }
 .sourced { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 @media (min-width: 1100px) { .pairs { display: grid; grid-template-columns: 1fr 1fr; column-gap: 48px; align-items: start; } }
+/* the brief for an interview: read on a phone, on the way there */
+.round .when { font-size: 1.25rem; margin: 14px 0; } .round .when b { background: var(--need); border-radius: 6px; padding: 4px 12px; } .round .when + p { margin-bottom: 14px; } .round .need { max-width: 72ch; padding: 10px 0; border-bottom: 1px solid var(--line); } .round .said { white-space: pre-line; max-width: 72ch; } .round .part-asked .told { margin-top: 10px; }
+.round .brief { margin-top: 20px; } .appform .picks.three { display: grid; grid-template-columns: repeat(3, 1fr); } .appform .between .btn { min-height: 44px; } .appform .between { align-items: center; margin-bottom: 8px; }

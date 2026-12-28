@@ -38,6 +38,8 @@ Do not record the names of reviewers or interviewers. Record themes and counts.
    `ws news "NAME funding" --days year`. Keep dated items only, with the outlet name.
 8. **Employer type.** One of product, GCC, services, consultancy/staffing, startup. Set it:
    `jh company set "NAME" employer_type=TYPE card_path=companies/SLUG.md`.
+   The app shows the card on the company's page (`#/company/ID`): keep the template's headings, one fact a line, and end
+   each line about reviews with (role, city, month year, source), so what is close to the person's role comes first.
 9. **Verdict.** Write the one-line verdict and the red flags (or "none found") at the top of the card. Keep the
    card to one screen; move long quotes to `companies/<slug>-sources.md`.
 10. **Refresh.** Before an interview, redo steps 2, 5 and 7 and update the card date.

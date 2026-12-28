@@ -13,7 +13,7 @@ from datetime import timedelta
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from jh import applications, cdp, cmd_app, cmd_network, cmd_people, prefs, remote, resume, templating, vetting
+from jh import applications, cdp, cmd_app, cmd_network, cmd_people, prefs, remote, resume, rounds, templating, vetting
 from jh import jobs_store as jobs_store
 from jh.shared import UsageError, open_db
 from jh.timeutil import iso, utc_now
@@ -341,7 +341,9 @@ def change_application(home, asked):
         elif act == "note" and note:
             changed = applications.note(conn, app_id, note)
         elif act == "undo":
-            changed = applications.undo(conn, int(asked["event"]))
+            changed = rounds.take_back(home, applications.undo(conn, int(asked["event"])))
+        elif act == "went":
+            changed = rounds.debrief(conn, home, app_id, asked["went"], asked["next"], when=when, said=str(asked.get("said") or "")[:8000])
         elif act == "sent":
             changed = applications.sent(conn, int(asked["job"]), "person")
         elif act == "add":

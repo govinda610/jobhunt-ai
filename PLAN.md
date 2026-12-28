@@ -244,7 +244,8 @@ jh app new|add|stage|note|undo|show|list  the applications: each stage with its 
                                          `add` is one the person sent elsewhere; `undo` takes a wrong reading back
 jh mail --wake                           records the plain mails of boards and application systems ("we got it", "it was viewed") without a model
                                          (jh/mailstatus.py), and wakes the bot for the other mails about work
-jh due [--wake]                          follow-ups, assessments, interviews, offer deadlines, people to get back to, nudges due today
+jh app debrief ID --went --next          how a round went: debrief-round-N.md, and the application moved on (jh/rounds.py)
+jh due [--wake | --briefs --wake]                          follow-ups, assessments, interviews, offer deadlines, people to get back to, nudges due today
 jh contact add|import|find|path JOB      people; import = LinkedIn export + Google contacts; path = best people for a job
 jh gig ...                               freelance pipeline incl. invoice fields and payment status
 jh comp FILE|ARGS [--country X]          CTC -> year-1 cash, steady cash, in-hand monthly (India new regime; abroad: net)
@@ -341,6 +342,7 @@ cheap model (`--model`), the main bot on a strong one. Times are converted to th
 | recheck | daily 05:00 | `--run "jh verify --due"` | a shortlisted or applied job closed since it was found |
 | inbox | every 30 min | `--run` gws check for unread job mail | job mail arrives |
 | due | daily 09:30 | `--run "jh due --wake"` | follow-ups, assessments, offer deadlines |
+| interview-brief | 07:00, 18:00 | `--run "jh due --briefs --wake"` | an interview in the next 36 hours has no brief yet |
 | morning-brief | daily 08:30 | `--note` | always: 5 jobs worth acting on (each with its people path; count set in preferences), people actions, approvals, today's interviews |
 | digest | daily 19:00 | `--note` | always: 5-line summary + approvals waiting |
 | gigs | every 6 h | `--run "jh scan --freelance --wake-if 1"` | a good gig appears |
@@ -682,7 +684,7 @@ plus custom pages the agent writes for one-off needs (a relocation comparison, a
 (approve, choose, comment) wake the bot immediately.
 
 **Now also: the app, Kabootar** (`kabootar/`, 2026-12-27). A pigeon carries your letters, and nothing flies without your yes. Installable
-on phone, tablet and laptop. Pages: Today, Jobs, Applied (every application: what needs the person first, then by stage; on a phone it opens from Today), People (each with a page of their own), Approve, Documents, Chat (the same conversation as Telegram), settings. Everything the bot
+on phone, tablet and laptop. Pages: Today, Jobs, Applied (every application: what needs the person first, then by stage; on a phone it opens from Today), People (each with a page of their own), a page for each company (`company.py`: the card, ratings, pay, people, jobs; Follow and Never show me set its tier), a page for each interview (`interview.py`: the brief, then "How did it go?"), Approve, Documents, Chat (the same conversation as Telegram), settings. Everything the bot
 wrote can be corrected where it is shown. Sign-in: email and password, Google, Telegram; people come in by invite, and their account, browser
 and bot are made by `deploy/person.sh` in under a minute. The first visit is six questions, saved as they are answered.
 - `kabootar/` runs as its own Unix user: `web.py` (pages, API), `ledger.py` (approvals), `gate.py` (the bots' socket), `telegram.py`,

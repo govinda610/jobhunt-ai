@@ -150,6 +150,10 @@ function lookAt() {
         hash: `#/applied/${a.id}`,
       };
   }
+  if (top === "round" && D.tracked.some((a) => String(a.id) === id)) {
+    const a = D.tracked.find((x) => String(x.id) === id);
+    return { name: `Interview, ${a.company || a.title}`, ref: `the interview of application ${a.id}`, hash: `#/round/${a.id}` };
+  }
   if (top === "company" && id) {
     const c = COMPANY.get(id);
     if (c) return { name: c.name, ref: `company ${c.id}`, hash: `#/company/${c.id}` };
