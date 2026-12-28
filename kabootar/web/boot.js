@@ -18,11 +18,11 @@ function load_(names) {
   return Promise.all(last);
 }
 /* asked for before the painted city is, or on a slow line they wait behind all its pictures */
-function askFor(names) {
+function preload(names) {
   for (const name of names)
     document.head.append(Object.assign(document.createElement("link"), { rel: "preload", as: "script", href: `/${name}.js?v=${BUILD}` }));
 }
-async function everything() {
+async function fetchAll() {
   const answer = await fetch("/api/all", { headers: { Accept: "application/json" }, priority: "high" });
   if (answer.status === 401) return (await Last.forget(), location.replace("/in"), new Promise(() => {}));
   const all = await answer.json();
@@ -88,9 +88,9 @@ const Last = {
     const again = sessionStorage.getItem("kb.again"), // what was kept a moment ago is the newest there is
       last = Last.known();
     sessionStorage.removeItem("kb.again");
-    const all = again ? last.then((known) => known || everything()) : everything();
+    const all = again ? last.then((known) => known || fetchAll()) : fetchAll();
     all.catch(() => {}); // looked at below
-    askFor([...CITY_FILES, ...APP_FILES]);
+    preload([...CITY_FILES, ...APP_FILES]);
     await load_(CITY_FILES);
     Intro.play();
     const slow = setTimeout(() => say('<p class="waking card">Waking the pigeons</p>'), 1800),

@@ -82,6 +82,8 @@ const live = () =>
   waiting()
     .filter((x) => !old(x))
     .sort((a, b) => ready(b) - ready(a) || b.asked - a.asked);
+/* what they can say yes to now: the one count, wherever it is shown */
+const forYou = () => live().filter(ready);
 const decidedOf = (yes) => D.items.filter((x) => (yes ? ["approved", "done"] : ["rejected"]).includes(x.state)).sort((a, b) => b.at - a.at);
 const appsFor = (job) => D.apps.get(job.id) || [];
 const sentFor = (job) => appsFor(job).find((x) => ["approved", "done"].includes(x.state));
@@ -124,7 +126,7 @@ const UNDER = { add: "jobs", sent: "today", me: "", site: "" };
 function nav() {
   const page = location.hash.split("/")[1] || "today",
     on = inCanvas() ? "chat" : (UNDER[page] ?? page),
-    n = live().length,
+    n = forYou().length,
     news = unreadCount();
   const badge = (k) =>
     k === "approve" && n
@@ -134,7 +136,7 @@ function nav() {
         : "";
   $("#nav").innerHTML = `<div class="wrap"><a class="brand" href="#/today">Kabootar</a>
     <div class="tabs row">${NAV.map(([k, t]) => `<a class="to ${k === "docs" ? "not-p" : ""}" href="#/${k}" ${on === k ? 'aria-current="page"' : ""}>${icon(k)}<span>${t}</span>${badge(k)}</a>`).join("")}</div>
-    <div class="end"><button class="ask-open" data-do="ask" aria-expanded="${document.body.classList.contains("asking")}" aria-keyshortcuts="Control+J Meta+J" title="Ask me about what you see (Ctrl or Cmd + J)">${icon("chat")}<span>Ask</span></button><button data-do="find" aria-label="Search">${icon("search")}</button>
+    <div class="end"><button class="ask-open" data-do="ask" aria-expanded="${document.body.classList.contains("asking")}" aria-keyshortcuts="Control+J Meta+J" aria-label="Chat beside this page" title="Chat beside this page (Ctrl or Cmd + J)" ${onChatPage() ? "hidden" : ""}>${icon("chat")}<span>Chat here</span></button><button data-do="find" aria-label="Search">${icon("search")}</button>
       <a class="to only-p" href="#/docs" aria-label="Documents" ${page === "docs" ? 'aria-current="page"' : ""}>${icon("docs")}</a>
       <button class="not-p" data-do="places" aria-label="The painted city: ${City.name}" title="Change the painted city">${icon("place")}</button>
       <button data-do="night" aria-label="${City.dark ? "Make it day" : "Make it night"}">${icon(City.dark ? "day" : "night")}</button>
@@ -142,11 +144,8 @@ function nav() {
 }
 
 /* ---------- pieces ---------- */
-const COLOURS = new Map();
-function colour(company) {
-  if (!COLOURS.has(company)) COLOURS.set(company, COLOURS.size % 6);
-  return `c${COLOURS.get(company)}`;
-}
+/* from the name itself, so a company keeps its colour */
+const colour = (company) => `c${[...company].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)) % 9973, 7) % 6}`;
 function initials(company) {
   const words = company
     .replace(/[^\p{L}\p{N} ]/gu, "")
@@ -181,7 +180,7 @@ const inTheWorks = () =>
     )
     .join("");
 function today() {
-  const front = live().filter(ready),
+  const front = forYou(),
     back = live().filter((x) => !ready(x)),
     asleep = waiting().filter(old).length;
   (SMALL() ? todayOnPhone : todayWide)(front, back, asleep, `${count(back.length)} ${back.length === 1 ? "has" : "have"} no letter yet`);
@@ -326,7 +325,7 @@ function delivered() {
 }
 /* the ones that ran out of time sleep on a parapet; others live on the roofs and the pavement, on every page */
 function residents() {
-  const asleep = onWires() > 6 && live().filter(ready).length > 6 ? 0 : waiting().filter(old).length, // a second wire hangs where they sleep
+  const asleep = onWires() > 6 && forYou().length > 6 ? 0 : waiting().filter(old).length, // a second wire hangs where they sleep
     spots = City.spots,
     nap = $("#nap"),
     page = location.hash.split("/")[1] || "today",
@@ -585,8 +584,15 @@ function formView(app) {
     })
     .join("")}</div>`;
 }
-const gapWords = (n) =>
-  n ? `${count(n)} ${n === 1 ? "answer only you know is" : "answers only you know are"} missing.` : "What you see is what gets sent.";
+/* what is missing, by name, beside the button that waits for it: a tap goes there */
+function gapWords(app) {
+  if (filling(app)) return `I'm filling in the form. ${S.tab === "browser" ? "" : '<button class="btn" data-tab="browser">Watch</button>'}`;
+  const missing = gaps(app),
+    named = missing.slice(0, missing.length > 3 ? 2 : 3);
+  return missing.length
+    ? `Missing: ${named.map((field) => `<button class="link" data-do="gap" data-field="${field.id}">${esc(cut(field.q, 34))}</button>`).join(", ")}${missing.length > named.length ? ` and ${missing.length - named.length} more` : ""}`
+    : "What you see is what gets sent.";
+}
 /* the posting beside an application: fetched when it is looked at */
 function postingIn(job) {
   if (job.text || !jobById(job.id)) return esc(job.text || "I don't have the text of this one.");
@@ -611,10 +617,7 @@ function appView(app) {
       : tab === "posting"
         ? `<div class="prose" id="itsposting">${postingIn(job)}</div>`
         : tab === "browser"
-          ? browserPane(
-              app.goesTo || job.url,
-              `Open the application form for request ${app.id} in my browser and fill in every answer as it stands now. Don't submit.`,
-            )
+          ? browserPane(app.goesTo || job.url)
           : `${tab === "letter" ? `<div class="checkme"><p class="small soft">${CHECK_ME}</p>${oddIn(D.docs[`letter-${app.id}`].data.p.join(" "))}</div>` : ""}<div id="embed" data-doc="${docs.find(([k]) => k === tab)[2]}"></div>`;
   const best = (job.parts || [])
     .filter((p) => p.got === p.of)
@@ -625,7 +628,7 @@ function appView(app) {
       <div><dt>Until</dt><dd>${old(app) ? `It fell asleep on ${day(app.expires)}.` : `${day(app.expires)}. Then it falls asleep and nothing is sent.`}</dd></div></dl>
       <ol class="steps" aria-label="Progress">${STEPS.map((s, i) => `<li class="${i < 3 ? "done" : i === 3 ? "now" : ""}" ${i === 3 ? 'aria-current="step"' : ""}>${s}</li>`).join("")}</ol>${small ? "" : formView(app)}</section>
     <section class="card ${tab === "form" ? "" : "proof"} ${tab === "browser" ? "live" : ""}" data-keep="${tab}-${app.id}"><div class="chips" role="tablist">${tabs.map(([k, t]) => `<button class="chip" role="tab" data-tab="${k}" aria-selected="${tab === k}">${t}</button>`).join("")}</div>${beside}</section>
-    <div class="dock card">${yesButton(app, "Approve and apply", missing)}<button class="btn" data-do="no" data-id="${app.id}">Skip</button><button class="btn bare" data-do="byhand" data-id="${app.id}">I sent it myself</button><span class="grow" id="gap">${old(app) ? "" : gapWords(missing) + oddOf(app)}</span>${perch(app)}${old(app) ? "" : signLine(app)}</div></div>`;
+    <div class="dock card">${yesButton(app, "Approve and apply", missing)}<button class="btn" data-do="no" data-id="${app.id}">Skip</button><button class="btn bare" data-do="byhand" data-id="${app.id}">I sent it myself</button><span class="grow" id="gap">${old(app) ? "" : gapWords(app) + oddOf(app)}</span>${perch(app)}${old(app) ? "" : signLine(app)}</div></div>`;
 }
 const emptyApp = (
   app,

@@ -4,13 +4,13 @@
 /* ---------- small windows ---------- */
 let undoTimer,
   toastStays = false; // a toast belongs to the page it appeared on, unless the page itself was changed by the same act
-function toast(text, undo, label = "Undo", stay = false, ms = undo ? 15000 : 7000, more = null) {
+function toast(text, undo, label = "Undo", stay = false, ms = undo ? 15000 : 7000, more = []) {
   toastStays = stay;
   $("#toast").innerHTML =
-    `<div><span>${esc(text)}</span>${more ? `<button class="btn">${more[0]}</button>` : ""}${undo ? `<button class="btn">${label}</button>` : ""}</div>`;
+    `<div class="${more.length ? "many" : ""}"><span>${esc(text)}</span>${more.map(([name]) => `<button class="btn">${name}</button>`).join("")}${undo ? `<button class="btn">${label}</button>` : ""}</div>`;
   clearTimeout(undoTimer);
   const clear = () => ($("#toast").innerHTML = "");
-  [more?.[1], undo].filter(Boolean).forEach((act, i) => {
+  [...more.map(([, act]) => act), undo].filter(Boolean).forEach((act, i) => {
     $$("#toast button")[i].onclick = () => {
       clear();
       act();
@@ -35,18 +35,13 @@ function places() {
     <form id="town"><label for="from"><b>Where are you from?</b></label><div class="row tight"><input type="text" id="from" placeholder="Pune, Lucknow, Kochi" autocomplete="off"><button class="btn">Find the nearest</button></div><p class="small soft" id="near" role="status">I'll pick the painted city closest to home.</p></form>
     <div><b>Time of day</b><div class="chips">${chip("clock", "Follow the sun")}${chip("day", "Always day")}${chip("night", "Always night")}</div></div><div class="row"><button class="btn go" data-do="close">Done</button></div></div>`);
 }
-const REASONS = ["Too senior for me", "Too junior for me", "Wrong kind of work", "The company", "The pay", "The place", "Something else"];
-const notMe = (jobs) =>
-  sheet(
-    `<div class="stack"><h2 id="sheet-title">What's wrong with ${jobs.length > 1 ? "them" : "it"}?</h2><p class="soft">I learn from this, and rank jobs like it lower.</p><div class="row">${REASONS.map((t) => `<button class="btn" data-why="${t}" data-ids="${jobs.map((job) => job.id).join()}">${t}</button>`).join("")}</div><div class="row"><button class="btn bare" data-do="close">Cancel</button></div></div>`,
-  );
-function sayWhy(jobs, why) {
-  close();
+/* why a job is not for them: one tap, kept where the bot and its judge read it (profile/lessons.md) */
+const REASONS = ["Too senior", "Too junior", "Wrong kind of work", "The company", "The pay", "The place"];
+const sayWhy = (jobs, why, undo) =>
   Promise.all(jobs.map((job) => api("job", { id: job.id, act: "no", why }))).then(
-    () => toast(`Noted: ${why.toLowerCase()}. I'll rank jobs like ${jobs.length > 1 ? "them" : "it"} lower.`),
+    () => toast(`Noted: ${lower(why)}. I judge jobs like ${jobs.length > 1 ? "these" : "this"} with that in mind.`, undo),
     (error) => toast(error.message),
   );
-}
 /* everything by its name: at once in what the app has, then in everything ever found and everyone known */
 function find() {
   sheet(
@@ -133,11 +128,9 @@ function docsPage(id) {
   $("#main").innerHTML =
     `<div class="wrap all"><section class="card"><h1>No resume yet</h1><p>Send me any CV you have, PDF or Word. I turn it into one you can edit here.</p><input type="file" id="file" accept=".pdf,.docx,.txt,.md" hidden><div class="row after"><label class="btn go" for="file">Choose a file</label></div><p class="small" id="cvsay" role="status"></p></section></div>`;
 }
-const docRow = (doc) =>
-  `<li><a href="#/docs/${doc.id}" ${doc.id === DOC ? 'aria-current="true"' : ""}><b>${esc(doc.name)}</b><span class="soft small">${doc.kind === "letter" ? "Letter" : "Resume"}</span></a></li>`;
 const docMenu = () =>
-  sheet(`<div class="stack"><h2 id="sheet-title">${esc(D.docs[DOC].name)}</h2><div class="row"><button class="btn" data-do="versions">History</button><button class="btn" data-do="word">Word file</button>${D.docs[DOC].event ? "" : `<button class="btn" data-do="looks">Design</button><button class="btn" data-do="copydoc">Make a copy</button>`}<button class="btn" data-do="chatdoc">Ask me about it</button></div>
-    <h3>All documents</h3><ul class="rows">${Object.values(D.docs).map(docRow).join("")}</ul><div class="row"><input type="file" id="file" accept=".pdf,.docx,.txt,.md" hidden><label class="btn" for="file">Add a CV</label><button class="btn bare" data-do="close">Close</button></div><p class="small" id="cvsay" role="status"></p></div>`);
+  sheet(`<div class="stack"><h2 id="sheet-title">${esc(D.docs[DOC].name)}</h2><div class="row"><button class="btn" data-do="versions">History</button><button class="btn" data-do="word">Word file</button>${D.docs[DOC].event ? "" : `<button class="btn" data-do="looks">Design</button><button class="btn" data-do="copydoc">Make a copy</button>`}<input type="file" id="file" accept=".pdf,.docx,.txt,.md" hidden><label class="btn" for="file">Add a CV</label></div>
+    <div class="row"><button class="btn bare" data-do="close">Close</button></div><p class="small" id="cvsay" role="status"></p></div>`);
 const lookSheet = () =>
   sheet(
     `<div class="stack"><h2 id="sheet-title">Pick a design</h2><p class="soft">Only the look changes. Your words stay.</p><div class="looks">${D.looks.map((look) => `<button data-look="${look.id}" aria-pressed="${D.docs[DOC].look === look.id}">${look.picture ? `<img src="/api/look/${look.id}" alt="" loading="lazy">` : `<span class="mine">Yours</span>`}<b>${esc(look.name)}</b><span class="small soft">${esc(look.about)}</span></button>`).join("")}</div><div class="row"><button class="btn" data-do="close">Close</button></div></div>`,
@@ -299,7 +292,6 @@ const DO = {
     say(`Find someone at ${job.company} who could refer me for job ${job.id}, ${job.title}, and tell me who and why.`);
   },
   chatjob: () => openAsk(),
-  chatdoc: () => ($("#sheet").open && close(), openAsk()),
   ask: () => (Ask.open && !Ask.min && !onChatPage() ? closeAsk() : openAsk()),
   askchat() {
     const passage = PICK?.text.trim();
@@ -366,6 +358,12 @@ const DO = {
   },
   versions: history_,
   docmenu: docMenu,
+  gap(d) {
+    if (!$(`#f-${d.field}`)) $('[data-tab="form"]')?.click(); // on a phone the form is a tab
+    $(`#f-${d.field}`)?.scrollIntoView({ block: "center" });
+    $(`#f-${d.field}`)?.focus({ preventScroll: true });
+  },
+  fill: () => fillForm(itemById(location.hash.split("/")[2])),
   looks: lookSheet,
   word: takeWord,
   copydoc() {
@@ -481,7 +479,6 @@ document.addEventListener("click", (e) => {
     if (chosen) strip.scrollLeft = chosen.offsetLeft - strip.offsetLeft - 40;
     return;
   }
-  if (d.why) return sayWhy(d.ids.split(",").map(jobById), d.why);
   if (d.show && button.tagName === "BUTTON") return showSide(d.show);
   if (d.line !== undefined) return editLine(d.line);
   if (d.sky) return (City.sky(d.sky), $$("[data-sky]").forEach((x) => x.setAttribute("aria-pressed", x === button)));
@@ -616,7 +613,7 @@ document.addEventListener("input", (e) => {
     const n = gaps(app).length;
     if (!old(app)) {
       $('[data-do="yes"]').disabled = !!n;
-      $("#gap").innerHTML = gapWords(n) + oddOf(app);
+      $("#gap").innerHTML = gapWords(app) + oddOf(app);
     }
     box.classList.toggle("need", !t.value.trim() && !field.optional);
     $(".from", box).innerHTML = fromLine(app, field);

@@ -7,7 +7,7 @@ function put(o, p, v) {
   const c = structuredClone(o),
     ks = p.split("."),
     last = ks.pop();
-  ks.reduce((x, k) => x[k], c)[last] = v;
+  ks.reduce((x, k) => (x[k] ??= {}), c)[last] = v;
   return c;
 }
 /* ---------- saving: one change after the other, each on top of the version the server has ---------- */
@@ -55,6 +55,7 @@ const NEW = {
   skills: { name: "", keywords: [] },
   education: { studyType: "", area: "", institution: "", startDate: "", endDate: "" },
   certificates: { issuer: "", name: "" },
+  "basics.profiles": { network: "", url: "" },
 };
 const drop = (path, what) =>
   `<button class="drop" data-drop="${path}" aria-label="Remove ${esc(what || "this one")}" title="Remove">&times;</button>`;
@@ -70,6 +71,7 @@ const PARTS = [
       bits(
         [`work.${i}.position`, w.position, "Job title"],
         [`work.${i}.name`, w.name, "Company"],
+        [`work.${i}.location`, w.location, "Place"],
         [`work.${i}.startDate`, w.startDate, "Start"],
         [`work.${i}.endDate`, w.endDate, "End, or empty if now"],
       ) + lines(`work.${i}.highlights`, w.highlights, w.name || "New job"),
@@ -98,6 +100,7 @@ const PARTS = [
         [`education.${i}.studyType`, e.studyType, "Degree"],
         [`education.${i}.area`, e.area, "Subject"],
         [`education.${i}.institution`, e.institution, "School"],
+        [`education.${i}.location`, e.location, "Place"],
         [`education.${i}.startDate`, e.startDate, "Start"],
         [`education.${i}.endDate`, e.endDate, "End"],
       ) + (e.summary ? blk(`education.${i}.summary`, e.summary, "Note") : ""),
@@ -116,10 +119,23 @@ function writeSide(k) {
       d.p.map((text, i) => blk(`p.${i}`, text, `Letter, paragraph ${i + 1}`)).join("") +
       `<button class="link add" data-line-add="p">Add a paragraph</button>`
     );
-  const b = d.basics;
+  const b = d.basics,
+    home = b.location || {};
   return (
     bits(["basics.name", b.name, "Name"], ["basics.label", b.label, "Headline"]) +
     bits(["basics.email", b.email, "Email"], ["basics.phone", b.phone, "Phone"], ["basics.url", b.url, "Website"]) +
+    bits(["basics.location.city", home.city, "City"], ...(home.region ? [["basics.location.region", home.region, "State"]] : []), [
+      "basics.location.countryCode",
+      home.countryCode,
+      "Country",
+    ]) +
+    (b.profiles || [])
+      .map(
+        (link, i) =>
+          `<div class="part">${drop(`basics.profiles.${i}`, link.network)}${bits([`basics.profiles.${i}.network`, link.network, "Site"], [`basics.profiles.${i}.url`, link.url, "Link"])}</div>`,
+      )
+      .join("") +
+    `<button class="link add" data-add="basics.profiles">Add a link</button>` +
     `<h2>Summary</h2>${blk("basics.summary", b.summary || "", "Two or three sentences about you")}` +
     PARTS.map(
       ([key, title, add, show]) =>
@@ -147,13 +163,17 @@ function changeParts(k, why, change, focus) {
 const addPart = (k, key) =>
   changeParts(
     k,
-    `Added to ${key}`,
-    (d) => (d[key] ??= []).push(structuredClone(NEW[key])),
-    `${key}.${(docData(k)[key] || []).length}.${{ work: "position", education: "studyType", certificates: "issuer" }[key] || "name"}`,
+    `Added to ${key.split(".").at(-1)}`,
+    (d) => {
+      const [last, ...above] = key.split(".").reverse(),
+        parent = above.length ? at(d, above.reverse().join(".")) : d;
+      (parent[last] ??= []).push(structuredClone(NEW[key]));
+    },
+    `${key}.${(at(docData(k), key) || []).length}.${Object.keys(NEW[key])[0]}`,
   );
 const dropPart = (k, path) => {
-  const [key, i] = path.split(".");
-  changeParts(k, "Removed a part", (d) => d[key].splice(+i, 1));
+  const list = path.slice(0, path.lastIndexOf("."));
+  changeParts(k, "Removed a part", (d) => at(d, list).splice(+path.slice(list.length + 1), 1));
   toast("Removed.", () => undoDoc(k));
 };
 function addLine(k, path, after = Infinity) {
@@ -184,6 +204,13 @@ async function undoDoc(k) {
   if (DOC === k) route();
   return back.undone;
 }
+/* every document by name, beside the open one; on a narrow screen a row above it */
+const shelf = (k) =>
+  Object.keys(D.docs).length > 1
+    ? `<nav class="shelf card" aria-label="All documents"><ul>${Object.values(D.docs)
+        .map((doc) => `<li><a href="#/docs/${doc.id}" ${doc.id === k ? 'aria-current="page"' : ""}>${esc(doc.name)}</a></li>`)
+        .join("")}</ul></nav>`
+    : "";
 let DOC = null;
 function mountDoc(k, el, full) {
   DOC = k;
@@ -200,10 +227,11 @@ function mountDoc(k, el, full) {
   el.innerHTML = `<div class="${full ? "doc" : ""}"><div class="tools ${full ? "card" : ""}">${full ? `<h1>${esc(doc.name)}<span>${note}</span></h1>` : ""}
       <div class="chips only-s">${sides.map(([v, t]) => `<button class="chip" data-show="${v}" aria-pressed="${S.show === v}">${t}</button>`).join("")}</div>
       <button class="btn bare" data-do="undo" ${doc.past.length ? "" : "disabled"}>${icon("undo")}Undo</button>
-      ${full ? `<button class="btn bare not-p" data-do="versions">History</button><button class="btn bare" data-do="docmenu">More</button><button class="btn bare not-p" data-do="chatdoc">Ask me</button>` : `<button class="btn bare" data-do="versions">History</button>`}</div>
-    <div class="panes" data-show="${S.show}"><div class="write">${full ? pg("pencil", "clerk") : ""}<div class="in card">${writeSide(k)}</div></div>
+      ${full ? `<button class="btn bare not-p" data-do="versions">History</button><button class="btn bare" data-do="docmenu">More</button>` : `<button class="btn bare" data-do="versions">History</button>`}</div>
+    ${full ? shelf(k) : ""}<div class="panes" data-show="${S.show}"><div class="write">${full ? pg("pencil", "clerk") : ""}<div class="in card">${writeSide(k)}</div></div>
       <div class="sheetwrap"><p class="small" id="pdf-state"></p><div class="fitpage"></div></div></div></div>`;
   $$(".blk", el).forEach((b) => (b.dataset.doc = k));
+  $(".shelf [aria-current]", el)?.scrollIntoView({ block: "nearest", inline: "center" });
   drawPage();
   const last = doc.past.at(-1);
   if (last?.why === "I changed it" && (local("botseen")?.[k] || 0) < last.at) botChanged(k, last, el);

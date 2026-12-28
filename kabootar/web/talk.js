@@ -80,7 +80,15 @@ function chatList() {
 }
 const shown = () => chatList().filter((chat) => !(Talk.meta[chat.id]?.gone >= chat.n));
 const cut = (text, n) => (text.length > n ? `${text.slice(0, n - 1).trimEnd()}...` : text);
-const bare = (text = "") => text.replace(LOOKING, "").replace(/\s+/g, " ").trim();
+/* a line as a preview: only its words, without the marks of a link, a list or bold text */
+const bare = (text = "") =>
+  text
+    .replace(LOOKING, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s*(#{1,6}|[-*>]|\d+\.)\s+/gm, "")
+    .replace(/\*\*|__|`/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 function chatName(id, chat) {
   if (id === TG) return "Telegram";
   if (id === MAIN) return "Kabootar's own notes";

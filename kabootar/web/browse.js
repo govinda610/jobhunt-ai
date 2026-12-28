@@ -3,16 +3,16 @@
    in a form there; the last Submit is always the person's: their yes (Approve and apply), or their own click.
    One row on top, the picture takes the rest. On a laptop you click in the picture and type, as in any browser; on a phone a
    box under the picture brings up the keyboard. */
-const Browse = { url: "", bot: "", follow: true, mine: false, went: "", offered: false, opened: new Set(), thanked: new Set() }; // bot: the tab it works in; mine: the person took over
+const Browse = { url: "", bot: "", follow: true, mine: false, went: "", offered: false, opened: new Set(), thanked: new Set(), filling: "" }; // bot: the tab it works in; mine: the person took over; filling: the application I was asked to fill in
 const LOOKS_SENT =
   /thank[- _]?you|application[- _](?:received|submitted|sent|complete)|successfully[- _](?:applied|submitted)|\/(?:confirmation|success|submitted)\b/i;
 const bareUrl = (url) => url.replace(/^https:\/\//, ""); // the row is short
-function browserPane(form, ask) {
+function browserPane(form) {
   Site.big = SMALL() ? 1 : 0; // on a phone the page is shown large, and scrolls
   const key = (k, name) => `<button type="button" class="btn" data-key="${k}">${name}</button>`;
   return `<div class="browser"><div class="bbar"><button class="btn bare" data-site="back" aria-label="Back" title="Back">${icon("back")}</button>
       <form id="goto"><input type="text" id="where" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Type a web address" aria-label="Web address" value="${esc(bareUrl(Browse.url))}"></form>
-      <span id="btabs"></span>${form ? `<button class="btn" data-do="openform" data-url="${esc(form)}" ${form === Browse.url ? "hidden" : ""}>Open the form</button>` : ""}${form && ask ? `<button class="btn go" data-say="${esc(ask)}">Fill it in for me</button>` : ""}
+      <span id="btabs"></span>${form ? `<button class="btn" data-do="openform" data-url="${esc(form)}" ${form === Browse.url ? "hidden" : ""}>Open the form</button>` : ""}${form ? `<button class="btn go" data-do="fill">Fill it in for me</button>` : ""}
       <button class="btn bare" data-site="big">${BIGGER[Site.big]}</button></div>
     <p class="small warn" id="otherpage" role="status" hidden>This page isn't the form of this application.</p>
     <div class="screen ${Site.big ? "big" : ""}" style="--zoom: ${ZOOM[Site.big]}" tabindex="0" role="application" aria-label="Your browser. Click in the picture, then type."><p class="empty">Looking at your browser</p></div>

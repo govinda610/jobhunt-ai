@@ -814,12 +814,12 @@ function turnDown(jobs, why = "") {
     if (onJobs()) (paintList(), jobs.length === 1 && !SMALL() && toJob(jobs[0]));
   };
   toast(
-    `${jobs.length > 1 ? plural(jobs.length, "job") : jobs[0].company} turned down${why ? `: ${why.toLowerCase()}` : ""}.`,
+    `${jobs.length > 1 ? plural(jobs.length, "job") : jobs[0].company} turned down${why ? `: ${why.toLowerCase()}` : ". Why"}${why ? "." : "?"}`,
     undo,
     "Undo",
     true,
     15000,
-    why ? null : ["Say why", () => notMe(jobs)],
+    why ? [] : REASONS.map((reason) => [reason, () => sayWhy(jobs, reason, undo)]),
   );
 }
 /* to another job of the list, without a new page in the history for each */

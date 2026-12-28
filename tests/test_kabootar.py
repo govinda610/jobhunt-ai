@@ -904,6 +904,21 @@ class DeskTests(Base):
 
 
 class SmallTests(unittest.TestCase):
+    def test_no_two_files_of_the_app_use_one_name(self):
+        """They share one page: a second function of the same name silently replaces the first."""
+        names = {}
+        for file in web.PAGES.glob("*.js"):
+            if file.name not in ("in.js", "worker.js"):  # another page, and another thread
+                for name in re.findall(r"^(?:async )?(?:function|const|let) (\w+)", file.read_text(), re.M):
+                    names.setdefault(name, []).append(file.name)
+        self.assertEqual({name: files for name, files in names.items() if len(files) > 1}, {})
+
+    def test_only_what_can_be_said_yes_to_counts(self):
+        for kind, body, waits in (("message", "Hello", True), ("message", " ", False), ("email_send", None, False), ("apply", '{"fields": [{"q": "Name"}]}', True),
+                                  ("apply", '{"fields": []}', False), ("apply", None, False), ("apply", "[1]", False), ("calendar", None, True)):
+            with self.subTest(kind=kind, body=body):
+                self.assertIs(ledger.ready({"kind": kind, "body": body}), waits)
+
     def test_toml_values_change_in_place(self):
         text = 'top = 1\n\n[search]  # what\nroles = [\n  "A",  # first\n  "B",\n]\npay = 5  # floor\n\n[other]\npay = 9\n'
         changed = workspace.set_toml(text, "search", "roles", ["C"])

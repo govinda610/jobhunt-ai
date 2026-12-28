@@ -103,7 +103,7 @@ async function sendCv(name, bytes) {
     a.years ??= Setup.cv.years;
     a.offered = Setup.cv.roles;
     if (!a.roles?.length) a.roles = a.offered.slice(0, 3); // the closest three, to take away or add to
-    a.places ??= [Setup.cv.city || a.home].filter(Boolean);
+    a.places ??= Setup.cv.city ? [Setup.cv.city] : knownTown(a.home);
     keepSetup();
     await refresh();
     setup();
@@ -114,10 +114,13 @@ async function sendCv(name, bytes) {
   }
 }
 
+const sameTown = (a) => a.places.length === 1 && a.places[0].toLowerCase() === (a.home || "").trim().toLowerCase();
+/* only a town I know is offered as a place to work: anything else would be a guess at what they meant */
+const knownTown = (town = "") => (TOWNS[town.trim().toLowerCase()] ? [cap(town.trim())] : []);
 function wantStep() {
   const a = Setup.answers,
     picks = [...new Map([...(a.roles || []), ...(a.offered || [])].map((role) => [role.toLowerCase(), role])).values()];
-  a.places ??= [a.home].filter(Boolean);
+  a.places ??= knownTown(a.home);
   return card(
     "tie",
     "What would you like to do next?",
@@ -126,7 +129,7 @@ function wantStep() {
       <button class="btn after" data-do="suggest">${picks.length ? "Suggest more jobs" : "Suggest jobs"}</button></div>
      <fieldset><legend>Jobs I look for</legend><div class="picks" id="roles">${picks.map((role) => `<button class="pick" data-role="${esc(role)}" aria-pressed="${(a.roles || []).includes(role)}">${esc(role)}</button>`).join("") || `<p class="soft">None yet. Let me suggest some, or type your own.</p>`}</div>
       <form id="addrole" class="row tight"><input type="text" id="role" placeholder="Type a job title" aria-label="Another job title" autocomplete="off"><button class="btn">Add</button></form></fieldset>
-     <div class="q"><label for="s-places">Where do you want to work?</label><input type="text" id="s-places" data-answer="places" value="${esc((a.places || []).join(", "))}" placeholder="For example: Pune, Mumbai"><label class="switch"><input type="checkbox" data-answer="remote" ${a.remote === false ? "" : "checked"}><span>From home is fine too</span></label></div>
+     <div class="q"><label for="s-places">Where do you want to work?</label><input type="text" id="s-places" data-answer="places" value="${esc((a.places || []).join(", "))}" placeholder="For example: Pune, Mumbai">${sameTown(a) ? `<div class="from">I started with your home town. Add others, or change it.</div>` : ""}<label class="switch"><input type="checkbox" data-answer="remote" ${a.remote === false ? "" : "checked"}><span>From home is fine too</span></label></div>
      <div class="pair"><div class="q"><label for="s-years">Years you've worked</label><input type="text" inputmode="numeric" id="s-years" data-answer="years" value="${a.years ?? ""}">${Setup.cv ? `<div class="from">Counted from your CV. Correct it if I'm off.</div>` : ""}</div>
      <div class="q"><label for="s-pay">Lowest pay a year</label><div class="unit"><input type="text" inputmode="decimal" id="s-pay" data-answer="pay" value="${a.pay ? +(a.pay / 1e5).toFixed(1) : ""}" placeholder="For example: 6"><span>lakh</span></div></div></div>
      <p class="small warn" id="wantsay" role="status"></p>`,
