@@ -469,7 +469,9 @@ class TelegramTests(Base):
             line = http.client.HTTPConnection("127.0.0.1", self.bots_port, timeout=20)
             self.addCleanup(line.close)
             line.request("POST", f"/bot{token}/{method}", body, {"Content-Type": kind})
-            return line.getresponse().status
+            answer = line.getresponse()
+            answer.read()
+            return answer.status
 
         def part(name, value):
             return f'--x\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'
