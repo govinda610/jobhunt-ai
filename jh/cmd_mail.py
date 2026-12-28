@@ -1,5 +1,6 @@
 """The person's mail, read only, for the two things that can't wait for someone to look: `jh code SITE` gives the code or sign-in
-link a site just sent, and `jh mail --wake` wakes the bot when a mail about an application or from a recruiter has come."""
+link a site just sent, and `jh mail --wake` records the plain mails about applications ("we got it", "it was viewed", jh/mailstatus.py) and
+wakes the bot for the others about work: interviews, tests, answers, recruiters."""
 
 import html
 import json
@@ -8,7 +9,7 @@ import time
 from email.utils import parseaddr
 from urllib.parse import urlsplit
 
-from jh import mailalerts
+from jh import mailalerts, mailstatus
 from jh.cmd_scan import send_wake
 from jh.shared import UsageError, open_db, require_workspace
 from jh.timeutil import iso, utc_now
@@ -22,7 +23,7 @@ SIGN_IN_LINK = re.compile(r"verif|confirm|sign-?in|log-?in|magic|activat|auth", 
 NEVER = re.compile(r"reset your password|password reset|forgot|change your (?:password|email)", re.IGNORECASE)  # nobody asked for these to be followed
 POLL_SECONDS = 6
 
-ABOUT_WORK = re.compile(r"interview|your (?:\S+ ){0,6}application|application (?:for|to|submitted|received|status)|next steps?\b|assessment|coding (?:test|challenge)|shortlist|offer letter|recruit(?:er|ing|ment)|"
+ABOUT_WORK = re.compile(r"interview|\bappl(?:y|ying) (?:to|at|for|with)\b|for applying|your (?:\S+ ){0,6}application|application (?:for|to|submitted|received|status)|next steps?\b|assessment|coding (?:test|challenge)|shortlist|offer letter|recruit(?:er|ing|ment)|"
                         r"(?:job|career|exciting|new) opportunit|open to new roles|notice period|your availability|sent you a message|new message from", re.IGNORECASE)
 BULK = ("substack.com", "alphasignal.ai", "luma-mail.com", "instagram.com", "hirist.com", "monsterindia.com", "foundit.in", "glassdoor.com", "match.indeed.com")
 READ_KEPT = 400
@@ -62,7 +63,8 @@ def read(message_id):
     for header in data["payload"].get("headers", []):
         headers.setdefault(header["name"].lower(), header["value"])  # the first is Gmail's own; a sender can add more below it
     page = mailalerts.html_part(data["payload"]) or ""
-    return {"id": message_id, "at": int(data.get("internalDate") or 0), "from": parseaddr(headers.get("from", ""))[1].lower(), "subject": headers.get("subject", ""),
+    name, address = parseaddr(headers.get("from", ""))
+    return {"id": message_id, "thread": data.get("threadId") or message_id, "at": int(data.get("internalDate") or 0), "name": name, "from": address.lower(), "subject": headers.get("subject", ""),
             "checked": headers.get("authentication-results", ""), "html": page, "text": plain(page) or html.unescape(data.get("snippet", "")), "snippet": html.unescape(data.get("snippet", ""))}
 
 
@@ -99,18 +101,27 @@ def link_in(mail, domains):
 def cmd_mail(args):
     home = require_workspace(args)
     alerts = " OR ".join(f"from:{sender}" for sender in (*mailalerts.BOARD_BY_SENDER, *BULK))
-    listed = [item["id"] for item in mailalerts.gws_json("messages", "list", params={
-        "userId": "me", "q": f"newer_than:{args.days}d in:inbox -from:me -category:promotions -({alerts})", "maxResults": 100}).get("messages", [])]
+    boards = " OR ".join(f"from:{board}" for board in mailstatus.BOARDS)  # what a board says about an application comes from the address of its job alerts
+    listed = dict.fromkeys(found for query in (f"in:inbox -from:me -category:promotions -({alerts})", f"({boards}) subject:application")
+                           for found in mailalerts.list_message_ids(f"newer_than:{args.days}d {query}"))
     with open_db(home) as conn:
         row = conn.execute("SELECT value FROM meta WHERE key = 'mail_read'").fetchone()
     known = json.loads(row["value"])["ids"] if row else []
-    mails = [read(message_id) for message_id in listed if message_id not in known]
-    about_work = [{key: mail[key] for key in ("id", "from", "subject", "snippet")} for mail in mails if ABOUT_WORK.search(mail["subject"]) or re.search(r"\binterview|recruiter\b", mail["snippet"], re.IGNORECASE)]
+    mails = [read(message_id) for message_id in listed if args.again or message_id not in known]
+    recorded, about_work = [], []
+    with open_db(home) as conn:
+        for mail in reversed(mails):  # the oldest first: sent, then viewed
+            news = mailstatus.record_plain(conn, mail)
+            if news:
+                recorded.append(news)
+            elif news is None and (ABOUT_WORK.search(mail["subject"]) or re.search(r"\binterview|recruiter\b", mail["snippet"], re.IGNORECASE)):
+                about_work.insert(0, {key: mail[key] for key in ("id", "from", "subject", "snippet")})
     if about_work and args.wake:
         send_wake(f"{len(about_work)} new mails look like they are about work (inbox skill). Ids: {', '.join(mail['id'] for mail in about_work[:15])}")
     with open_db(home) as conn:  # after the wake: a wake that failed is tried again
-        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('mail_read', ?)", (json.dumps({"at": iso(utc_now()), "ids": [*[mail["id"] for mail in mails], *known][:READ_KEPT]}),))
-    return {"read": len(mails), "about_work": about_work}
+        ids = [*dict.fromkeys([*(mail["id"] for mail in mails), *known])][:READ_KEPT]
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('mail_read', ?)", (json.dumps({"at": iso(utc_now()), "ids": ids}),))
+    return {"read": len(mails), "recorded": recorded, "about_work": about_work}
 
 
 def register(commands, common):
@@ -121,5 +132,6 @@ def register(commands, common):
     code.set_defaults(handler=cmd_code)
     mail = commands.add_parser("mail", parents=[common], help="new mail about applications, interviews and from recruiters; each mail is looked at once")
     mail.add_argument("--days", type=int, default=2, metavar="N", help="how far back to look (default 2)")
-    mail.add_argument("--wake", action="store_true", help="wake the bot when there is any")
+    mail.add_argument("--again", action="store_true", help="also the ones looked at before: to fill the applications from the last weeks (--days 45 --again)")
+    mail.add_argument("--wake", action="store_true", help="wake the bot when there is any it has to read itself")
     mail.set_defaults(handler=cmd_mail)

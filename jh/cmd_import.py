@@ -223,6 +223,8 @@ def add_application(conn, job_id, row, when):
         "stage": "applied",
         "channel": "linkedin",
         "resume_variant": cell(row, "Resume Name"),
+        "applied_at": when,
+        "sent_by": "person",
         "created_at": when,
         "updated_at": when,
     })

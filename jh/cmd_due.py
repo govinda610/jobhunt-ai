@@ -6,14 +6,15 @@ import subprocess
 from datetime import timedelta
 
 from jh import remote
+from jh.applications import CLOSED
 from jh.shared import UsageError, open_db, require_workspace
 from jh.timeutil import iso, utc_now
 
 DEFAULT_WAKE_COMMAND = "pots wake --from jh-due --note"
-CLOSED_STAGES = ("accepted", "rejected", "withdrawn", "ghosted")
 SUMMARY_WORDS = {
     "follow_ups": ("follow-up", "follow-ups"),
     "assessments": ("assessment", "assessments"),
+    "interviews": ("interview", "interviews"),
     "offers": ("offer expiring", "offers expiring"),
     "proposals": ("proposal expiring", "proposals expiring"),
     "overdue_invoices": ("overdue invoice", "overdue invoices"),
@@ -21,7 +22,7 @@ SUMMARY_WORDS = {
 
 
 def application_rows(conn, column, cutoff):
-    """Applications whose `column` date is at or before `cutoff`; overdue ones count too."""
+    """Open applications whose `column` date is at or before `cutoff`; overdue ones count too."""
     rows = conn.execute(
         f"""SELECT a.id AS application_id, a.job_id, a.stage, a.{column} AS due_at, j.title, co.name AS company
             FROM applications a
@@ -31,7 +32,7 @@ def application_rows(conn, column, cutoff):
             ORDER BY a.{column}""",
         (cutoff,),
     ).fetchall()
-    return [dict(row) for row in rows]
+    return [dict(row) for row in rows if row["stage"] not in CLOSED]
 
 
 def proposal_rows(conn, cutoff):
@@ -76,10 +77,10 @@ def cmd_due(args):
     home = require_workspace(args)
     now = utc_now()
     with open_db(home) as conn:
-        follow_ups = [row for row in application_rows(conn, "next_action_at", iso(now)) if row["stage"] not in CLOSED_STAGES]
         result = {
-            "follow_ups": follow_ups,
+            "follow_ups": application_rows(conn, "next_action_at", iso(now)),
             "assessments": application_rows(conn, "assessment_due", iso(now + timedelta(hours=48))),
+            "interviews": [row for row in application_rows(conn, "interview_at", iso(now + timedelta(hours=48))) if row["due_at"] >= iso(now)],
             "offers": application_rows(conn, "offer_expires", iso(now + timedelta(hours=72))),
             "proposals": proposal_rows(conn, iso(now + timedelta(hours=6))),
             "overdue_invoices": invoice_rows(conn, iso(now)),
@@ -95,6 +96,6 @@ def cmd_due(args):
 
 
 def register(commands, common):
-    due = commands.add_parser("due", parents=[common], help="follow-ups, assessments, offers, proposals, invoices")
+    due = commands.add_parser("due", parents=[common], help="follow-ups, assessments, interviews, offers, proposals, invoices")
     due.add_argument("--wake", action="store_true", help="wake the bot once if anything is due")
     due.set_defaults(handler=cmd_due)

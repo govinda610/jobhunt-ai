@@ -260,6 +260,17 @@ CREATE TABLE tallies (                          -- what each stage did each day 
 );
 """,
     "ALTER TABLE jobs ADD COLUMN followed_at TEXT;  -- when the company's own posting was looked for",
+    """
+ALTER TABLE applications ADD COLUMN applied_at TEXT;    -- the day it was sent
+ALTER TABLE applications ADD COLUMN sent_by TEXT CHECK(sent_by IN ('agent','person'));
+ALTER TABLE applications ADD COLUMN seen_at TEXT;       -- the employer opened it
+ALTER TABLE applications ADD COLUMN interview_at TEXT;  -- the next call or interview
+CREATE INDEX events_target ON events(target);
+UPDATE applications SET
+    applied_at = COALESCE((SELECT MIN(created_at) FROM events WHERE target = 'app:' || applications.id AND kind = 'app_stage' AND summary LIKE '% -> applied%'), created_at),
+    sent_by = CASE WHEN job_id IN (SELECT id FROM jobs WHERE sources LIKE '%linkedin-history%') THEN 'person' ELSE 'agent' END
+    WHERE stage != 'preparing';
+""",
 ]
 
 

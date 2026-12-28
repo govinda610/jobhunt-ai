@@ -23,7 +23,7 @@ PRIVATE_DIRS = ["out", "vault"]
 TABLES = ["companies", "jobs", "applications", "contacts", "gigs", "events"]
 
 # Each module defines register(commands, common) and adds its own subcommands (see jh/shared.py).
-COMMAND_MODULES = ("cmd_jobs", "cmd_people", "cmd_gigs", "cmd_due", "cmd_tools", "cmd_scan", "cmd_source",
+COMMAND_MODULES = ("cmd_jobs", "cmd_app", "cmd_people", "cmd_gigs", "cmd_due", "cmd_tools", "cmd_scan", "cmd_source",
                    "cmd_alerts", "cmd_import", "cmd_vet", "cmd_resume", "cmd_sweep", "cmd_doctor", "cmd_network", "cmd_mail")
 
 
