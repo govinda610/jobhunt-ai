@@ -13,6 +13,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from jh import prefs, searches
+from jh.searches import Search
 from jh.timeutil import iso, utc_now
 
 REPO = Path(__file__).resolve().parent.parent
@@ -80,7 +81,7 @@ class PlanTests(unittest.TestCase):
         names = [item.name for item in plan]
         self.assertEqual(len(names), len(set(names)))
         for name in ("linkedin_guest: AI Engineer in Pune, India", "linkedin_guest: Applied Scientist in Mumbai, India", "indeed: AI Engineer in Mumbai", "naukri: AI Engineer in Pune, Mumbai",
-                     "linkedin_guest: AI Engineer remote in India", "linkedin_guest: AI Engineer in Singapore", "remotive: AI Engineer", "company: OpenAI"):
+                     "linkedin_guest: AI Engineer remote in India", "linkedin_guest: AI Engineer in Singapore", "company: OpenAI"):
             self.assertIn(name, names)
 
     def test_remotive_is_not_planned(self):
@@ -104,6 +105,17 @@ class PlanTests(unittest.TestCase):
 
 
 class SweepTests(SweepCase):
+    def test_the_window_never_shrinks_below_four_days(self):
+        """A board that posts weekly must not be windowed to 2 days just because yesterday's run succeeded."""
+        from datetime import timedelta
+        from jh.cmd_sweep import days_back
+        from jh.searches import Board
+        with closing(sqlite3.connect(self.home / "jh.db")) as conn, conn:
+            conn.execute("INSERT INTO searches (name, lane, last_ok) VALUES (?, ?, ?)",
+                         ("weworkremotely: AI Engineer", "weworkremotely", iso(utc_now() - timedelta(hours=2))))
+        item = Search("weworkremotely: AI Engineer", "weworkremotely", ["AI Engineer", "--sources", "weworkremotely"], 1, 12)
+        self.assertEqual(days_back(self.home, item), 4)
+
     def test_jobs_are_kept_once_and_only_the_fitting_ones(self):
         self.board("linkedin_guest", ["AI Engineer", "Plumber"])
         self.board("naukri", ["AI Engineer"])  # the same job on another board
@@ -130,7 +142,7 @@ class SweepTests(SweepCase):
         self.assertEqual(self.jh("sweep")["due"], 0)
         self.sql("UPDATE searches SET last_at = ?, last_ok = ? WHERE lane = 'naukri'", iso(utc_now() - timedelta(hours=7)), iso(utc_now() - timedelta(hours=7)))
         self.assertEqual(self.jh("sweep")["due"], 2)
-        self.assertIn("--days 2", self.calls()[before])
+        self.assertIn("--days 4", self.calls()[before])  # window floor: 7h since last_ok would give 2 days, but never below 4
 
     def test_a_board_that_fails_is_reported_and_asked_again_soon(self):
         (self.fake / "naukri").write_text("sources: naukri: failed (blocked: HTTP 403)\n\n")

@@ -149,7 +149,9 @@ def days_back(home, item):
         row = conn.execute("SELECT last_ok FROM searches WHERE name = ?", (item.name,)).fetchone()
     if row is None or row["last_ok"] is None:
         return FIRST_DAYS
-    return min(MOST_DAYS, (utc_now() - parse(row["last_ok"])).days + 2)
+    # Floor at 4 days: a board that posts weekly (weworkremotely, workingnomads) must not be windowed down to 2 days
+    # just because yesterday's run succeeded — that reads as a natural "nothing new" and dries the lane on paper.
+    return min(MOST_DAYS, max(4, (utc_now() - parse(row["last_ok"])).days + 2))
 
 
 def keep(home, item, jobs, found, error, search, groups):
