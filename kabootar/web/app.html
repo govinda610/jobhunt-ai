@@ -22,13 +22,14 @@
     <link rel="stylesheet" href="/work.css" />
     <link rel="stylesheet" href="/applied.css" />
     <link rel="stylesheet" href="/person.css" />
-    <link rel="preload" href="/img/s-fly-s.webp" as="image" media="(max-width: 720px)" />
-    <link rel="preload" href="/img/s-fly.webp" as="image" media="(min-width: 721px)" />
+    <link rel="preload" href="/img/s-fly-s.webp" as="image" fetchpriority="low" media="(max-width: 720px)" />
+    <link rel="preload" href="/img/s-fly.webp" as="image" fetchpriority="low" media="(min-width: 721px)" />
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
     <nav id="nav" aria-label="Main"></nav>
     <div id="cbar" role="toolbar" aria-label="Canvas" hidden></div>
+    <p id="strip" role="status" hidden></p>
     <main id="main" tabindex="-1"></main>
     <aside id="panel" aria-label="Chat with Kabootar" hidden></aside>
     <div

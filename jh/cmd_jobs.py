@@ -2,7 +2,8 @@
 
 from pathlib import Path
 
-from jh import act, vetting
+from jh import act, vetting, wsparse
+from jh.add_link import add_link, job_link
 from jh import jobs_store as store
 from jh import prefs as preferences
 from jh.shared import UsageError, open_db, require_workspace
@@ -185,7 +186,13 @@ def job_add(args):
     fields = parse_dates(chosen(args, JOB_FIELDS), ("posted_at",))
     if args.description_file:
         fields["description"] = read_description(args.description_file)
-    with open_db(require_workspace(args)) as conn:
+        fields.setdefault("exp_text", wsparse.years_asked(fields["description"]))
+    home = require_workspace(args)
+    if not args.title and job_link(args.url):  # only a link: a job that isn't here yet is read from its page
+        found = add_link(home, args.url, utc_now(), source=args.source)
+        if found["created"] or not (fields or args.source):
+            return found
+    with open_db(home) as conn:
         job_id, created = store.upsert_job(conn, args.url, title=args.title, company=args.company,
                                            source=args.source, **fields)
     return {"id": job_id, "created": created}
@@ -319,7 +326,7 @@ def register(commands, common):
     suggest.add_argument("--limit", type=int, default=20)
     suggest.set_defaults(handler=company_suggest_groups)
 
-    job_add_parser = commands.add_parser("add", parents=[common], help="add a job by URL")
+    job_add_parser = commands.add_parser("add", parents=[common], help="add a job by URL; without --title its page is read and scored")
     job_add_parser.add_argument("url")
     job_add_parser.add_argument("--title")
     job_add_parser.add_argument("--company")

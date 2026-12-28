@@ -10,13 +10,17 @@ import threading
 import time
 from contextlib import contextmanager
 from datetime import timedelta
+from urllib.parse import urlsplit
 
 from jh import act, db, prefs
 from jh.timeutil import iso, parse, utc_now
 from kabootar import store
 
 HOLD_SECONDS = 30  # how long a yes can be called back before the bot hears of it
-CONNECT_LIMIT = 200  # LinkedIn's limit for the note of a connection request, without Premium
+# LinkedIn's limits for the note of a connection request without Premium, as its help page gives them (linkedin.com/help/linkedin/answer/a563153, read
+# on 28 Dec 2026): so many characters, so many notes a month. The app shows these; they are nowhere else.
+NOTE_CHARACTERS, NOTES_A_MONTH = 200, 3
+ACCOUNTS = {"linkedin.com": "linkedin", "naukri.com": "naukri", "indeed.com": "indeed", "glassdoor.com": "glassdoor", "glassdoor.co.in": "glassdoor"}  # sites where nothing can be sent without signing in
 OWN_KINDS = ("message", "first_message_known", "referral_ask", "connect", "email_send")
 ASKED_BY_BOT = ("propose", "get", "check", "start", "done", "withdraw", "list", "count")
 LOCK = threading.RLock()  # one decision at a time: a tap in Telegram and a click in the app can come together
@@ -49,6 +53,7 @@ def policy(person):
     merged = {name: own.get(name, prefs.DEFAULTS[name]) for name in names}
     merged["modes"] = {**dict.fromkeys(prefs.DEFAULTS["modes"], "ask"), **own.get("modes", {})}  # nothing goes by itself until they say so
     merged["caps"] = {**prefs.DEFAULTS["caps"], **own.get("caps", {})}
+    merged["premium"] = bool(own.get("premium"))  # LinkedIn Premium: as many notes as they like
     return merged
 
 
@@ -56,7 +61,44 @@ def shown(row):
     """An event as the app and the bot read it."""
     event = dict(row)
     event["card"] = json.loads(event["card"] or "{}")
+    event["site"] = site_of(event)
     return event
+
+
+def ready(event):
+    """Something they can say yes to: words, or a filled form. The app counts the same way (`ready` in pages.js)."""
+    if event["kind"] == "apply":
+        try:
+            return bool(json.loads(event["body"] or "{}").get("fields"))
+        except (ValueError, AttributeError):
+            return False
+    return event["kind"] not in (*act.TO_PEOPLE, "email_send") or bool((event["body"] or "").strip())
+
+
+def site_of(event):
+    """The site a request goes through when it needs them signed in there; None when it needs no account I know of."""
+    if event["kind"] in act.TO_PEOPLE and event["kind"] != "email_send":
+        return None if "@" in (event["target"] or "") else "linkedin"
+    if event["kind"] != "apply":
+        return None
+    try:
+        address = json.loads(event["body"] or "{}").get("url")
+    except (ValueError, AttributeError):
+        address = None
+    host = urlsplit(str(address or (event["card"].get("job") or {}).get("url") or "")).hostname or ""
+    return next((site for name, site in ACCOUNTS.items() if host == name or host.endswith(f".{name}")), None)
+
+
+def notes(person):
+    """How many connection requests with a note they said yes to this month, and how many LinkedIn allows (`most`; None: any)."""
+    with opened(person) as conn:
+        used = conn.execute("SELECT COUNT(*) FROM events WHERE kind = 'connect' AND state IN ('approved', 'done') AND TRIM(COALESCE(body, '')) != '' AND approved_at >= ?", (iso(utc_now())[:7],)).fetchone()[0]
+    return {"characters": NOTE_CHARACTERS, "month": NOTES_A_MONTH, "used": used, "most": None if policy(person)["premium"] else NOTES_A_MONTH}
+
+
+def notes_left(person):
+    counted = notes(person)
+    return None if counted["most"] is None else max(0, counted["most"] - counted["used"])
 
 
 def propose(person, kind, target, summary=None, payload_path=None, body=None, reason=None, card=None):
@@ -70,7 +112,7 @@ def propose(person, kind, target, summary=None, payload_path=None, body=None, re
     rules = policy(person)
     if rules["modes"].get(kind) == "auto":
         try:
-            final_words({"kind": kind, "body": body, "card": card}, None, None)
+            final_words({"kind": kind, "body": body, "card": card}, None, None, notes_left(person))
         except Refused:
             rules["modes"][kind] = "ask"  # something is missing that only they can fill in or judge
     with opened(person) as conn:
@@ -194,10 +236,10 @@ def count(person):
 
 # ---------------------------------------------------------------- the person's side
 
-def decide(person, event_id, yes, by, body=None, subject=None):
+def decide(person, event_id, yes, by, body=None, subject=None, plain=False):
     """The person's yes or no. `body` and `subject` are what was on their screen: if they changed the words, those are
-    the words that go out."""
-    now = utc_now()
+    the words that go out. `plain`: a connection request without its note."""
+    now, left = utc_now(), notes_left(person)
     with opened(person) as conn:
         row = act.get_event(conn, event_id)
         act.require_state(row, "proposed")
@@ -207,7 +249,7 @@ def decide(person, event_id, yes, by, body=None, subject=None):
         require_allowed(person, row["kind"], row["target"], json.loads(row["card"] or "{}"))
         if now > parse(row["expires_at"]):
             raise Refused("this request ran out of time: ask for a fresh check first")
-        words, card = final_words(row, body, subject)
+        words, card = final_words(row, "" if plain and row["kind"] == "connect" else body, subject, left, plain)
         hold = iso(now + timedelta(seconds=HOLD_SECONDS))
         act.move(conn, event_id, "proposed", {"state": "approved", "approved_by": by, "approved_at": iso(now), "hold_until": hold,
                                               "body": words, "card": json.dumps(card, ensure_ascii=False)})
@@ -215,18 +257,23 @@ def decide(person, event_id, yes, by, body=None, subject=None):
         return shown(act.get_event(conn, event_id))
 
 
-def final_words(row, body, subject):
-    """The text and the facts exactly as approved, with the person's own changes in them."""
+def final_words(row, body, subject, left=None, plain=False):
+    """The text and the facts exactly as approved, with the person's own changes in them. `left`: how many notes LinkedIn still allows this month."""
     card = json.loads(row["card"] or "{}")
     words = row["body"] if body is None else body.strip()
     if words != row["body"] or (subject is not None and subject.strip() != (card.get("subject") or "")):
         card["changed_by_person"] = True
     if subject is not None:
         card["subject"] = subject.strip()
+    if row["kind"] == "connect" and plain:
+        card["without_note"] = True
+        return words, card
     if row["kind"] in act.WORDED and not words:
         raise Refused("there are no words to send yet")
-    if row["kind"] == "connect" and len(words) > CONNECT_LIMIT:
-        raise Refused(f"LinkedIn allows {CONNECT_LIMIT} characters; this has {len(words)}")
+    if row["kind"] == "connect" and len(words) > NOTE_CHARACTERS:
+        raise Refused(f"LinkedIn allows {NOTE_CHARACTERS} characters; this has {len(words)}")
+    if row["kind"] == "connect" and left == 0:
+        raise Refused(f"LinkedIn allows {NOTES_A_MONTH} notes a month without Premium, and this month's are used: send it without a note")
     if row["kind"] == "email_send" and not card.get("subject"):
         raise Refused("an email needs a subject")
     if row["kind"] == "apply" and words:
@@ -253,7 +300,8 @@ def undecide(person, event_id):
     with opened(person) as conn:
         row = act.get_event(conn, event_id)
         if row["state"] == "approved":
-            if row["started_at"] or not row["hold_until"] or now >= parse(row["hold_until"]):
+            waits = store.one("SELECT 1 FROM releases WHERE person = ? AND event = ?", person, event_id)  # the bot has not heard of it: they are not signed in to the site
+            if row["started_at"] or not row["hold_until"] or (now >= parse(row["hold_until"]) and not waits):
                 raise Refused("too late: it is already on its way")
         elif row["state"] != "rejected":
             raise Refused(f"it is {row['state']}: nothing to take back")
@@ -261,7 +309,7 @@ def undecide(person, event_id):
     store.run("DELETE FROM releases WHERE person = ? AND event = ?", person, event_id)
 
 
-def send_own(person, by, kind, target, body, reason, card, subject=None):
+def send_own(person, by, kind, target, body, reason, card, subject=None, plain=False):
     """The person starts something themselves (a referral ask from a job): asked and answered in one step."""
     if kind not in OWN_KINDS:
         raise Refused(f"{kind} cannot be started from the app")
@@ -271,7 +319,7 @@ def send_own(person, by, kind, target, body, reason, card, subject=None):
         result = act.propose_event(conn, rules, kind, target, reason, None, utc_now(), body.strip(), reason, json.dumps(card, ensure_ascii=False))
         if result["state"] != "proposed":
             raise Refused("You already sent this, or it is on its way.")
-    return decide(person, result["id"], True, by, body, subject)
+    return decide(person, result["id"], True, by, body, subject, plain)
 
 
 def due_releases():

@@ -10,18 +10,80 @@ const clock = (when) => new Date(when).toLocaleTimeString("en-IN", { hour: "nume
 const CALM = matchMedia("(prefers-reduced-motion: reduce)");
 const SMALL = () => innerWidth <= 720;
 
+/* ---------- the line: whether the server can be reached, and from when what is shown is ---------- */
+const Reach = {
+  off: false,
+  at: 0,
+  reached(current) {
+    if (current) Reach.at = Date.now();
+    const back = Reach.off;
+    Reach.off = false;
+    Reach.paint();
+    if (back) for (const key of [...pending.keys()]) keepNow(key);
+  },
+  lost() {
+    Reach.off = true;
+    Reach.paint();
+  },
+  paint() {
+    const strip = $("#strip");
+    if (!strip) return; // at the door
+    const from =
+      Reach.at && `This is from ${new Date(Reach.at).toDateString() === new Date().toDateString() ? "" : `${day(Reach.at)}, `}${clock(Reach.at)}.`;
+    const shown = !!((Reach.off || KB.old) && from);
+    if (shown === strip.hidden) {
+      const root = document.documentElement;
+      root.style.removeProperty("--bar");
+      if (shown) root.style.setProperty("--bar", `${parseFloat(getComputedStyle(root).getPropertyValue("--bar")) + 26}px`);
+      root.classList.toggle("stale", shown);
+      strip.hidden = !shown;
+    }
+    const words = Reach.off ? `${navigator.onLine ? "I can't reach home." : "Offline."} ${from}` : `${from} Getting the latest`;
+    if (strip.textContent !== words) strip.textContent = words;
+  },
+};
+addEventListener("offline", () => KB.me && Reach.lost());
+addEventListener("online", () => KB.me && typeof listen === "function" && listen());
+/* what didn't happen because of the line, by what was asked */
+const UNDONE = {
+  decide: "your answer didn't reach me. Nothing was sent. Press it again when you're back",
+  undecide: "I couldn't call it back. Try again at once when you're back",
+  say: "that message didn't reach me",
+  "doc/save": "this change isn't saved yet",
+  "doc/show": "I can't fetch that document now",
+  settings: "this change isn't saved yet",
+  add: "I can't read that page now",
+  upload: "the file didn't go",
+  attach: "the file didn't go",
+  prepare: "I haven't started on it",
+  filter: "I could only look through the jobs that are here",
+  ...Object.fromEntries(["all", "more", "rest", "network", "history", "found", "status"].map((path) => [path, "I can't fetch that now"])),
+};
+const noLine = (path) =>
+  Object.assign(
+    new Error(
+      `${navigator.onLine ? "I can't reach home" : "You're offline"}, so ${UNDONE[path.split("?")[0]] || "that didn't happen. Try again when you're back"}.`,
+    ),
+    { offline: true },
+  );
+
 /* ---------- the server ---------- */
 async function api(path, body) {
   const options =
     body === undefined
       ? {}
       : { method: "POST", headers: { "Content-Type": "application/json", "X-Kabootar": KB.me?.csrf || "" }, body: JSON.stringify(body) };
+  const never = !navigator.onLine; // it can't even have left
   let answer;
   try {
     answer = await fetch(`/api/${path}`, options);
   } catch {
-    throw new Error("I can't reach home. Are you online?");
+    if (KB.me) Reach.lost();
+    throw path === "decide" && !never
+      ? Object.assign(new Error("The line dropped, so I can't tell yet if your answer reached me. Look here again in a moment."), { offline: true })
+      : noLine(path);
   }
+  if (KB.me) Reach.reached(path === "all" || path.startsWith("pulse"));
   if (answer.status === 401 && KB.me) return (location.replace("/in"), new Promise(() => {}));
   const result = await answer.json().catch(() => ({ error: "Something broke on my side." }));
   if (!answer.ok) throw Object.assign(new Error(result.error), { status: answer.status });
@@ -56,8 +118,12 @@ function save(key, value) {
 }
 function keepNow(key) {
   clearTimeout(pending.get(key));
-  if (!pending.delete(key)) return;
-  api("state", { key, value: KB.state[key] }).catch((error) => toast(`I couldn't save that: ${error.message}`));
+  if (!pending.has(key) || KB.old) return; // on the last known page it waits until the new one is here (arrived)
+  pending.delete(key);
+  Last.put("/last/state", KB.state);
+  api("state", { key, value: KB.state[key] }).catch((error) =>
+    error.offline ? pending.has(key) || pending.set(key, 0) : toast(`I couldn't save that: ${error.message}`),
+  ); // without a line it is saved later, when there is one (Reach.reached)
 }
 addEventListener("pagehide", () => {
   for (const key of pending.keys()) {

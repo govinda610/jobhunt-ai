@@ -39,9 +39,17 @@ function tabName(hash) {
   if (top === "approve" && itemById(id)) return `${isApp(itemById(id)) ? "Apply: " : ""}${nameOf(itemById(id))}`;
   if (top === "docs" && D.docs[id]) return D.docs[id].name;
   return (
-    { browser: "Browser", jobs: "Jobs", people: "People", approve: "Approve", docs: "Documents", sent: "Sent", me: "Settings", today: "Today" }[
-      top
-    ] || "Page"
+    {
+      browser: "Browser",
+      add: "Add a job",
+      jobs: "Jobs",
+      people: "People",
+      approve: "Approve",
+      docs: "Documents",
+      sent: "Sent",
+      me: "Settings",
+      today: "Today",
+    }[top] || "Page"
   );
 }
 function paintCanvas() {
@@ -99,7 +107,7 @@ function canvasPage() {
     )}${tile(
       "Waiting for your yes",
       all("#/approve", "All"),
-      live()
+      forYou()
         .slice(0, 5)
         .map((x) => line(`#/approve/${x.id}`, nameOf(x), kindName(x))),
       "Nothing is waiting.",
@@ -212,7 +220,7 @@ function briefing() {
     tile = (title, more, rows, empty) =>
       `<section class="tile"><header><h3>${title}</h3>${more}</header>${rows.length ? `<ul>${rows.join("")}</ul>` : `<p class="soft">${empty}</p>`}</section>`,
     all = (to, words) => `<a class="small" href="${to}">${words}</a>`;
-  const yes = live().filter(ready),
+  const yes = forYou(),
     found = openJobs().filter((job) => !S.seen[job.id]),
     write = toWrite().filter((w) => !askedOf(w.contact)),
     going = D.items.filter((x) => x.state === "approved"),
@@ -233,7 +241,9 @@ function briefing() {
     yes.length && `${count(yes.length)} ${yes.length === 1 ? "waits" : "wait"} for your yes`,
     found.length && `${found.length} good ${found.length === 1 ? "job" : "jobs"} you haven't opened`,
   ].filter(Boolean);
-  return `<div class="brief"><h2>Good ${part}, ${name}.</h2><p>${lead.length ? `${lead.join(", and ")}.` : "Nothing needs you right now. I'm out looking."}</p>
+  const greet = `<h2>Good ${part}, ${name}.</h2><p>${lead.length ? `${lead.join(", and ")}.` : "Nothing needs you right now. I'm out looking."}</p>`;
+  if (inCanvas()) return `<div class="brief">${greet}</div>`; // the lists are on the canvas, beside it
+  return `<div class="brief">${greet}
     <div class="tiles-4">${tile(
       "Waiting for your yes",
       yes.length > 3 ? all("#/approve/all", `All ${yes.length}`) : "",
@@ -300,7 +310,7 @@ function composer(chat) {
   const tg = chat === TG;
   return `<form class="composer" data-chat="${chat}"><div class="above">${lookChip(chat)}${filesRow(chat)}</div>
     <div class="row-box">${tg ? "" : `<button type="button" class="clip" data-talk="clip" aria-label="Attach a file" title="Attach a file">${icon("clip")}</button><input type="file" id="tfile" multiple hidden>`}
-      <textarea id="t" rows="1" aria-label="Message" placeholder="${tg ? "Write in your Telegram chat" : "Ask me anything"}" enterkeyhint="send">${esc(Talk.drafts[chat] || "")}</textarea>
+      <textarea id="t" rows="1" aria-label="Message" placeholder="${tg ? "Write in your Telegram chat" : "Ask me anything"}" enterkeyhint="${matchMedia("(pointer: coarse)").matches ? "enter" : "send"}">${esc(Talk.drafts[chat] || "")}</textarea>
       <span class="go-stop">${stopButton(chat)}<button class="btn go" aria-label="Send">Send</button></span></div>
     ${tg ? `<p class="small soft hint">It shows in Telegram as "You, in the app".</p>` : ""}</form>`;
 }
@@ -486,6 +496,7 @@ function painted() {
     paintConvo($(".cmain"));
   } else if (Ask.open && !Ask.list) paintPanel();
   if (chatting() && markRead(Talk.at)) return painted(); // the dots and counts of what is on screen go at once
+  paintFilling();
   for (const chat of Object.keys(Talk.lines)) nameChat(chat);
   offerBrowser();
   openBeside();
@@ -692,6 +703,25 @@ function say(text) {
   paintPanel();
   $("#t").value = text;
   submitChat();
+}
+/* on a phone the chat would cover the form they asked to watch: it is told, and they stay where they are */
+function fillForm(app) {
+  const words = `Open the application form for request ${app.id} in my browser and fill in every answer as it stands now. Don't submit.`;
+  if (!SMALL()) return say(words);
+  const chat = (Talk.at && Talk.at !== MAIN && Talk.at !== TG && Talk.at) || recentChat() || newChat();
+  if (chat === Ask.fresh) Ask.fresh = "";
+  Object.assign(Browse, { filling: app.id, chat, began: Date.now() });
+  send(chat, words, lookWords(looking()));
+}
+const filling = (app) => Browse.filling === app.id && (Talk.working.includes(Browse.chat) || Date.now() - Browse.began < 8000);
+/* the line beside the yes says that I'm at it, and stops saying it when I'm done */
+function paintFilling() {
+  const app = Browse.filling && itemById(Browse.filling),
+    line = $("#gap");
+  if (!app || !line || location.hash !== `#/approve/${app.id}`) return;
+  const html = gapWords(app) + oddOf(app);
+  if (line._html !== html) line.innerHTML = line._html = html;
+  if (!filling(app)) Browse.filling = "";
 }
 /* a page was drawn: the panel follows, with what is on screen now */
 function askFollows() {

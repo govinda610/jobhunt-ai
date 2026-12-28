@@ -80,7 +80,15 @@ function chatList() {
 }
 const shown = () => chatList().filter((chat) => !(Talk.meta[chat.id]?.gone >= chat.n));
 const cut = (text, n) => (text.length > n ? `${text.slice(0, n - 1).trimEnd()}...` : text);
-const bare = (text = "") => text.replace(LOOKING, "").replace(/\s+/g, " ").trim();
+/* a line as a preview: only its words, without the marks of a link, a list or bold text */
+const bare = (text = "") =>
+  text
+    .replace(LOOKING, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s*(#{1,6}|[-*>]|\d+\.)\s+/gm, "")
+    .replace(/\*\*|__|`/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 function chatName(id, chat) {
   if (id === TG) return "Telegram";
   if (id === MAIN) return "Kabootar's own notes";
@@ -308,9 +316,11 @@ async function listen() {
   clearTimeout(listening);
   if (!document.hidden && KB.me.state !== "new") {
     try {
+      if (KB.old) await arrived(await api("all"));
       const before = JSON.stringify([Talk.last, Talk.working, Talk.doing, Talk.busy, Talk.stuck, Talk.awake, Talk.sending.length]),
         news = await api(`pulse?after=${Talk.last}`);
       heard(news);
+      watchSignIn();
       const written = news.written && news.written !== Talk.written;
       Talk.written = news.written || "";
       if ((written || news.stamp !== KB.stamp || news.jobs !== (KB.jobsAt ??= news.jobs)) && !typing() && !deciding()) {
@@ -331,11 +341,27 @@ const typing = () =>
   $("#sheet").open ||
   !getSelection().isCollapsed ||
   $("ins");
+/* the last known page was shown (boot.js), and here is the newest. What is remembered was read from what was kept: when another
+   device changed it since, the app starts again with the new, once nobody is typing. */
+async function arrived(all) {
+  if (!KB.old) return;
+  if (typing()) return setTimeout(() => arrived(all), 1000);
+  const same = (key) => JSON.stringify(all.state[key]) === JSON.stringify(KB.was[key]);
+  if (all.newer || !Object.keys({ ...all.state, ...KB.was }).every(same)) {
+    await Last.at;
+    if (!all.newer) sessionStorage.setItem("kb.again", "1");
+    return location.reload();
+  }
+  KB.old = false;
+  Reach.reached(true);
+  for (const key of [...pending.keys()]) keepNow(key);
+  await caughtUp(all);
+}
 /* something changed on the server: fetch it all, then show what the bot changed on the page that is open */
-async function caughtUp() {
+async function caughtUp(all) {
   const request = location.hash.match(/^#\/approve\/(\d+)$/)?.[1],
     before = request && itemById(request);
-  await refresh();
+  await refresh(all);
   if (location.hash.startsWith("#/chat")) return painted();
   if (onJobs()) return (jobsAgain(), nav(), painted()); // nothing on these two moves under the person's eyes
   if ($(".folk")) return (peopleAgain(), nav(), painted());

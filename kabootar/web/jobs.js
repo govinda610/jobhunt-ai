@@ -2,11 +2,13 @@
 /* The jobs: a list to work through (what passed every check, and what was found and is still being checked) beside one job.
    The list never moves by itself: it is put in order when the person asks for something else, and what the rounds bring in
    meanwhile waits behind a button. Each row is short; the rest of a job is fetched when it is opened, and kept. */
+const NO_FILTER = { source: "", place: "", company: "", posted: 0, pay: 0, years: 0, rating: 0, remote: false, statedOnly: false };
 const J = {
   view: "passed", // or "found": found, still being checked; or "out": ruled out
   only: "all",
   unseen: false, // hide what was opened before
-  filter: { source: "", place: "", company: "", posted: 0 },
+  filter: { ...NO_FILTER, ...load("jobfilter", {}) }, // stays as it was left, on every device
+  brought: { key: "", ids: new Set(), left: {} }, // what the server found for the filters beyond the list, and how many more there are
   sort: "fit",
   q: "",
   list: [], // ids, in the order they were put in
@@ -20,15 +22,17 @@ const J = {
 const jobById = (id) => D.byId.get(String(id));
 
 /* ---------- one job in words ---------- */
+const AT_HOME = /remote|work from home|anywhere/i;
 const flat = (text) =>
   text
     .toLowerCase()
     .replace(/bangalore/g, "bengaluru")
     .replace(/gurgaon/g, "gurugram");
-const AT_HOME = /remote|work from home|anywhere/i;
 function elsewhere(job) {
   const places = D.settings.places || [];
-  return places.length && !remoteOk(job) && ![job.where, ...(job.also || [])].some((where) => places.some((place) => flat(where).includes(flat(place))));
+  return (
+    places.length && !remoteOk(job) && ![job.where, ...(job.also || [])].some((where) => places.some((place) => flat(where).includes(flat(place))))
+  );
 }
 const tooSenior = (job) => job.asksN && job.asksN >= 8 && job.asksN > (D.settings.max_years < 60 ? D.settings.max_years : 7);
 const open_ = (job) => job.ready === false && !!job.foundAt && !job.no && !applied(job);
@@ -37,8 +41,7 @@ const ruledOut = (job) => open_(job) && !!job.out;
 const passed = (job) => !job.no && !open_(job) && (job.ready || job.saved || applied(job));
 const underWay = (job) => !!(applied(job) || waitingFor(job) || isPreparing(job));
 const newest = (job) => Date.parse(job.passedAt || job.foundAt || job.seenAt || 0) || 0;
-const townOf = (job) => cap(flat(job.where.split(/[,(]/)[0].trim()));
-const remoteOk = (job) => job.remote === true || AT_HOME.test(job.where);
+const remoteOk = (job) => job.remote;
 const postedDays = (job) => (job.postedAt ? (Date.now() - Date.parse(job.postedAt)) / 864e5 : null);
 /* it came in after the last visit, and was not opened yet */
 const isNew = (job) => !S.seen[job.id] && newest(job) > Visit.before;
@@ -61,8 +64,9 @@ function factsOf(job) {
   return [
     standingOf(job),
     tooSenior(job) && `<span class="warn">Asks for ${esc(job.asks)}</span>`,
-    job.known.length && `<span class="friend" title="${esc(job.known.join(", "))}">${esc(firstOf(job.known[0]))}${job.known.length > 1 ? ` +${job.known.length - 1}` : ""} there</span>`,
-    job.pay && esc(cut(job.pay, 26)),
+    job.known.length &&
+      `<span class="friend" title="${esc(job.known.join(", "))}">${esc(firstOf(job.known[0]))}${job.known.length > 1 ? ` +${job.known.length - 1}` : ""} there</span>`,
+    job.pay ? esc(cut(job.pay, 26)) : J.filter.pay && "No pay stated",
     job.rating && `<span aria-label="Rated ${job.rating} of 5">${job.rating} &#9733;</span>`,
     unchecked(job) && `Found ${since(Date.parse(job.foundAt))}`,
     elsewhere(job) && "Other city",
@@ -106,14 +110,55 @@ const ofView = (job, view = J.view) => VIEWS[view][0](job);
 const viewOf = (job) => (ruledOut(job) ? "out" : unchecked(job) ? "found" : "passed");
 function matches(job, words) {
   const f = J.filter;
-  if (job.extra && !J.hits.ids.has(job.id) && !job.saved && !job.no && !underWay(job)) return false; // it came with another search
+  if (job.extra && !J.hits.ids.has(job.id) && !J.brought.ids.has(job.id) && !job.saved && !job.no && !underWay(job)) return false; // it came with another search
   return (
-    (J.hits.ids.has(job.id) || words.every((word) => (job.hay ??= [job.title, job.company, job.where, ...(job.also || []), ...job.known].join(" ").toLowerCase()).includes(word))) &&
+    (J.hits.ids.has(job.id) ||
+      words.every((word) =>
+        (job.hay ??= [job.title, job.company, job.where, ...(job.also || []), ...job.known].join(" ").toLowerCase()).includes(word),
+      )) &&
     (!f.source || job.sources.includes(f.source)) &&
-    (!f.place || townOf(job) === f.place) &&
+    (!f.place || job.towns.includes(f.place)) &&
     (!f.company || job.company === f.company) &&
+    (!f.remote || job.remote) &&
+    (!f.pay || (job.payTop ? job.payTop >= f.pay : !f.statedOnly)) &&
+    (!f.years || (job.asksN === null ? !f.statedOnly : job.asksN <= f.years)) &&
+    (!f.rating || (job.rating ? job.rating >= f.rating : !f.statedOnly)) &&
     (!f.posted || (postedDays(job) ?? 99) <= f.posted)
   );
+}
+/* the filters that are on, each in words: [its name, what it says] */
+function filterWords(f = J.filter) {
+  return [
+    J.unseen && ["unseen", "Not opened yet"],
+    f.pay && ["pay", `${payWords(f.pay)}+`],
+    f.years && ["years", `Up to ${plural(f.years, "year")}`],
+    f.rating && ["rating", `Rated ${f.rating}+`],
+    f.remote && ["remote", "Remote"],
+    f.place && ["place", f.place],
+    f.company && ["company", f.company],
+    f.source && ["source", `From ${f.source}`],
+    f.posted && ["posted", f.posted === 1 ? "Posted today" : `Posted in ${f.posted} days`],
+  ].filter(Boolean);
+}
+const payWords = (n) => ((D.settings.currency || "INR") === "INR" ? `${n / 1e5} LPA` : `${n / 1e3}k ${D.settings.currency}`);
+/* what a filter asks about and a job may leave out */
+const mayLeaveOut = (f = J.filter) => [f.pay && "pay", f.years && "experience", f.rating && "rating"].filter(Boolean);
+const leavesOut = (job, f = J.filter) => (f.pay && !job.payTop) || (f.years && job.asksN === null) || (f.rating && !job.rating);
+const filtering = () => Object.entries(J.filter).some(([k, v]) => v && k !== "statedOnly");
+const filterKey = () => JSON.stringify(J.filter);
+/* how many jobs of a pile are not here: beyond the list, or beyond what the filters brought */
+const notHere = (view) => (J.q.trim() ? 0 : filtering() ? (J.brought.key === filterKey() ? J.brought.left[view] : 0) : D.unlisted[view]);
+/* the filters are held against every job there is, not only the ones the list carries */
+async function bringMatching() {
+  if (!filtering() || J.q.trim() || !Object.values(D.unlisted).some(Boolean)) return;
+  const key = filterKey(),
+    first = J.brought.key !== key,
+    skip = first ? {} : J.brought.got;
+  const { jobs: found, left } = await api("filter", { filter: J.filter, skip });
+  if (key !== filterKey()) return;
+  addExtra(found);
+  const got = Object.fromEntries(Object.keys(VIEWS).map((view) => [view, (skip[view] || 0) + found.filter((job) => pileOf(job) === view).length]));
+  J.brought = { key, got, left, ids: new Set([...(first ? [] : J.brought.ids), ...found.map((job) => job.id)]) };
 }
 /* the jobs the words and filters leave, of both views, before "New", "Know someone" and the rest */
 function jobPool() {
@@ -136,7 +181,7 @@ function putInOrder() {
 }
 /* what is listed now: a job that was turned down a moment ago steps out, its place is kept for Undo */
 const listed = () => J.list.map(jobById).filter((job) => job && (J.only === "no" ? job.no : !job.no));
-const filtersOn = () => Object.values(J.filter).filter(Boolean).length + J.unseen;
+const filtersOn = () => filterWords().length;
 /* what came in since the list was put in order */
 function waitingOutside() {
   const have = new Set(J.list);
@@ -147,7 +192,7 @@ async function searchAll() {
   const words = J.q.trim().toLowerCase();
   if (words.length < 3) return;
   try {
-    const { jobs: found } = await api("find", { words });
+    const { jobs: found } = await api("find", { words, filter: J.filter });
     if (words !== J.q.trim().toLowerCase()) return;
     addExtra(found);
     J.hits = { words, ids: new Set(found.map((job) => job.id)) };
@@ -171,9 +216,8 @@ function tally(pool) {
   const c = D.coverage,
     seen = c?.week?.found?.week,
     fixing = c?.repairs?.length,
-    asked = J.q.trim() || Object.values(J.filter).some(Boolean),
-    n = (view) => pool.filter((job) => !job.no && !underWay(job) && ofView(job, view)).length + (asked ? 0 : D.unlisted[view]),
-    unread = (k) => (Object.values(J.filter).some(Boolean) && !J.q.trim() && D.unlisted[k] ? "+" : ""), // the filters see only the rows that are here
+    n = (view) => pool.filter((job) => !job.no && !underWay(job) && ofView(job, view)).length + notHere(view),
+    unread = (k) => (filtering() && !J.q.trim() && D.unlisted[k] && J.brought.key !== filterKey() ? "+" : ""), // the server is still counting
     tile = ([k, [, words]]) =>
       n(k) || unread(k) || k !== "out" || J.view === k
         ? `<button role="tab" data-view="${k}" aria-selected="${J.view === k}"><b>${n(k).toLocaleString("en-IN")}${unread(k)}</b><span>${words}</span></button>`
@@ -193,14 +237,25 @@ function paintChips(html) {
 /* the counts and the filters; the search box itself is never drawn anew, so typing in it is never cut off */
 function paintHead() {
   const pool = jobPool(),
-    chips = ONLY.map(([k, name, wanted]) => [k, name, pool.filter((job) => inPile(job, k) && wanted(job) && (!J.unseen || !S.seen[job.id])).length]).filter(
-      ([k, , n]) => n || k === "all" || k === J.only,
-    ),
+    chips = ONLY.map(([k, name, wanted]) => [
+      k,
+      name,
+      pool.filter((job) => inPile(job, k) && wanted(job) && (!J.unseen || !S.seen[job.id])).length,
+    ]).filter(([k, , n]) => n || k === "all" || k === J.only),
     on = filtersOn();
   $("#jtally").innerHTML = tally(pool);
   paintChips(
-    `<div class="fitrow"><div class="chips one-line">${chips.map(([k, name, n]) => `<button class="chip" data-only="${k}" aria-pressed="${J.only === k}">${name} <i class="num">${n}</i></button>`).join("")}</div><button class="chip" data-do="filters" aria-pressed="${!!on}">Filters${on ? ` ${on}` : ""}</button></div>`,
+    `<div class="fitrow"><div class="chips one-line">${chips.map(([k, name, n]) => `<button class="chip" data-only="${k}" aria-pressed="${J.only === k}">${name} <i class="num">${n}</i></button>`).join("")}</div><button class="chip" data-do="filters" aria-pressed="${!!on}">Filters${on ? ` ${on}` : ""}</button></div>${on ? filterLine(pool) : ""}`,
   );
+}
+/* what is asked for, each to be taken off with one tap */
+function filterLine(pool) {
+  const silent = mayLeaveOut().length ? pool.filter((job) => inPile(job) && wantedBy(J.only)(job) && leavesOut(job)).length : 0;
+  return `<div class="asked">${filterWords()
+    .map(([k, words]) => `<button data-do="unfilter" data-key="${k}" aria-label="Take off: ${esc(words)}">${esc(words)}${icon("x")}</button>`)
+    .join(
+      "",
+    )}<button class="link" data-do="nofilters">Clear all</button>${silent ? `<p class="small soft">${silent} with no ${esc(mayLeaveOut().join(" or "))} stated. <button class="link" data-do="statedonly">Hide</button></p>` : ""}${J.filter.statedOnly && mayLeaveOut().length ? `<p class="small soft">Hidden: no ${esc(mayLeaveOut().join(" or "))} stated. <button class="link" data-do="statedonly">Show</button></p>` : ""}</div>`;
 }
 function emptyList() {
   const in_ = (view) => jobPool().filter((job) => !job.no && !underWay(job) && ofView(job, view)).length,
@@ -208,7 +263,7 @@ function emptyList() {
     elsewhere = J.q.trim() || filtersOn() ? Object.keys(VIEWS).filter((view) => view !== J.view && in_(view)) : [];
   if (elsewhere.length)
     return `Nothing here matches. ${elsewhere.map((view) => `<button class="link" data-view="${view}">${plural(in_(view), "match").replace("matchs", "matches")} among the ones ${among[view]}</button>`).join("<br>")}`;
-  if (D.unlisted[J.view]) return `<button class="link" data-do="further">Show the ${J.view === "out" ? "last" : "best"} ones</button>`;
+  if (notHere(J.view)) return `<button class="link" data-do="further">Show the ${J.view === "out" ? "last" : "best"} ones</button>`;
   if (J.q.trim() || filtersOn()) return `Nothing matches that. <button class="link" data-do="nothingasked">Clear the search and filters</button>`;
   return (
     {
@@ -220,14 +275,18 @@ function emptyList() {
       going: "Nothing under way. Prepare an application and it shows here.",
       remote: "None of these is remote.",
     }[J.only] ||
-    (J.view === "out" ? "I haven't ruled any out." : J.view === "found" ? "Nothing waits to be checked." : "No jobs have passed my checks yet. I look every few hours, so come back later today.")
+    (J.view === "out"
+      ? "I haven't ruled any out."
+      : J.view === "found"
+        ? "Nothing waits to be checked."
+        : "No jobs have passed my checks yet. I look every few hours, so come back later today.")
   );
 }
 /* long lists are drawn 40 at a time: the next ones when the end comes into view */
 const moreRow = (n) => (n > J.drawn ? `<li class="more-jobs"><button class="link" data-do="morejobs">Show more of ${n}</button></li>` : endOfList());
 const endOfList = () =>
-  D.unlisted[J.view] && !J.q.trim() && !["kept", "going", "no"].includes(J.only)
-    ? `<li class="more-jobs"><button class="link" data-do="further">Show ${Math.min(500, D.unlisted[J.view])} more of the ${D.unlisted[J.view].toLocaleString("en-IN")} after these</button></li>`
+  notHere(J.view) && !["kept", "going", "no"].includes(J.only)
+    ? `<li class="more-jobs"><button class="link" data-do="further">Show ${Math.min(filtering() ? 200 : 500, notHere(J.view))} more of the ${notHere(J.view).toLocaleString("en-IN")} after these</button></li>`
     : "";
 function paintList(top) {
   const rows = listed(),
@@ -265,7 +324,9 @@ function moreJobs() {
 /* what the rounds brought in while he works through the list */
 function paintFresh() {
   const n = J.q.trim() ? 0 : waitingOutside().length;
-  $("#jfresh").innerHTML = n ? `<button class="btn go" data-do="showfresh">${plural(n, "new job")} came in. Show ${n === 1 ? "it" : "them"}</button>` : "";
+  $("#jfresh").innerHTML = n
+    ? `<button class="btn go" data-do="showfresh">${plural(n, "new job")} came in. Show ${n === 1 ? "it" : "them"}</button>`
+    : "";
 }
 function paintPicked() {
   const n = J.picked.size;
@@ -280,7 +341,7 @@ async function moreOfPile(button) {
   button.textContent = "Fetching them";
   const drawn = J.drawn;
   try {
-    await further(J.view);
+    await (filtering() ? bringMatching() : further(J.view));
   } catch (error) {
     toast(error.message);
   }
@@ -318,10 +379,12 @@ function jobs(id) {
   if (id && !J.list.includes(+id) && !onJobs()) showItsView(jobById(id));
   if (!onJobs()) {
     $("#main").innerHTML =
-      `<div class="wrap split"><section class="side card" aria-label="Jobs"><div id="jtally"></div><header><div class="row tight"><input type="search" id="q" placeholder="Search jobs" aria-label="Search every job by title, company, place or posting" value="${esc(J.q)}" enterkeyhint="search">
+      `<div class="wrap split"><section class="side card" aria-label="Jobs"><div id="jtally"></div><header><div class="row tight"><input type="search" id="q" placeholder="Search jobs" aria-label="Search every job by title, company, place or posting, or paste a link to add one" value="${esc(J.q)}" enterkeyhint="search">
       <select id="sort" aria-label="Order">${Object.entries(ORDER)
         .map(([k, [name]]) => `<option value="${k}" ${J.sort === k ? "selected" : ""}>${name}</option>`)
-        .join("")}</select></div><div id="jhead"></div></header>
+        .join(
+          "",
+        )}</select><a class="btn plus" href="#/add" aria-label="Add a job by its link" title="Add a job by its link">${icon("plus")}</a></div><div id="jhead"></div></header>
       <div id="jfresh"></div><ul id="jlist"></ul><p class="keys-hint small soft">${KEYS_HINT}</p><div id="jpicked"></div></section>
       <section class="detail card" aria-label="Job"></section></div>`;
     paintHead();
@@ -330,10 +393,13 @@ function jobs(id) {
   $(".split").classList.toggle("has-one", !!id);
   openJob(jobById(J.at));
 }
-const KEYS_HINT = ["J K move", "S save", "N no", "P prepare", "X choose"].map((k) => `<span>${k.replace(/^[JKSNPX]( K)?/, "<kbd>$&</kbd>")}</span>`).join("");
+const KEYS_HINT = ["J K move", "S save", "N no", "P prepare", "X choose"]
+  .map((k) => `<span>${k.replace(/^[JKSNPX]( K)?/, "<kbd>$&</kbd>")}</span>`)
+  .join("");
 /* the first time: the view with something in it */
 function startList() {
   if (!D.jobs.some((job) => ofView(job, "passed") && !job.no)) J.view = "found";
+  if (filtering()) setTimeout(showMatching); // they stay on from the last visit; first the page
 }
 /* a job opened from somewhere else: the list it belongs to */
 function showItsView(job) {
@@ -466,8 +532,8 @@ function jobView(job) {
     ${tooSenior(job) ? `<p class="note bad"><b>They ask for ${esc(job.asks)}.</b> That's more than you have.${job.expMissed ? " My score missed that, so read it as lower." : ""}</p>` : ""}
     ${elsewhere(job) ? `<p class="note">This is in ${esc(job.where)}, which isn't one of your places (${esc(D.settings.places.join(", "))}).</p>` : ""}
     <dl class="facts"><div><dt>Pay</dt><dd>${esc(job.pay || "Not stated")}</dd></div><div><dt>Experience</dt><dd>${esc(job.asks || "Not stated")}</dd></div>
-      <div><dt>Employees say</dt><dd>${ratings}</dd>${job.culture ? `<dd class="soft small">My reading: culture ${job.culture} of 5, outlook ${job.outlook} of 5</dd>` : ""}</div>
-      <div><dt>Still open</dt><dd>${job.checked ? `Yes, checked ${day(job.checked)}` : "Not checked"}</dd><dd class="soft small">${posted(job)}</dd>${job.sources.length ? `<dd class="soft small">Found on ${esc(job.sources.join(", "))}</dd>` : ""}<dd><a class="small" href="${webLink(job.url)}" target="_blank" rel="noreferrer">Open on ${esc(hostOf(job.url))}</a></dd></div></dl>
+      <div><dt>Employees say</dt><dd>${ratings}</dd>${job.culture ? `<dd class="soft small">My reading: culture ${job.culture} of 5${job.outlook ? `, outlook ${job.outlook} of 5` : ""}</dd>` : ""}</div>
+      <div><dt>Still open</dt><dd>${job.checked ? `Yes, checked ${day(job.checked)}` : "Not sure yet"}</dd><dd class="soft small">${posted(job)}</dd>${job.sources.length ? `<dd class="soft small">Found on ${esc(job.sources.join(", "))}</dd>` : ""}<dd><a class="small" href="${webLink(job.url)}" target="_blank" rel="noreferrer">Open on ${esc(hostOf(job.url))}</a></dd></div></dl>
     ${leftToCheck(job)}
     ${job.people ? restOfJob(job) : FETCHING}</div>
     <div class="dock only-p">${jobButtons(job)}</div>`;
@@ -493,12 +559,14 @@ const CHECKS = [
 function leftToCheck(job) {
   if (!open_(job) || !job.left.length) return "";
   const why = job.left.filter((word) => !CHECKS.some(([k]) => k === word));
-  if (job.out) // the score's own words for it, in plain ones
+  const now = Add.doing(job.id);
+  if (job.out)
+    // the score's own words for it, in plain ones
     return `<section class="left"><h2>Why I ruled it out</h2><p>${why.length ? `${esc(cap(why.join("; ").replace(/judged irrelevant.*/, "I read it, and the work isn't what you look for")))}.` : "It scored nothing against what you want."}</p>
     <p class="small soft">If I'm wrong, save it or have me prepare it. <button class="link" data-do="checknow" data-id="${job.id}">Look at this one again</button></p></section>`;
   return `<section class="left"><h2>Why it hasn't passed yet</h2>${why.length ? `<p class="note bad">${esc(cap(why.join("; ")))}.</p>` : ""}
-    <ul class="checks">${CHECKS.map(([k, words]) => `<li class="${job.left.includes(k) ? "" : "done"}">${icon(job.left.includes(k) ? "wait" : "tick")}<span>${words}${job.left.includes(k) ? "" : ' <span class="sr">done</span>'}</span></li>`).join("")}</ul>
-    <p class="small soft">I get to the best ones first. You can save it, ask for a referral or have me prepare it without waiting. <button class="link" data-do="checknow" data-id="${job.id}">Check this one now</button></p></section>`;
+    <ul class="checks">${CHECKS.map(([k, words]) => `<li class="${job.left.includes(k) ? (now.includes(k) ? "now" : "") : "done"}">${icon(job.left.includes(k) ? "wait" : "tick")}<span>${words}${job.left.includes(k) ? (now.includes(k) ? '<span class="wait"></span>' : "") : ' <span class="sr">done</span>'}</span></li>`).join("")}</ul>
+    ${now.length ? `<p class="small soft" role="status">I'm on it now. It takes a minute or two, and you needn't wait here.</p></section>` : `<p class="small soft">I get to the best ones first. You can save it, ask for a referral or have me prepare it without waiting. <button class="link" data-do="checknow" data-id="${job.id}">Check this one now</button></p></section>`}`;
 }
 
 /* the people who could put in a word, the ones already connected first */
@@ -581,44 +649,87 @@ const bothWords = (job) =>
   `Write to ${andList(job.known.slice(0, 2))} for a referral for this job first. Then prepare the application, so it's ready behind it. I'll read and approve each one.`;
 
 /* the filters of the jobs list, in a sheet so the list keeps its room */
+const PAY = [0, 10e5, 15e5, 20e5, 30e5, 40e5, 60e5]; // a year, in rupees; in another currency, these:
+const PAY_ELSEWHERE = [0, 40e3, 60e3, 80e3, 100e3, 150e3, 200e3];
+const YEARS = [0, 1, 3, 5, 8, 12];
+const RATINGS = [0, 3.5, 4, 4.5];
 function filterSheet() {
   const f = J.filter,
-    wanted = wantedBy(J.only),
-    words = J.q.toLowerCase().split(/\s+/).filter(Boolean),
-    // each choice counts what it would leave, with the words and the other filters as they are
-    by = (key, pick) => {
-      const n = new Map(),
-        kept = f[key];
+    allHere = !Object.values(D.unlisted).some(Boolean),
+    /* one tap each */
+    taps = (key, title, values, say) =>
+      `<div class="q" role="group" aria-label="${title}"><b>${title}</b><div class="chips">${values.map((v) => `<button class="chip" data-tap="${key}" data-value="${v}" aria-pressed="${f[key] === v}">${v ? say(v) : "Any"}</button>`).join("")}</div></div>`,
+    /* each choice counts what it would leave, with the words and the other filters as they are; no count when not every job is here */
+    options = (key, name, any, of) => {
+      const n = new Map((D.choices[key] || []).map((v) => [v, 0])),
+        kept = f[key],
+        words = J.q.toLowerCase().split(/\s+/).filter(Boolean);
       f[key] = "";
-      const pool = D.jobs.filter((job) => matches(job, words) && inPile(job) && wanted(job) && (!J.unseen || !S.seen[job.id]));
+      for (const job of D.jobs)
+        if (matches(job, words) && inPile(job) && wantedBy(J.only)(job)) for (const v of of(job)) n.set(v, (n.get(v) || 0) + 1);
       f[key] = kept;
-      for (const job of pool) for (const v of [pick(job)].flat()) if (v) n.set(v, (n.get(v) || 0) + 1);
-      return [...n].sort((a, b) => b[1] - a[1]);
+      const list = [...n].sort((a, b) => b[1] - a[1]);
+      return `<div class="q"><label for="f-${key}">${name}</label><select id="f-${key}" data-filter="${key}"><option value="">${any}</option>${list.map(([v, many]) => `<option value="${esc(v)}" ${kept === v ? "selected" : ""}>${esc(v)}${allHere ? ` (${many})` : ""}</option>`).join("")}</select></div>`;
     },
-    options = (key, list, any) =>
-      `<select id="f-${key}" data-filter="${key}"><option value="">${any}</option>${list.map(([v, n]) => `<option value="${esc(v)}" ${f[key] === v ? "selected" : ""}>${esc(v)} (${n})</option>`).join("")}</select>`;
-  const n = arranged().length,
-    company = options(
-      "company",
-      by("company", (job) => job.company),
-      "Any company",
-    );
-  sheet(`<div class="stack"><h2 id="sheet-title">Filters</h2>
+    pays = (D.settings.currency || "INR") === "INR" ? PAY : PAY_ELSEWHERE,
+    silent = mayLeaveOut();
+  const top = $("#sheet .filters")?.parentElement.scrollTop || 0,
+    held = document.activeElement?.closest("#sheet") && document.activeElement.dataset;
+  sheet(`<div class="stack filters"><h2 id="sheet-title">Filters</h2>
+    ${taps("pay", "Pays at least", pays, payWords)}
+    ${taps("years", "Asks for no more than", YEARS, (v) => plural(v, "year"))}
+    ${silent.length ? `<label class="switch"><input type="checkbox" data-filter="stated" ${f.statedOnly ? "" : "checked"}><span><b>Include jobs with no ${silent.join(" or ")} stated</b></span></label>` : ""}
+    ${taps("rating", "Employees rate it", RATINGS, (v) => `${v}+`)}
+    ${taps(
+      "posted",
+      "Posted within",
+      POSTED.map(([days]) => days),
+      (v) => POSTED.find(([days]) => days === v)[1],
+    )}
+    <label class="switch"><input type="checkbox" data-filter="remote" ${f.remote ? "checked" : ""}><span><b>Remote only</b></span></label>
     <label class="switch"><input type="checkbox" data-filter="unseen" ${J.unseen ? "checked" : ""}><span><b>Hide the ones I've opened</b></span></label>
-    <div class="pair"><div class="q"><label for="f-place">Place</label>${options("place", by("place", townOf), "Any place")}</div><div class="q"><label for="f-company">Company</label>${company}</div></div>
-    <div class="q"><label for="f-source">Where I found it</label>${options(
-      "source",
-      by("source", (job) => job.sources),
-      "Anywhere",
-    )}</div>
-    <div><b>Posted</b><div class="chips">${POSTED.map(([days, t]) => `<button class="chip" data-posted="${days}" aria-pressed="${f.posted === days}">${t}</button>`).join("")}</div></div>
-    <div class="row"><button class="btn go" data-do="close">Show ${plural(n, "job")}</button><button class="btn bare" data-do="nofilters">Clear all</button></div></div>`);
+    <div class="pair">${options("place", "Place", "Any place", (job) => job.towns)}${options("company", "Company", "Any company", (job) => [job.company])}</div>
+    ${options("source", "Where I found it", "Anywhere", (job) => job.sources)}
+    <div class="row foot"><button class="btn go" data-do="close" id="filtered">${showWords()}</button><button class="btn bare" data-do="nofilters">Clear all</button></div></div>`);
+  $("#sheet .filters").parentElement.scrollTop = top;
+  if (held?.tap) $(`#sheet [data-tap="${held.tap}"][data-value="${held.value}"]`)?.focus();
+  if (held?.filter) $(`#sheet [data-filter="${held.filter}"]`)?.focus();
+}
+/* how many jobs the filters leave in the pile that is open */
+function showWords() {
+  const n = arranged().length + (J.only === "all" ? notHere(J.view) : 0),
+    counting = filtering() && !J.q.trim() && D.unlisted[J.view] && J.brought.key !== filterKey();
+  return counting
+    ? `Show ${n.toLocaleString("en-IN")} or more jobs`
+    : n
+      ? `Show ${n === 1 ? "1 job" : `${n.toLocaleString("en-IN")} jobs`}`
+      : "No job matches";
 }
 function setFilter(key, value) {
   if (key === "unseen") J.unseen = value;
+  else if (key === "stated") J.filter.statedOnly = !value;
   else J.filter[key] = value;
+  if (!mayLeaveOut().length) J.filter.statedOnly = false;
+  filterChanged();
+  if ($("#sheet .filters")) filterSheet();
+}
+function filterChanged() {
+  save("jobfilter", J.filter);
   rearrange();
-  filterSheet();
+  return J.q.trim() ? searchAll() : showMatching();
+}
+async function showMatching() {
+  try {
+    await bringMatching();
+  } catch (error) {
+    return toast(error.message);
+  }
+  if (!onJobs()) return;
+  putInOrder();
+  paintHead();
+  paintList();
+  openFirst();
+  if ($("#filtered")) $("#filtered").textContent = showWords();
 }
 /* something else was asked for: the list is put in order again */
 function rearrange(change) {
@@ -628,7 +739,7 @@ function rearrange(change) {
   paintHead();
   paintList(true);
   openFirst();
-  if (!J.list.length) $("#jlist [data-do=further]")?.click(); // nothing of this pile is here yet
+  if (!J.list.length && !filtering()) $("#jlist [data-do=further]")?.click(); // nothing of this pile is here yet
 }
 /* where the bot looks for jobs, and how its last rounds went */
 function coverageSheet() {
@@ -657,7 +768,6 @@ function coverageSheet() {
     ${rows ? `<h3>Each place</h3><div class="scroll-x"><table class="parts"><thead><tr><th>Where</th><th>Searches</th><th>Last looked</th><th>Found</th><th>New</th><th>How it went</th></tr></thead><tbody>${rows}</tbody></table></div>` : "<p>I haven't kept a record of my rounds yet.</p>"}
     <div class="row"><button class="btn" data-do="close">Close</button></div></div>`);
 }
-
 
 /* ---------- what he does with jobs ---------- */
 async function markJob(job, act, why, change) {
@@ -703,7 +813,14 @@ function turnDown(jobs, why = "") {
     for (const job of jobs) takeBack(job, kept.includes(job));
     if (onJobs()) (paintList(), jobs.length === 1 && !SMALL() && toJob(jobs[0]));
   };
-  toast(`${jobs.length > 1 ? plural(jobs.length, "job") : jobs[0].company} turned down${why ? `: ${why.toLowerCase()}` : ""}.`, undo, "Undo", true, 15000, why ? null : ["Say why", () => notMe(jobs)]);
+  toast(
+    `${jobs.length > 1 ? plural(jobs.length, "job") : jobs[0].company} turned down${why ? `: ${why.toLowerCase()}` : ". Why"}${why ? "." : "?"}`,
+    undo,
+    "Undo",
+    true,
+    15000,
+    why ? [] : REASONS.map((reason) => [reason, () => sayWhy(jobs, reason, undo)]),
+  );
 }
 /* to another job of the list, without a new page in the history for each */
 function toJob(job) {

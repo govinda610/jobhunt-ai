@@ -68,6 +68,7 @@ function meView(said) {
     ${notes[said] ? `<p class="note">${esc(notes[said])}</p>` : ""}
     ${FIELDS.map(([title, fields]) => `<h2>${title}</h2>${fields.map(field).join("")}`).join("")}
     <h2 id="connections">What I'm connected to</h2><ul class="rows" id="links">${connections()}</ul>
+    <label class="switch"><input type="checkbox" data-premium ${me.policy.premium ? "checked" : ""}><span><b>I have LinkedIn Premium</b><br><span class="small soft">Without it, LinkedIn allows ${plural(me.notes.month, "connection note")} a month, and I count them.</span></span></label>
     <h2>What I may do without asking</h2><p class="soft">Everything is off until you turn it on. Money, posts and first messages always ask.</p>
     ${ALONE.map(([kind, label, why]) => `<label class="switch"><input type="checkbox" data-mode="${kind}" ${me.policy.modes[kind] === "auto" ? "checked" : ""}><span><b>${label}</b><br><span class="small soft">${why}</span></span></label>`).join("")}
     ${signingIn(me)}${me.owner ? peopleView() : ""}
@@ -159,12 +160,32 @@ async function lookForWayOut() {
   toast(name ? "Found it. It works." : "I can't see one yet. It can take a minute after the last step.");
   if (name) close();
 }
+/* signed in for a request that waited for it: back to that request */
+function backToRequest() {
+  const after = JSON.parse(sessionStorage.getItem("kb.after") || "null"),
+    here = location.hash.match(/^#\/approve\/([\w-]+)$/)?.[1],
+    x = here && itemById(here);
+  if (after && KB.status.sites[after.site]) {
+    sessionStorage.removeItem("kb.after");
+    toast(`${SITES[after.site]} is connected.`, null, "", true);
+    if (here !== after.id) return go(`#/approve/${after.id}`);
+  }
+  if (x && !!$(".signline") !== signedOut(x) && !typing()) redraw();
+}
+/* while the bot signs them in, in its chat: looked at now and then */
+let afterLooked = 0;
+function watchSignIn() {
+  if (!sessionStorage.getItem("kb.after") || !location.hash.startsWith("#/chat") || Date.now() - afterLooked < 12000) return;
+  afterLooked = Date.now();
+  checkStatus(true);
+}
 async function checkStatus(fresh) {
   try {
     KB.status = await api(`status${fresh ? "?fresh=1" : ""}`);
   } catch {
     return;
   }
+  backToRequest();
   if ($("#links")) $("#links").innerHTML = connections();
 }
 async function connectTelegram() {
@@ -321,8 +342,10 @@ async function siteDone(button) {
     const { in: signedIn } = await api("site", { act: "check", site: Site.name });
     if (!signedIn) throw new Error(`${SITES[Site.name]} doesn't look signed in yet. Finish in the picture, then try again.`);
     KB.status = null;
+    const after = JSON.parse(sessionStorage.getItem("kb.after") || "null");
     if (KB.state.setup) (KB.state.setup.sites ??= {})[Site.name] = true;
     toast(`${SITES[Site.name]} is connected.`, null, "", true);
+    if (after?.site === Site.name) return checkStatus(); // back to what waited for it
     go(KB.me.state === "setup" ? "#/setup" : "#/me");
   } catch (error) {
     button.disabled = false;

@@ -105,3 +105,110 @@ main:focus { outline: none; } .two > :only-child { grid-column: 1 / -1; } .bye p
   padding-left: 1.4em;
   list-style: decimal;
 }
+
+/* the row above the jobs: the words to search for get the room */
+.side header .row.tight #q {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.side header .row.tight #sort {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 8.6rem;
+}
+.btn.plus {
+  flex: none;
+  padding-inline: 0;
+  width: 44px;
+}
+
+/* the filters: what is on stands under the chips, and the way out of the sheet stays under the thumb */
+.asked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 6px 0 2px;
+}
+.asked > button:not(.link) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 2px 6px 2px 10px;
+  border-radius: 8px;
+  background: var(--wash);
+  font-size: 0.875rem;
+}
+.asked svg {
+  width: 14px;
+  height: 14px;
+}
+.asked p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.filters .row.foot {
+  position: sticky;
+  bottom: -26px;
+  margin: 0 0 -26px;
+  padding: 12px 0 calc(14px + env(safe-area-inset-bottom));
+  background: var(--page);
+}
+
+/* without a line, or before the newest is here: from when this is, in one more line of the bar */
+#strip {
+  position: fixed;
+  z-index: 25;
+  top: calc(var(--bar) - 27px);
+  left: 50%;
+  translate: -50% 0;
+  margin: 0;
+  color: var(--on-sky);
+  font-size: 0.875rem;
+  line-height: 22px;
+  white-space: nowrap;
+}
+html.stale #nav .wrap {
+  padding-bottom: 26px;
+}
+
+/* what has to happen before a yes can go out, on a line of its own in the bar with the yes */
+.dock:has(.signline) {
+  flex-wrap: wrap;
+}
+.dock .signline {
+  flex-basis: 100%;
+  order: -2;
+}
+.signline {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  line-height: 1.35;
+}
+.signline .btn {
+  flex: none;
+  min-height: 40px;
+  padding: 4px 12px;
+}
+.notes {
+  margin: 6px 0 0;
+}
+@media (max-width: 720px) {
+  .dock .signline {
+    flex-basis: calc(100% + 72px); /* the bird stands lower */
+    margin-right: -72px;
+    font-size: 0.9375rem;
+  }
+}
+
+/* what is missing or odd in a form gets a line above the buttons: there are three of them */
+.desk > .dock:has(#gap:not(:empty)) {
+  flex-wrap: wrap;
+}
+.desk > .dock #gap:not(:empty) {
+  flex: 1 0 100%;
+  order: -1;
+}

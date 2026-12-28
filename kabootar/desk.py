@@ -11,6 +11,7 @@ import shutil
 import socket
 import socketserver
 import subprocess
+import sys
 import threading
 import time
 import traceback
@@ -19,7 +20,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
-from jh import remote
+from jh import add_link, remote, vetting, wsparse
 from jh.shared import UsageError
 from jh.timeutil import iso, utc_now
 from kabootar import words, workspace
@@ -32,6 +33,7 @@ WS = os.environ.get("WS_URL", "http://127.0.0.1:8765")
 SITES = {"linkedin": "https://www.linkedin.com/login", "naukri": "https://www.naukri.com/nlogin/login", "indeed": "https://secure.indeed.com/auth",
          "glassdoor": "https://www.glassdoor.co.in/member/profile/login"}
 PRINTING, SEEN = threading.Lock(), {}
+ADDING = {}  # link -> how far the job behind it is: {"step", "id", "known", "error", "paste"}
 LARGEST_FILE, LARGEST_ATTACHED = 12_000_000, 10_000_000  # Pots leaves a bigger attachment where it is
 APP = workspace.APP
 
@@ -166,12 +168,12 @@ def ws(path, body=None, timeout=60):
 
 
 def site_status():
-    """{site: True (signed in), False, or None (never checked)}."""
+    """{site: True (signed in), False (signed out, for certain), or None (nobody knows)}: a yes waits for a site that is False."""
     done = subprocess.run(["ws", "setup", '{"action":"status","group":"logins"}'], capture_output=True, text=True, timeout=60, check=False)
     ready = re.search(r"^ready: (.*)$", done.stdout, re.MULTILINE)
     signed_in = re.findall(r"chrome:(\w+)", ready[1]) if ready else []
-    unknown = re.findall(r"chrome:(\w+) \[unknown\]", done.stdout)
-    return {site: site in signed_in or (None if site in unknown else False) for site in SITES}
+    signed_out = re.findall(r"chrome:(\w+) \[needs_(?:login|setup)\]", done.stdout)
+    return {site: True if site in signed_in else False if site in signed_out else None for site in SITES}
 
 
 def site(asked):
@@ -199,6 +201,64 @@ def site(asked):
     except OSError:  # no picture while a page is loading: the app asks again
         return {"loading": True}
     return {"picture": base64.b64encode(content).decode(), "width": info["width"], "height": info["height"], **{key: info[key] for key in ("url", "title", "tab", "tabs", "bot") if key in info}}
+
+
+# ---------------------------------------------------------------- a job the person found themselves
+
+def add(asked):
+    """Read a job from its link, or from the pasted text of a page that won't open. It takes a while, so it goes on by itself
+    and the app asks how far it is (`look`): read, then rate, then judge, then done."""
+    url = add_link.job_link(str(asked.get("url") or "")[:3000])
+    if not url:
+        raise UsageError("I need the whole link, the part that starts with https://")
+    if asked.get("look"):
+        return ADDING.get(url) or {"step": "done"}
+    if ADDING.get(url, {}).get("step") in (None, "done"):
+        ADDING[url] = {"step": "read"}
+        threading.Thread(target=add_job, args=(url, str(asked.get("text") or "").strip()[:40_000]), daemon=True).start()
+    return ADDING[url]
+
+
+def add_job(url, text):
+    now = utc_now()
+    try:
+        page = None
+        if text:
+            said = words.read_posting(text)
+            page = {"title": said["title"], "company": said.get("company"), "location": said.get("location"), "description": text, "exp_text": said.get("years") or wsparse.years_asked(text),
+                    "comp_text": said.get("pay"), **wsparse.parse_pay(said.get("pay"))}
+        found = add_link.add_link(HOME, url, now, page, source="you")
+    except add_link.Unreadable as error:
+        ADDING[url] = {"step": None, "error": why_unread(str(error)), "paste": True}
+        return
+    except UsageError as error:
+        ADDING[url] = {"step": None, "error": f"{str(error)[:1].upper()}{str(error)[1:]}."}
+        return
+    except Exception:  # noqa: BLE001 - the person waits for an answer, whatever went wrong
+        traceback.print_exc()
+        ADDING[url] = {"step": None, "error": "Something went wrong on my side while I read it.", "paste": True}
+        return
+    if not found["created"]:
+        ADDING[url] = {"step": "done", "id": found["id"], "known": True}
+        return
+    workspace.mark_job(HOME, found["id"], "save")  # they brought it: it waits among the saved ones, and is never cleared away
+    ADDING[url] = {"step": "rate", "id": found["id"]}
+    try:
+        vetting.enrich_job(HOME, found["id"], now, follow=True)
+        ADDING[url] = {"step": "judge", "id": found["id"]}
+        subprocess.run([sys.executable, str(Path(__file__).resolve().parent.parent / "scripts" / "judge.py"), str(HOME), "--job", str(found["id"])], capture_output=True, timeout=240, check=False)
+    except Exception:  # noqa: BLE001 - the job is there; what is left is done in the usual rounds
+        traceback.print_exc()
+    ADDING[url] = {"step": "done", "id": found["id"]}
+
+
+def why_unread(problem):
+    said = problem.lower()
+    if re.search(r"log ?in|sign ?in|authwall", said):
+        return "That page asks for a sign-in before it shows the job."
+    if "timed out" in said:
+        return "That page took too long to answer."
+    return "I couldn't find a job on that page. It may block readers like me."
 
 
 # ---------------------------------------------------------------- setting up
@@ -313,6 +373,7 @@ def locked(work):
 
 
 ROUTES = {
+    "add": add,
     "data": data, "chat": chat, "say": say, "status": status, "site": site, "upload": upload, "begin": begin, "wake": wake, "google": google, "telegram": telegram,
     "attach": attach, "history": lambda asked: {"said": workspace.talk(BOT_DIR, chat=str(asked["chat"]), before=asked.get("before"), limit=60)},
     "found": lambda asked: {"said": workspace.find_said(BOT_DIR, asked["words"])},
@@ -320,7 +381,8 @@ ROUTES = {
     "roles": lambda asked: {"roles": words.suggest_roles(str(asked.get("want") or "")[:1000], str(asked.get("now") or "")[:400], cv_text())},
     "application": lambda asked: workspace.application(HOME, int(asked["id"])), "app": change_application,
     "person": lambda asked: workspace.person(HOME, int(asked["id"])), "contact": lambda asked: workspace.change_contact(HOME, int(asked["id"]), asked),
-    "network": lambda asked: workspace.network(HOME), "more": lambda asked: workspace.more(HOME, int(asked["id"])), "rest": lambda asked: workspace.rest(HOME, asked["pile"], asked.get("after")), "find": lambda asked: workspace.find(HOME, asked["words"]),
+    "network": lambda asked: workspace.network(HOME), "more": lambda asked: workspace.more(HOME, int(asked["id"])), "rest": lambda asked: workspace.rest(HOME, asked["pile"], asked.get("after")), "find": lambda asked: workspace.find(HOME, asked["words"], asked.get("filter")),
+    "filter": lambda asked: workspace.filtered(HOME, asked["filter"], asked.get("skip") or {}),
     "job": lambda asked: workspace.mark_job(HOME, int(asked["id"]), asked["act"], str(asked.get("why") or "")[:200]),
     "settings": lambda asked: workspace.put_settings(HOME, asked["changes"]),
     "doc/save": lambda asked: workspace.save_doc(HOME, asked["id"], asked["data"], str(asked.get("why") or "You typed"), asked.get("rev")),

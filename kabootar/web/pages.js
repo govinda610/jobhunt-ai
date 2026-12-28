@@ -46,7 +46,12 @@ const OTHER = {
 };
 const KINDS = { connection: "Connection request", message: "Message", email: "Email", application: "Job application", other: "Something to do" };
 const SHORT = { connection: "Connect", message: "Message", email: "Email", other: "To do" };
-const CONNECT_LIMIT = 200; // without Premium
+/* a connection request's note, by LinkedIn's rules (ledger.py): how long, and how many are left this month (Infinity with Premium) */
+const noteLimit = () => KB.me.notes.characters;
+const notesLeft = () => (KB.me.notes.most === null ? Infinity : Math.max(0, KB.me.notes.most - KB.me.notes.used));
+/* a request that goes through an account the browser is not signed in to */
+const siteOf = (x) => x.site ?? (["connection", "message"].includes(x.kind) && isOwn(x) ? "linkedin" : null);
+const signedOut = (x) => !!siteOf(x) && KB.status?.sites?.[siteOf(x)] === false;
 
 const kindName = (x) => (x.kind === "other" && OTHER[x.what]) || KINDS[x.kind];
 const isApp = (x) => x.kind === "application";
@@ -77,13 +82,15 @@ const live = () =>
   waiting()
     .filter((x) => !old(x))
     .sort((a, b) => ready(b) - ready(a) || b.asked - a.asked);
+/* what they can say yes to now: the one count, wherever it is shown */
+const forYou = () => live().filter(ready);
 const decidedOf = (yes) => D.items.filter((x) => (yes ? ["approved", "done"] : ["rejected"]).includes(x.state)).sort((a, b) => b.at - a.at);
 const appsFor = (job) => D.apps.get(job.id) || [];
 const sentFor = (job) => appsFor(job).find((x) => ["approved", "done"].includes(x.state));
 const applied = (job) => (job.stage && job.stage !== "preparing") || sentFor(job);
 const waitingFor = (job) => appsFor(job).find((x) => x.state === "proposed" && !old(x));
 const connected = (person) => person.connected === "yes";
-const canCallBack = (x) => x.state === "approved" && !x.started && x.hold > Date.now();
+const canCallBack = (x) => x.state === "approved" && !x.started && (x.hold > Date.now() || signedOut(x)); // without a sign-in it waits here
 
 function keepText(id, text) {
   if (!text?.trim()) return;
@@ -116,11 +123,11 @@ const NAV = [
   ["docs", "Documents"],
   ["chat", "Chat"],
 ];
-const UNDER = { sent: "today", me: "", site: "" };
+const UNDER = { add: "jobs", sent: "today", me: "", site: "" };
 function nav() {
   const page = location.hash.split("/")[1] || "today",
     on = inCanvas() ? "chat" : SMALL() && page === "applied" ? "today" : (UNDER[page] ?? page), // on a phone Today leads there
-    n = live().length,
+    n = forYou().length,
     news = unreadCount();
   const badge = (k) =>
     k === "approve" && n
@@ -130,7 +137,7 @@ function nav() {
         : "";
   $("#nav").innerHTML = `<div class="wrap"><a class="brand" href="#/today">Kabootar</a>
     <div class="tabs row">${NAV.map(([k, t]) => `<a class="to ${["docs", "applied"].includes(k) ? "not-p" : ""}" href="#/${k}" ${on === k ? 'aria-current="page"' : ""}>${icon(k)}<span>${t}</span>${badge(k)}</a>`).join("")}</div>
-    <div class="end"><button class="ask-open" data-do="ask" aria-expanded="${document.body.classList.contains("asking")}" aria-keyshortcuts="Control+J Meta+J" title="Ask me about what you see (Ctrl or Cmd + J)">${icon("chat")}<span>Ask</span></button><button data-do="find" aria-label="Search">${icon("search")}</button>
+    <div class="end"><button class="ask-open" data-do="ask" aria-expanded="${document.body.classList.contains("asking")}" aria-keyshortcuts="Control+J Meta+J" aria-label="Chat beside this page" title="Chat beside this page (Ctrl or Cmd + J)" ${onChatPage() ? "hidden" : ""}>${icon("chat")}<span>Chat here</span></button><button data-do="find" aria-label="Search">${icon("search")}</button>
       <a class="to only-p" href="#/docs" aria-label="Documents" ${page === "docs" ? 'aria-current="page"' : ""}>${icon("docs")}</a>
       <button class="not-p" data-do="places" aria-label="The painted city: ${City.name}" title="Change the painted city">${icon("place")}</button>
       <button data-do="night" aria-label="${City.dark ? "Make it day" : "Make it night"}">${icon(City.dark ? "day" : "night")}</button>
@@ -138,11 +145,8 @@ function nav() {
 }
 
 /* ---------- pieces ---------- */
-const COLOURS = new Map();
-function colour(company) {
-  if (!COLOURS.has(company)) COLOURS.set(company, COLOURS.size % 6);
-  return `c${COLOURS.get(company)}`;
-}
+/* from the name itself, so a company keeps its colour */
+const colour = (company) => `c${[...company].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)) % 9973, 7) % 6}`;
 function initials(company) {
   const words = company
     .replace(/[^\p{L}\p{N} ]/gu, "")
@@ -177,7 +181,7 @@ const inTheWorks = () =>
     )
     .join("");
 function today() {
-  const front = live().filter(ready),
+  const front = forYou(),
     back = live().filter((x) => !ready(x)),
     asleep = waiting().filter(old).length;
   (SMALL() ? todayOnPhone : todayWide)(front, back, asleep, `${count(back.length)} ${back.length === 1 ? "has" : "have"} no letter yet`);
@@ -322,7 +326,7 @@ function delivered() {
 }
 /* the ones that ran out of time sleep on a parapet; others live on the roofs and the pavement, on every page */
 function residents() {
-  const asleep = onWires() > 6 && live().filter(ready).length > 6 ? 0 : waiting().filter(old).length, // a second wire hangs where they sleep
+  const asleep = onWires() > 6 && forYou().length > 6 ? 0 : waiting().filter(old).length, // a second wire hangs where they sleep
     spots = City.spots,
     nap = $("#nap"),
     page = location.hash.split("/")[1] || "today",
@@ -354,7 +358,7 @@ function sent() {
     jobsNo = D.jobs.filter((job) => job.no && hit(job.title, job.company)),
     apps = D.applied.filter((a) => hit(a.title, a.company || ""));
   const row = (x) =>
-    `<li class="it"><div><b><a href="#/approve/${x.id}">${esc(titleOf(x))}</a></b><p class="soft">${kindName(x)}, ${stateOf(x).toLowerCase()} ${ago(x.at).toLowerCase()}</p>${!isApp(x) && x.text ? `<details><summary>What it said</summary><p>${esc(x.text)}</p></details>` : ""}</div>${canCallBack(x) || x.state === "rejected" ? `<button class="btn" data-do="back" data-id="${x.id}">${x.state === "rejected" ? "Put it back" : "Call it back"}</button>` : ""}</li>`;
+    `<li class="it"><div><b><a href="#/approve/${x.id}">${esc(titleOf(x))}</a></b><p class="soft">${kindName(x)}, ${lower(stateOf(x))} ${ago(x.at).toLowerCase()}</p>${!isApp(x) && x.text ? `<details><summary>What it said</summary><p>${esc(x.text)}</p></details>` : ""}</div>${canCallBack(x) || x.state === "rejected" ? `<button class="btn" data-do="back" data-id="${x.id}">${x.state === "rejected" ? "Put it back" : "Call it back"}</button>` : ""}</li>`;
   const part = (title, rows) => (rows.length ? `<h2>${title}</h2><ul class="rows">${rows.join("")}</ul>` : "");
   $("#main").innerHTML =
     `<div class="wrap all"><section class="card"><h1>Everything I carried</h1><input type="search" id="sq" aria-label="Search what was sent" placeholder="A person, company or job" value="${esc(S.sent)}">
@@ -375,7 +379,13 @@ function sent() {
     )}
     ${yes.length + no.length + jobsNo.length + apps.length ? "" : `<p class="empty">${words.length ? "I never carried anything by that name." : "Nothing yet. What you say yes to will be listed here, word for word."}</p>`}</section></div>`;
 }
-const stateOf = (x) => ({ done: "Sent", approved: canCallBack(x) ? "Leaving" : "On its way", rejected: "You skipped it" })[x.state];
+const lower = (words) => words[0].toLowerCase() + words.slice(1);
+const stateOf = (x) =>
+  ({
+    done: "Sent",
+    approved: signedOut(x) ? `Waits for you to sign in to ${SITES[siteOf(x)]}. You said yes` : canCallBack(x) ? "Leaving" : "On its way",
+    rejected: "You skipped it",
+  })[x.state];
 
 /* a request was replaced by a newer version while it was on screen: go to the new one, the earlier words kept */
 function followNewer(before) {
@@ -420,7 +430,8 @@ function approve(id) {
   if (isApp(m) && $("#embed")) mountDoc($("#embed").dataset.doc, $("#embed"));
   if ($(".screen")) watchSite();
   putBack();
-  if (S.draftNow === m.id && !textOf(m)) draft(m);
+  if (!KB.status) checkStatus();
+  if (S.draftNow === m.id && !textOf(m) && !noNote(m)) draft(m);
   S.draftNow = "";
 }
 const missing = () =>
@@ -446,8 +457,8 @@ function gone(x) {
     ? `<dl class="facts sentform">${x.form.map((f) => `<div><dt>${esc(f.q)}</dt><dd>${esc(f.a)}</dd></div>`).join("")}</dl>${sentFiles(x)}`
     : `${x.subject ? `<p class="soft">Subject: ${esc(x.subject)}</p>` : ""}<div class="prose note plain">${esc(x.text) || esc(x.about)}</div>`;
   $("#main").innerHTML =
-    `<div class="wrap all"><section class="card"><p class="soft">${kindName(x)}, ${stateOf(x).toLowerCase()} ${ago(x.at).toLowerCase()}</p><h1>${esc(titleOf(x))}</h1><p><b>${yes ? "You said yes." : "You skipped this."}</b> ${said}</p>${what}
-    <div class="row after">${back ? `<button class="btn" data-do="back" data-id="${x.id}">${yes ? "Call it back" : "Put it back"}</button>` : ""}<a class="btn go" href="#/approve">Next one</a></div></section></div>`;
+    `<div class="wrap all"><section class="card"><p class="soft">${kindName(x)}, ${lower(stateOf(x))} ${ago(x.at).toLowerCase()}</p><h1>${esc(titleOf(x))}</h1><p><b>${yes ? "You said yes." : "You skipped this."}</b> ${said}</p>${what}
+    ${x.state === "approved" ? signLine(x) : ""}<div class="row after">${back ? `<button class="btn" data-do="back" data-id="${x.id}">${yes ? "Call it back" : "Put it back"}</button>` : ""}<a class="btn go" href="#/approve">Next one</a></div></section></div>`;
 }
 
 /* why it can't be sent as it is, or nothing */
@@ -455,9 +466,21 @@ function blocker(m, text = textOf(m)) {
   if (!WORDED.includes(m.kind)) return "";
   if (!text.trim()) return "It can't fly without a letter.";
   if (m.kind === "email" && !subjectOf(m).trim()) return "An email needs a subject.";
-  if (m.kind === "connection" && text.length > CONNECT_LIMIT) return `Too heavy: ${text.length - CONNECT_LIMIT} characters over LinkedIn's limit.`;
+  if (m.kind === "connection" && text.length > noteLimit()) return `Too heavy: ${text.length - noteLimit()} characters over LinkedIn's limit.`;
   return "";
 }
+/* said before the yes, beside the button: it can't go out before they sign in */
+const signLine = (x) =>
+  signedOut(x)
+    ? `<p class="signline"><span>${SITES[siteOf(x)]} is signed out. ${x.state === "approved" ? "This goes" : "After your yes it goes"} once you sign in.</span><button class="btn" data-do="signfor" data-id="${x.id}">Sign me in</button></p>`
+    : "";
+/* LinkedIn's few notes a month: how many are left, and what goes out when none are */
+const noNote = (m) => m.kind === "connection" && !notesLeft() && !old(m);
+const PREMIUM = '<button class="link" data-do="premium">I have Premium</button>';
+const notesLine = (m) =>
+  m.kind !== "connection" || old(m) || notesLeft() === Infinity
+    ? ""
+    : `<p class="small notes">LinkedIn allows ${KB.me.notes.month} notes a month. ${KB.me.notes.used ? `${notesLeft()} left` : "None used yet"}. ${PREMIUM}</p>`;
 const perch = (x) => pg(poseOf(x), "perch").replace("<i ", '<i id="perch" ');
 const yesButton = (x, label, why) =>
   old(x)
@@ -467,18 +490,20 @@ const verb = (m) => (m.kind === "other" ? "Yes, do it" : "Approve and send");
 
 function msgView(m) {
   const text = textOf(m),
-    limit = m.kind === "connection" ? ` of ${CONNECT_LIMIT}` : "",
+    limit = m.kind === "connection" ? ` of ${noteLimit()}` : "",
     first = nameOf(m).split(" ")[0],
     earlier = S.was[m.id]?.length || (m.text && text !== m.text);
   const letter =
     m.kind === "other" && !m.text
       ? `<div class="prose note plain">${esc(m.about)}</div>`
-      : `${m.kind === "email" ? emailHead(m) : ""}<label for="msg">Exactly what I'll send</label><textarea id="msg" data-msg="${m.id}" placeholder="No words yet. Write them here, or press Write it for me.">${esc(text)}</textarea>
-        <div class="row under"><button class="btn" data-do="draft" data-id="${m.id}">${text ? "Ask me to change it" : "Write it for me"}</button>${earlier ? `<button class="btn bare" data-do="wasback" data-id="${m.id}">${icon("undo")}Earlier wording</button>` : ""}<span class="small num ${blocker(m, text) && text ? "warn" : "soft"}" id="len">${text.length}${limit} characters</span></div><p class="small warn" id="odd">${oddFigures(m, text)}</p>`;
+      : noNote(m)
+        ? `<p class="note">This month's ${KB.me.notes.month} LinkedIn notes are used, so this goes as a plain request, without any words. ${PREMIUM}</p>`
+        : `${m.kind === "email" ? emailHead(m) : ""}<label for="msg">Exactly what I'll send</label><textarea id="msg" data-msg="${m.id}" placeholder="No words yet. Write them here, or press Write it for me.">${esc(text)}</textarea>
+        <div class="row under"><button class="btn" data-do="draft" data-id="${m.id}">${text ? "Ask me to change it" : "Write it for me"}</button>${earlier ? `<button class="btn bare" data-do="wasback" data-id="${m.id}">${icon("undo")}Earlier wording</button>` : ""}<span class="small num ${blocker(m, text) && text ? "warn" : "soft"}" id="len">${text.length}${limit} characters</span></div>${notesLine(m)}<p class="small warn" id="odd">${oddFigures(m, text)}</p>`;
   return `<div class="wrap desk"><section class="card letter"><p class="what">${kindName(m)}</p><h1>${esc(nameOf(m))}</h1><p class="because">${esc(m.reason || m.about)}</p>
       ${old(m) ? `<p class="note">This one fell asleep on ${day(m.expires)}. If you still want it, I check that it makes sense and bring it back.</p>` : ""}${letter}</section>
     ${whyView(m, first)}
-    <div class="dock card">${yesButton(m, verb(m), blocker(m, text))}<button class="btn" data-do="no" data-id="${m.id}">Skip</button><span class="grow">${old(m) ? "" : esc(blocker(m, text)) || oddLine(oddFigures(m, text))}</span>${perch(m)}</div></div>`;
+    <div class="dock card">${noNote(m) ? `<button class="btn go" data-do="plain" data-id="${m.id}">Send without a note</button>` : yesButton(m, verb(m), blocker(m, text))}<button class="btn" data-do="no" data-id="${m.id}">Skip</button><span class="grow">${old(m) || noNote(m) ? "" : esc(blocker(m, text)) || oddLine(oddFigures(m, text))}</span>${perch(m)}${old(m) ? "" : signLine(m)}</div></div>`;
 }
 const emailHead = (
   m,
@@ -496,7 +521,7 @@ function whyView(m, first) {
       : `<div><dt>On LinkedIn</dt><dd>${m.known !== null ? `Connected${m.known ? `, as of ${day(m.known)}` : ""}` : "Not connected when I last looked"}</dd></div>`;
   const how = {
       message: "As a LinkedIn message, from your account",
-      connection: "As the note of a LinkedIn connection request, from your account",
+      connection: `As ${noNote(m) ? "" : "the note of "}a LinkedIn connection request, from your account`,
       email: "By email, from your address",
     }[m.kind],
     way = how ? `<div><dt>How it goes</dt><dd>${how}</dd></div>` : "";
@@ -560,8 +585,15 @@ function formView(app) {
     })
     .join("")}</div>`;
 }
-const gapWords = (n) =>
-  n ? `${count(n)} ${n === 1 ? "answer only you know is" : "answers only you know are"} missing.` : "What you see is what gets sent.";
+/* what is missing, by name, beside the button that waits for it: a tap goes there */
+function gapWords(app) {
+  if (filling(app)) return `I'm filling in the form. ${S.tab === "browser" ? "" : '<button class="btn" data-tab="browser">Watch</button>'}`;
+  const missing = gaps(app),
+    named = missing.slice(0, missing.length > 3 ? 2 : 3);
+  return missing.length
+    ? `Missing: ${named.map((field) => `<button class="link" data-do="gap" data-field="${field.id}">${esc(cut(field.q, 34))}</button>`).join(", ")}${missing.length > named.length ? ` and ${missing.length - named.length} more` : ""}`
+    : "What you see is what gets sent.";
+}
 /* the posting beside an application: fetched when it is looked at */
 function postingIn(job) {
   if (job.text || !jobById(job.id)) return esc(job.text || "I don't have the text of this one.");
@@ -586,10 +618,7 @@ function appView(app) {
       : tab === "posting"
         ? `<div class="prose" id="itsposting">${postingIn(job)}</div>`
         : tab === "browser"
-          ? browserPane(
-              app.goesTo || job.url,
-              `Open the application form for request ${app.id} in my browser and fill in every answer as it stands now. Don't submit.`,
-            )
+          ? browserPane(app.goesTo || job.url)
           : `${tab === "letter" ? `<div class="checkme"><p class="small soft">${CHECK_ME}</p>${oddIn(D.docs[`letter-${app.id}`].data.p.join(" "))}</div>` : ""}<div id="embed" data-doc="${docs.find(([k]) => k === tab)[2]}"></div>`;
   const best = (job.parts || [])
     .filter((p) => p.got === p.of)
@@ -600,7 +629,7 @@ function appView(app) {
       <div><dt>Until</dt><dd>${old(app) ? `It fell asleep on ${day(app.expires)}.` : `${day(app.expires)}. Then it falls asleep and nothing is sent.`}</dd></div></dl>
       <ol class="steps" aria-label="Progress">${STEPS.map((s, i) => `<li class="${i < 3 ? "done" : i === 3 ? "now" : ""}" ${i === 3 ? 'aria-current="step"' : ""}>${s}</li>`).join("")}</ol>${small ? "" : formView(app)}</section>
     <section class="card ${tab === "form" ? "" : "proof"} ${tab === "browser" ? "live" : ""}" data-keep="${tab}-${app.id}"><div class="chips" role="tablist">${tabs.map(([k, t]) => `<button class="chip" role="tab" data-tab="${k}" aria-selected="${tab === k}">${t}</button>`).join("")}</div>${beside}</section>
-    <div class="dock card">${yesButton(app, "Approve and apply", missing)}<button class="btn" data-do="no" data-id="${app.id}">Skip</button><button class="btn bare" data-do="byhand" data-id="${app.id}">I sent it myself</button><span class="grow" id="gap">${old(app) ? "" : gapWords(missing) + oddOf(app)}</span>${perch(app)}</div></div>`;
+    <div class="dock card">${yesButton(app, "Approve and apply", missing)}<button class="btn" data-do="no" data-id="${app.id}">Skip</button><button class="btn bare" data-do="byhand" data-id="${app.id}">I sent it myself</button><span class="grow" id="gap">${old(app) ? "" : gapWords(app) + oddOf(app)}</span>${perch(app)}${old(app) ? "" : signLine(app)}</div></div>`;
 }
 const emptyApp = (
   app,
@@ -637,7 +666,7 @@ function everything() {
 }
 
 /* ---------- deciding: the next one is on screen at once; the bird flies over it, and the server hears of it meanwhile ---------- */
-async function decide(id, yes, stay) {
+async function decide(id, yes, stay, plain) {
   const x = itemById(id);
   if (!x || x.state !== "proposed") return;
   flushTyping();
@@ -662,23 +691,21 @@ async function decide(id, yes, stay) {
   else go(x.from || (next ? `#/approve/${next.id}` : "#/today"));
   const send = async () => {
     await saving;
-    if (isOwn(x)) await sendOwn(x, yes);
-    else
-      replaceItem(
-        (
-          await api("decide", {
-            id: +id,
-            yes,
-            ...(yes
-              ? {
-                  seen: { resume: D.docs[`app-${id}`]?.rev, letter: D.docs[`letter-${id}`]?.rev },
-                  body,
-                  subject: x.kind === "email" ? subjectOf(x) : undefined,
-                }
-              : {}),
-          })
-        ).event,
-      );
+    if (isOwn(x)) return sendOwn(x, yes, plain);
+    const said = await api("decide", {
+      id: +id,
+      yes,
+      plain,
+      ...(yes
+        ? {
+            seen: { resume: D.docs[`app-${id}`]?.rev, letter: D.docs[`letter-${id}`]?.rev },
+            body,
+            subject: x.kind === "email" ? subjectOf(x) : undefined,
+          }
+        : {}),
+    });
+    KB.me.notes = said.notes;
+    replaceItem(said.event);
   };
   try {
     await (DECIDING[id] = send());
@@ -749,7 +776,7 @@ function askFor(job, personId) {
       : `${person.name} is at ${job.company}, where you'd like the ${job.title} role.`,
   });
 }
-async function sendOwn(x, yes) {
+async function sendOwn(x, yes, plain) {
   const keepRest = () => {
     S.asks = S.asks.filter((other) => other !== x);
     save("asks", S.asks);
@@ -764,7 +791,8 @@ async function sendOwn(x, yes) {
     contact: x.contact,
     job: x.job,
   };
-  const { event } = await api("own", { kind: x.what, contact: x.contact, body: textOf(x), reason: x.reason, card });
+  const { event, notes } = await api("own", { kind: x.what, contact: x.contact, body: textOf(x), reason: x.reason, card, plain });
+  KB.me.notes = notes;
   keepRest();
   MOVED[x.id] = String(event.id);
   replaceItem(event);

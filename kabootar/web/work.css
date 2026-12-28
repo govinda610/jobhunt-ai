@@ -1153,3 +1153,166 @@ select {
     max-width: 7.5em;
   }
 }
+
+/* the city lies behind the page, but its signs and sleeping birds are links: a tap reaches them */
+body {
+  isolation: isolate;
+}
+.veil,
+#city .layer {
+  pointer-events: none;
+}
+#city :is(.sign, #nap a) {
+  pointer-events: auto;
+}
+
+/* a question with its answers, in the small window at the foot */
+#toast .many {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 6px;
+  max-width: 34rem;
+}
+#toast .many .btn {
+  padding-inline: 12px;
+  font-size: 0.9375rem;
+}
+#toast .many .btn:last-child {
+  margin-left: auto; /* Undo stands apart from the reasons */
+}
+#toast .many span {
+  flex-basis: 100%;
+}
+
+/* several jobs chosen: the way out of it is never cut off */
+#jpicked {
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 8px;
+  font-size: 0.9375rem;
+}
+#jpicked .btn {
+  padding-inline: 8px;
+  font-size: inherit;
+}
+
+/* every document by name: beside the open one, or a row above it */
+.shelf {
+  padding: 6px;
+  overflow: auto;
+  scrollbar-width: none;
+  width: calc(100% - 24px);
+  margin: 8px auto 0;
+}
+.shelf ul {
+  display: flex;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.shelf a {
+  display: block;
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: inherit;
+  font-weight: 600;
+  line-height: 1.25;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.shelf a:hover {
+  background: var(--wash);
+}
+.shelf [aria-current] {
+  background: var(--ink);
+  color: var(--page);
+}
+@media (min-width: 1180px) {
+  body:not(.asking) .doc:has(.shelf) {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    align-items: start;
+  }
+  body:not(.asking) .doc > :is(.tools, .botedit) {
+    grid-column: 1 / -1;
+  }
+  body:not(.asking) .shelf {
+    position: sticky;
+    top: calc(var(--bar) + 70px);
+    max-height: calc(100dvh - var(--bar) - 84px);
+    width: auto;
+    margin: 50px 0 0 var(--gut);
+  }
+  body:not(.asking) .shelf ul {
+    display: grid;
+  }
+  body:not(.asking) .shelf a {
+    white-space: normal;
+  }
+}
+
+/* approve on a short screen: who waits is one line of names, and the height goes to the words */
+@media (min-width: 721px) and (max-height: 800px) {
+  [data-page="approve"] {
+    --queue: 52px;
+  }
+  [data-page="approve"] .queue .wire {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: var(--queue);
+    min-width: max-content;
+    padding-inline: var(--gut);
+  }
+  .queue :is(.wire > svg, .pg),
+  .queue .tie::before,
+  .desk .perch {
+    display: none;
+  }
+  .queue .bird {
+    position: static;
+    translate: none;
+    width: auto;
+    height: auto;
+  }
+  [data-page="approve"] .queue .tie {
+    display: block;
+    position: static;
+    translate: none;
+    margin: 0;
+    max-width: none;
+    padding: 8px 12px;
+  }
+  .queue .tie b {
+    display: inline;
+    margin-right: 6px;
+  }
+  .desk h1 {
+    font-size: 1.6rem;
+  }
+  .desk > .card:not(.dock) {
+    padding-block: 14px;
+  }
+  .desk > .dock {
+    padding: 8px 14px;
+  }
+}
+
+/* on a phone the letter reaches down to the bar with the yes, and no strip of street shows between them */
+@media (max-width: 720px) {
+  .desk:not(.wide) > section:first-child {
+    min-height: calc(100dvh - var(--bar) - 80px - 3.6rem - 66px - 64px - env(safe-area-inset-bottom));
+  }
+  /* words in a chat stand on the same soft glass as everywhere else */
+  .cmain {
+    --blur: blur(7px) saturate(1.15);
+    background: var(--glass) padding-box;
+  }
+}
+
+/* a job and what waits for a yes are read closely, small grey words too: the firmer sheet, the city sharp around it */
+.detail,
+.desk > .card:not(.dock) {
+  --glass: var(--glass-firm);
+}

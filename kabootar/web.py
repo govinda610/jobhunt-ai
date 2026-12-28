@@ -25,7 +25,7 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline';
        "manifest-src 'self'; worker-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 LARGEST = 17_000_000
 SQUEEZED = re.compile(r"text/|application/(json|javascript|manifest)")  # what is sent compressed
-REMEMBERED = ("text", "form", "subject", "was", "asks", "seen", "tab", "city", "sky", "setup", "preparing", "chats", "read", "visit", "later", "listed", "chatw")  # what may be kept in `state`
+REMEMBERED = ("text", "form", "subject", "was", "asks", "seen", "tab", "city", "sky", "setup", "preparing", "chats", "read", "visit", "later", "listed", "chatw", "jobfilter")  # what may be kept in `state`
 LARGEST_STATE = 400_000
 PAST_DAYS = 45
 DECISIONS = ("approved", "done", "rejected")
@@ -33,6 +33,11 @@ JOINING = threading.Lock()
 SENTENCES = (signin.SignInError, ledger.Refused, ledger.act.remote.GateError, DeskError, LookupError, ValueError, KeyError, TypeError)
 mimetypes.add_type("font/woff2", ".woff2")
 mimetypes.add_type("application/manifest+json", ".webmanifest")
+
+
+def build():
+    """Which version of the app's files is on the disk."""
+    return signin.digest("".join(f"{file.name}{file.stat().st_mtime_ns}" for file in sorted(PAGES.iterdir()) if file.suffix in (".js", ".css", ".html")))[:10]
 
 
 class Refuse(Exception):
@@ -154,6 +159,9 @@ class Web(BaseHTTPRequestHandler):
             return self.page("in.html")
         if path.startswith("/tg/"):
             return self.page("tg.html")
+        if path == "/share":  # another app on the phone shared a job (app.webmanifest, share_target)
+            shared = quote(" ".join(query[key] for key in ("url", "text", "title") if key in query)[:2000], safe="")
+            return self.go(f"/{'' if signin.session(self.cookie('kb')) else 'in'}#/add/{shared}")
         if path in ("/about", "/privacy"):
             return self.page(f"{path[1:]}.html")
         if path in ("/google/in", "/google/join", "/google/connect"):
@@ -162,18 +170,24 @@ class Web(BaseHTTPRequestHandler):
             return self.from_google(query)
         if path.startswith("/api/"):
             return self.api_get(path[5:], query)
-        return self.file(path)
+        return self.file(path, query.get("v"))
 
     def page(self, name):
-        self.reply(200, (PAGES / name).read_bytes(), "text/html; charset=utf-8", "no-cache")
+        text = (PAGES / name).read_text(encoding="utf-8")
+        if name == "app.html":  # each version of the app's files has its own address, so a device can keep them (web/worker.js)
+            version = build()
+            text = re.sub(r'(?<=="/)([\w-]+\.(?:css|js))(?=")', rf"\1?v={version}", text).replace("<html ", f'<html data-build="{version}" ', 1)
+        self.reply(200, text.encode(), "text/html; charset=utf-8", "no-cache")
 
-    def file(self, path):
+    def file(self, path, version=None):
         full = (PAGES / path.lstrip("/")).resolve()
         if not re.fullmatch(r"/[\w./-]+\.\w+", path) or path.endswith(".html") or not full.is_relative_to(PAGES.resolve()) or not full.is_file():
             return self.reply(404, b"Not found", "text/plain")
         stat = full.stat()
         tag = f'"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
         cache = "public, max-age=604800" if path.startswith(("/img/", "/fonts/")) else "no-cache"
+        if version and version == build():
+            cache = "public, max-age=31536000, immutable"
         if self.headers.get("If-None-Match") == tag:
             return self.reply(304, b"", "text/plain", cache, ETag=tag)
         self.reply(200, full.read_bytes(), mimetypes.guess_type(full.name)[0] or "application/octet-stream", cache, ETag=tag)
@@ -315,8 +329,8 @@ class Web(BaseHTTPRequestHandler):
         row = store.person(person)
         mine = {"me": {"id": person, "name": row["name"], "owner": bool(row["owner"]), "state": row["state"], "problem": row["problem"], "csrf": session["csrf"],
                        "logins": [{"kind": login["kind"], "label": login["label"]} for login in store.every("SELECT kind, label FROM logins WHERE person = ?", person)],
-                       "telegram": bool(store.one("SELECT 1 FROM telegram_links WHERE person = ? AND chat IS NOT NULL", person)), "policy": ledger.policy(person)},
-                "state": store.get_state(person), "push": push.public_key(), "ways": {"google": bool(signin.google_client()), "telegram": self.hub.telegram.name if self.hub.telegram else None}}
+                       "telegram": bool(store.one("SELECT 1 FROM telegram_links WHERE person = ? AND chat IS NOT NULL", person)), "policy": ledger.policy(person), "notes": ledger.notes(person)},
+                "build": build(), "state": store.get_state(person), "push": push.public_key(), "ways": {"google": bool(signin.google_client()), "telegram": self.hub.telegram.name if self.hub.telegram else None}}
         if row["owner"]:
             mine["people"] = [{"id": other["id"], "name": other["name"], "state": other["state"]} for other in store.people() if other["id"] != person]
         if row["state"] == "new":
@@ -357,13 +371,13 @@ class Web(BaseHTTPRequestHandler):
     def api_post(self, path, asked, person):
         hub = self.hub
         if path == "decide":
-            return {"event": hub.decide(person, int(asked["id"]), bool(asked["yes"]), "app", asked.get("body"), asked.get("subject"), asked.get("seen"))}
+            return {"event": hub.decide(person, int(asked["id"]), bool(asked["yes"]), "app", asked.get("body"), asked.get("subject"), asked.get("seen"), bool(asked.get("plain"))), "notes": ledger.notes(person)}
         if path == "byhand":
             return {"event": hub.by_hand(person, int(asked["id"]))}
         if path == "undecide":
             return {"event": hub.undecide(person, int(asked["id"]))}
         if path == "own":
-            return {"event": hub.send_own(person, str(asked["kind"]), asked["contact"], str(asked["body"]), str(asked["reason"])[:300], clean_card(asked["card"]), asked.get("subject"))}
+            return {"event": hub.send_own(person, str(asked["kind"]), asked["contact"], str(asked["body"]), str(asked["reason"])[:300], clean_card(asked["card"]), asked.get("subject"), bool(asked.get("plain"))), "notes": ledger.notes(person)}
         if path == "application":
             found = hub.desk(person, path, {"id": int(asked["id"])})
             return {**found, "requests": ledger.about_job(person, found["job"])}
@@ -421,7 +435,7 @@ class Web(BaseHTTPRequestHandler):
             return store.set_person(person, state="ready")
         if path == "say" and asked.get("chat") == "telegram":
             return hub.say_in_telegram(person, str(asked.get("text") or "").strip()[:3500])
-        if path in ("say", "attach", "history", "found", "title", "more", "rest", "find", "network", "site", "upload", "ask", "roles", "job", "app", "settings", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/show", "doc/word"):
+        if path in ("add", "say", "attach", "history", "found", "title", "more", "rest", "find", "filter", "network", "site", "upload", "ask", "roles", "job", "app", "settings", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/show", "doc/word"):
             return hub.desk(person, path, asked)
         raise Refuse(404, "no such thing")
 
@@ -434,8 +448,10 @@ class Web(BaseHTTPRequestHandler):
             own.setdefault("modes", {})[kind] = mode
         for kind, cap in (asked.get("caps") or {}).items():
             own.setdefault("caps", {})[str(kind)[:30]] = max(0, min(50, int(cap)))
+        if "premium" in asked:
+            own["premium"] = bool(asked["premium"])
         store.set_person(person, policy=json.dumps(own))
-        return {"policy": ledger.policy(person)}
+        return {"policy": ledger.policy(person), "notes": ledger.notes(person)}
 
     def log_message(self, *args):
         pass

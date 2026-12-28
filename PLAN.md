@@ -237,7 +237,7 @@ jh vet --due N | ID                      read postings, check they are open; rat
 jh doctor [--wake]                       is every board searched and every stage moving? findings with evidence (section 11b)
 jh network                               who to write to next: connections at hiring companies, posters, people gone quiet
 jh source add|test|list|health|retire    the source registry (section 11a)
-jh add URL                               one job found by browsing anywhere
+jh add URL                               one job found by browsing anywhere; without --title its page is read and scored
 jh verify [--due | --sample 10]          freshness at the employer (ATS API, validThrough, closed-text)
 jh list | show | mark | label            triage
 jh app new|add|stage|note|undo|show|list  the applications: each stage with its day and where it is known from (mail, portal, person, agent);

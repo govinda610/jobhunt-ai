@@ -28,7 +28,7 @@ def cmd_network(args):
 def who_next(home, many=10, find=5):
     now = utc_now()
     bar = preferences.load(home)["search"]["fit_bar"]
-    jobs = sorted((job for job in vetting.jobs_with_gaps(home, now) if job["status"] in ("new", "shortlisted") and (job["fit"] or 0) >= bar and job["company_id"]), key=lambda job: (bool(job["missing"]), -job["fit"]))
+    jobs = sorted((job for job in vetting.jobs_with_gaps(home, now, brief=True, least=bar) if job["status"] in ("new", "shortlisted") and job["company_id"]), key=lambda job: (bool(job["missing"]), -job["fit"]))
     with open_db(home) as conn:
         requests = remote.call("list")["events"] if remote.on() else act.list_events(conn)["events"]
         busy = asked_lately(requests, now)

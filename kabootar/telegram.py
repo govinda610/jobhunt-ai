@@ -180,6 +180,9 @@ class Telegram:
         if others >= MOST_ASKS and not again:
             return self.count_waiting(person, chat)
         text, whole = describe(event)
+        know = self.hub.before_yes(person, event)
+        if know:
+            text += f"\n\n{html.escape(know)}"
         read = {"text": "Open and edit" if whole else "Read it in the app", "web_app": {"url": f"{self.url}/tg/approve/{event['id']}"}}
         rows = [[{"text": f"✅ {verb(event)}", "callback_data": f"jh:{event['id']}:a"}, {"text": "Skip", "callback_data": f"jh:{event['id']}:r"}]] if whole else []
         sent = self.call("sendMessage", chat_id=chat, text=text, parse_mode="HTML", link_preview_options={"is_disabled": True},

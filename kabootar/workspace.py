@@ -6,24 +6,27 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import threading
 import time
 import tomllib
 import zipfile
+from collections import Counter
 from datetime import timedelta
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from jh import applications, cdp, cmd_app, cmd_network, cmd_people, prefs, remote, resume, templating, vetting
+from jh import applications, cdp, cmd_app, cmd_network, cmd_people, prefs, remote, resume, score, templating, vetting
 from jh import jobs_store as jobs_store
 from jh.shared import UsageError, open_db
 from jh.timeutil import iso, utc_now
 
-YEARS = re.compile(r"(\d+)\s*(?:\+|(?:-|–|to)\s*(\d+))?\s*(?:\+\s*)?(?:years|yrs)", re.IGNORECASE)
+YEARS = re.compile(r"(\d+)\s*(?:\+|(?:-|–|to)\s*\d+)?\s*(?:\+\s*)?(?:years|yrs)", re.IGNORECASE)
 PART = re.compile(r"(\w+) (\d+)/(\d+): (.*)")
 MOST_ROWS, MOST_PEOPLE, MOST_TEXT, MOST_HITS = 500, 8, 12_000, 200
+AT_HOME = re.compile(r"remote|work from home|anywhere", re.IGNORECASE)
 PASSED_ON = re.compile(r"\b(likes?|loves?|supports?|celebrates?|reposted|commented on|finds?) this", re.IGNORECASE)
 SOURCE_NAMES = {"linkedin_guest": "LinkedIn", "linkedin-posts": "LinkedIn posts", "mail": "Your mail", "naukri": "Naukri", "hirist": "Hirist", "iimjobs": "iimjobs", "remoteok": "Remote OK", "weworkremotely": "We Work Remotely",
-                "workingnomads": "Working Nomads", "workatastartup": "Work at a Startup (YC)", "company-site": "Company career site", "linkedin-post": "LinkedIn post", "linkedin-saved": "Saved on LinkedIn"}
+                "workingnomads": "Working Nomads", "workatastartup": "Work at a Startup (YC)", "company-site": "Company career site", "linkedin-post": "LinkedIn post", "linkedin-saved": "Saved on LinkedIn", "you": "a link you gave me"}
 DOC = re.compile(r"(cv)-([\w.-]{1,80})|(app|letter)-(\d{1,9})")
 KEEP_VERSIONS = 30
 APP = "kabootar"  # who the app is in the bot's own channel
@@ -45,13 +48,23 @@ class Stale(Exception):
 # ---------------------------------------------------------------- jobs
 
 def asked_years(job):
-    """The most years the posting asks for: its label, else its text."""
+    """The years the posting asks for, as its label says it (jh keeps one for every posting it read), and the fewest of them."""
     label = YEARS.search(job["exp_text"] or "")
-    if label:
-        return job["exp_text"], int(label[1])
-    found = [match for match in YEARS.finditer(job["description"] or "") if int(match[1]) <= 20]
-    top = max(found, key=lambda match: int(match[1]), default=None)
-    return (top[0].strip(), int(top[1])) if top else (None, None)
+    return (job["exp_text"], int(label[1])) if label else (None, None)
+
+
+def town_of(where):
+    """The city alone, by its present name: "Bangalore, Karnataka" is Bengaluru."""
+    town = re.split(r"[,(]", where or "Place not stated")[0].strip().lower().replace("bangalore", "bengaluru").replace("gurgaon", "gurugram")
+    return cap(town)
+
+
+def towns_of(job):
+    return list(dict.fromkeys(town_of(place) for place in (job["location"], *job.get("also", ()))))
+
+
+def is_remote(job):
+    return bool(job["remote"] or AT_HOME.search(job["location"] or ""))
 
 
 def pile_of(job):
@@ -64,15 +77,84 @@ def place_in(pile):
     return (lambda job: -job["id"]) if pile == "out" else (lambda job: (-(job["fit"] or 0), job["id"]))
 
 
+KEPT, KEEPING = {}, threading.Lock()  # the piles as they were last made, and for which state of the jobs
+KEPT_SECONDS = 600  # what the rounds change shows after this at the latest, as in jobs_stamp
+
+
 def piles(home, now, without=()):
-    """Every open job in its pile, in order. One row for the same title at one company in several cities, except where it passed."""
-    every = {"passed": [], "found": [], "out": []}
-    for job in vetting.jobs_with_gaps(home, now):
-        if job["id"] not in without:
-            every[pile_of(job)].append(job)
-    for pile, rows in every.items():
-        rows.sort(key=place_in(pile))
-    return {"passed": every["passed"], "found": once_each(every["found"]), "out": once_each(every["out"])}
+    """Every open job in its pile, in order. One row for the same title at one company in several cities, except where it passed.
+    Made once for as long as nothing changed (`jobs_stamp`): with 15,000 jobs it takes a second."""
+    without = frozenset(without)
+    with KEEPING:  # one at a time: whoever comes second finds them made
+        made_for = (home, jobs_stamp(home), touched(home))
+        if KEPT.get("for") != made_for or time.monotonic() - KEPT["at"] > KEPT_SECONDS:
+            KEPT.clear()
+            jobs = [{key: value for key, value in job.items() if key != "reasons"} for job in vetting.jobs_with_gaps(home, now, brief=True)]
+            KEPT.update({"for": made_for, "at": time.monotonic(), "jobs": sorted(jobs, key=place_in("passed")), "piles": {}})
+        if without not in KEPT["piles"]:
+            every = {"passed": [], "found": [], "out": []}
+            for job in KEPT["jobs"]:
+                if job["id"] not in without:
+                    every[pile_of(job)].append(job)
+            every["out"].sort(key=place_in("out"))
+            if len(KEPT["piles"]) > 1:
+                KEPT["piles"].clear()
+            KEPT["piles"][without] = {"passed": every["passed"], "found": once_each(every["found"]), "out": once_each(every["out"])}
+        return KEPT["piles"][without]
+
+
+def touched(home):
+    """What the stamp tells late: the newest job, and how many are past "new" (the bot put them away or applied)."""
+    with open_db(home) as conn:
+        return tuple(conn.execute("SELECT (SELECT MAX(id) FROM jobs), (SELECT COUNT(*) FROM jobs WHERE status < 'new' OR status > 'new')").fetchone())
+
+
+def look_again():
+    """A job changed in a way the stamp doesn't tell at once: the piles are made anew."""
+    KEPT.clear()
+
+
+def fits(job, wanted, search, now):
+    """Whether a job is left by the app's filters (jobs.js, `matches`, does the same with the rows it has). A job that doesn't state
+    its pay, years or rating stays, unless only those that do were asked for."""
+    unstated = not wanted.get("statedOnly")
+    enough = lambda least, value: not least or (unstated if value is None else value >= least)  # noqa: E731
+    years = asked_years(job)[1] if wanted.get("years") else None
+    return bool(enough(wanted.get("pay"), score.pay_in_floor_currency(job, search)) and enough(wanted.get("rating"), job["company_rating"])
+                and (not wanted.get("years") or (unstated if years is None else years <= wanted["years"]))
+                and (not wanted.get("remote") or is_remote(job)) and (not wanted.get("place") or wanted["place"] in towns_of(job))
+                and (not wanted.get("company") or job["company"] == wanted["company"]) and (not wanted.get("source") or wanted["source"] in sources_of(job))
+                and (not wanted.get("posted") or (job["posted_at"] or "") >= iso(now - timedelta(days=wanted["posted"]))))
+
+
+RESCORE_SECONDS, RESCORING = 2, threading.Lock()
+
+
+def rescore(home, now):
+    if RESCORING.acquire(blocking=False):
+        try:
+            if vetting.rescore_if_changed(home, now):
+                look_again()
+        finally:
+            RESCORING.release()
+
+
+def filtered(home, wanted, skip):
+    """What the filters leave of the jobs the list doesn't carry (`jobs`), after the first `skip` of each pile: the next rows, and
+    how many are left after these."""
+    now, search = utc_now(), prefs.scoring(prefs.load(home))
+    with open_db(home) as conn:
+        kept, people, rows, left = own_jobs(conn), People(conn, search), [], {}
+        for pile, every in piles(home, now, kept).items():
+            beyond = [job for job in every[0 if pile == "out" else MOST_ROWS:] if fits(job, wanted, search, now)][int(skip.get(pile) or 0):]
+            rows += [pile_row(conn, people, job, pile) for job in beyond[:MOST_HITS]]
+            left[pile] = max(0, len(beyond) - MOST_HITS)
+    return {"jobs": rows, "left": left}
+
+
+def own_jobs(conn):
+    """The jobs the person did something with: they are listed whatever pile they are in."""
+    return {row["id"] for row in conn.execute("SELECT id FROM jobs WHERE status IN ('shortlisted', 'applying') OR label IS NOT NULL")}
 
 
 def pile_row(conn, people, job, pile):
@@ -84,23 +166,32 @@ def jobs(home, wanted):
     checked, and the ones it needs by id (behind a request, saved, turned down). `unlisted`: how many each pile has beyond these;
     `rest` brings them."""
     now = utc_now()
-    vetting.rescore_if_changed(home, now)
+    rescoring = threading.Thread(target=rescore, args=(home, now), daemon=True)
+    rescoring.start()
+    rescoring.join(RESCORE_SECONDS)  # after a change of settings every job is scored anew: many jobs take a minute, and the app needn't wait
     with open_db(home) as conn:
-        asked_for = {row["id"] for row in conn.execute("SELECT id FROM jobs WHERE status IN ('shortlisted', 'applying') OR label IS NOT NULL")}
-        others = [with_gaps(vetting.job_with_company(conn, job_id), now) for job_id in sorted({*wanted, *asked_for}) if exists(conn, job_id)]
-        every, people = piles(home, now, {job["id"] for job in others}), People(conn)
+        ids = ", ".join(str(int(job_id)) for job_id in sorted({*wanted, *own_jobs(conn)}))
+        others = [with_gaps(job, now) for job in vetting.jobs_with_company(conn, f"j.id IN ({ids})", brief=True)]
+        every, people = piles(home, now, {job["id"] for job in others}), People(conn, prefs.scoring(prefs.load(home)))
+        choices = {name: tops(every, of) for name, of in (("place", towns_of), ("company", lambda job: [job["company"]]), ("source", sources_of))}
         rows = [row for pile in ("passed", "found") for row in (pile_row(conn, people, job, pile) for job in every[pile][:MOST_ROWS])]
         rows += [{**job_row(conn, people, job, is_live(job) and not job["missing"]), **still_found(job)} for job in others]
-    return {"jobs": rows, "unlisted": {"passed": max(0, len(every["passed"]) - MOST_ROWS), "found": max(0, len(every["found"]) - MOST_ROWS), "out": len(every["out"])}}
+    return {"jobs": rows, "choices": choices, "unlisted": {"passed": max(0, len(every["passed"]) - MOST_ROWS), "found": max(0, len(every["found"]) - MOST_ROWS), "out": len(every["out"])}}
+
+
+def tops(every, of):
+    """What the filters offer to choose from, the most frequent first."""
+    seen = Counter(value for rows in every.values() for job in rows for value in of(job) if value)
+    return [value for value, _ in seen.most_common(80)]
 
 
 def rest(home, pile, after=None):
     """The next rows of a pile, after the job the app has last in it."""
-    rows, place = piles(home, utc_now()).get(pile), place_in(pile)
-    if rows is None:
+    if pile not in ("passed", "found", "out"):
         raise NotFound("no such pile")
     with open_db(home) as conn:
-        people = People(conn)
+        rows, place = piles(home, utc_now(), own_jobs(conn))[pile], place_in(pile)
+        people = People(conn, prefs.scoring(prefs.load(home)))
         if after:
             last = place(jobs_store.get_row(conn, "jobs", int(after), "job"))
             rows = [job for job in rows if place(job) > last]
@@ -121,7 +212,7 @@ def more(home, job_id):
     with open_db(home) as conn:
         if not exists(conn, job_id):
             raise NotFound("no such job")
-        job, people = with_gaps(vetting.job_with_company(conn, job_id), now), People(conn)
+        job, people = with_gaps(vetting.job_with_company(conn, job_id), now), People(conn, prefs.scoring(prefs.load(home)))
         return {**job_row(conn, people, job, is_live(job) and not job["missing"]), **still_found(job), **job_rest(conn, people, job)}
 
 
@@ -130,7 +221,7 @@ def still_found(job):
     return {"foundAt": job["first_seen"], "also": [], "out": pile_of(job) == "out"} if is_live(job) and job["missing"] else {}
 
 
-def find(home, words):
+def find(home, words, wanted=None):
     """Search everything found, not only what the list carries: jobs with all of these words in the title, company, place or
     posting, best first, and people by name, title or company."""
     words = [word.replace("%", "").replace("_", "") for word in str(words).split()[:6]]
@@ -143,7 +234,9 @@ def find(home, words):
                                                   + every("(j.title || ' ' || COALESCE(c.name, '') || ' ' || COALESCE(j.location, '') || ' ' || COALESCE(j.description, ''))"), likes)}
         # the same rows the list shows: a job open in several cities stays one, whichever of them has the words
         found = [job for rows in piles(home, utc_now()).values() for job in rows if hits & {job["id"], *job.get("same", ())}] if hits else []
-        people = People(conn)
+        search = prefs.scoring(prefs.load(home))
+        found = [job for job in found if fits(job, wanted or {}, search, utc_now())]
+        people = People(conn, search)
         rows = [pile_row(conn, people, job, pile_of(job)) for job in sorted(found, key=lambda job: -(job["fit"] or 0))[:MOST_HITS]]
         known = conn.execute(f"{cmd_people.CONTACT_SELECT} WHERE " + every("(c.name || ' ' || COALESCE(c.title, '') || ' ' || COALESCE(co.name, ''))") + " ORDER BY c.connected = 'yes' DESC, c.name LIMIT 12", likes).fetchall()
         return {"jobs": rows, "people": [person_row(row) for row in known]}
@@ -163,9 +256,12 @@ def once_each(rows):
 
 
 class People:
-    """Who the person could ask at each company, its whole group included, from two reads of the database for all jobs."""
+    """Who the person could ask at each company, its whole group included, from two reads of the database for all jobs. `search`:
+    their search settings, for the currency they think in."""
 
-    def __init__(self, conn):
+    def __init__(self, conn, search):
+        self.search = search
+        self.applications = {row["job_id"]: row for row in conn.execute("SELECT job_id, stage, updated_at FROM applications")}
         parents = {row["id"]: row["parent_id"] for row in conn.execute("SELECT id, parent_id FROM companies")}
         self.root = lambda company: jobs_store.root_of(parents, company)
         self.groups = {}
@@ -279,7 +375,7 @@ def jobs_stamp(home):
     fetches everything again when it changes."""
     with open_db(home) as conn:
         return "/".join(str(value) for value in conn.execute("SELECT (SELECT SUBSTR(MAX(judged_at), 1, 15) FROM jobs), (SELECT MAX(updated_at) || COUNT(*) FROM applications), "
-                                                                "(SELECT COUNT(*) FROM jobs WHERE label = -1), (SELECT COUNT(*) FROM jobs WHERE status = 'shortlisted'), (SELECT SUBSTR(MAX(updated_at), 1, 15) FROM contacts)").fetchone())
+                                                                "(SELECT COUNT(*) FROM jobs WHERE label = -1), (SELECT COUNT(*) FROM jobs WHERE status = 'shortlisted'), (SELECT SUBSTR(MAX(updated_at), 1, 15) FROM contacts), (SELECT SUBSTR(value, 1, 8) FROM meta WHERE key = 'scored_with')").fetchone())
 
 
 def exists(conn, job_id):
@@ -294,14 +390,18 @@ def still_left(missing):
     return [next((word for start, word in LEFT if gap.startswith(start)), gap.removeprefix("excluded: ")) for gap in missing]
 
 
+def sources_of(job):
+    return [SOURCE_NAMES.get(name, cap(name)) for name in (job["sources"] or "").split(",") if name]
+
+
 def job_row(conn, people, job, ready):
     """A job as the list shows it. The rest (`job_rest`) comes when it is opened."""
     text, years = asked_years(job)
-    application = conn.execute("SELECT stage, updated_at FROM applications WHERE job_id = ?", (job["id"],)).fetchone()
+    application = people.applications.get(job["id"])
     return {
         "id": job["id"], "title": job["title"], "company": job["company"] or "Unknown company", "where": job["location"] or "Place not stated", "pay": job["comp_text"], "fit": job["fit"] or 0,
-        "asks": text, "asksN": years, "url": job["employer_url"] or job["canonical_url"], "checked": job["verified_at"], "sources": [SOURCE_NAMES.get(name, cap(name)) for name in (job["sources"] or "").split(",") if name],
-        "postedAt": job["posted_at"], "remote": bool(job["remote"]), "rating": job["company_rating"], "ready": ready, "left": still_left(job["missing"]), "seenAt": job["first_seen"], "passedAt": job["judged_at"] if ready else None,
+        "asks": text, "asksN": years, "url": job["employer_url"] or job["canonical_url"], "checked": job["verified_at"] if job["freshness"] == "verified_open" else None, "sources": sources_of(job),
+        "postedAt": job["posted_at"], "remote": is_remote(job), "towns": towns_of(job), "payTop": score.pay_in_floor_currency(job, people.search), "rating": job["company_rating"], "ready": ready, "left": still_left(job["missing"]), "seenAt": job["first_seen"], "passedAt": job["judged_at"] if ready else None,
         "saved": job["status"] == "shortlisted", "no": job["label"] == -1, "stage": application and application["stage"], "stageAt": application and application["updated_at"],
         "known": [person["name"] for person in people.at(job["company_id"]) if person["connected"] == "yes"],
     }
@@ -326,7 +426,7 @@ def application(home, app_id):
     with open_db(home) as conn:
         app = jobs_store.get_row(conn, "applications", app_id, "application")
         job = jobs_store.get_row(conn, "jobs", app["job_id"], "job")
-        return {"id": app_id, "job": job["id"], "history": applications.history(conn, app_id), "people": People(conn).at(job["company_id"])}
+        return {"id": app_id, "job": job["id"], "history": applications.history(conn, app_id), "people": People(conn, prefs.load(home)["search"]).at(job["company_id"])}
 
 
 def change_application(home, asked):
@@ -363,14 +463,21 @@ def mark_job(home, job_id, act, why=""):
                "no": {"label": -1, "status": "archived"}, "yes": {"label": None, "status": "new"}}[act]
     with open_db(home) as conn:
         job = jobs_store.get_row(conn, "jobs", job_id, "job")
+        company = conn.execute("SELECT name FROM companies WHERE id = ?", (job["company_id"],)).fetchone()
         if job["status"] == "applied":
             changes.pop("status")
         jobs_store.update_row(conn, "jobs", job_id, changes)
         from jh import act as ledger
         ledger.log_event(conn, "job_label", target=f"job:{job_id}", summary=f"in the app: {act}{f' ({why})' if why else ''}")
+    lessons = home / "profile" / "lessons.md"
     if act == "no" and why:
-        with (home / "profile" / "lessons.md").open("a", encoding="utf-8") as file:
-            file.write(f"- {iso(utc_now())[:10]}: turned down job {job_id}, {job['title']}: {why}\n")
+        with lessons.open("a", encoding="utf-8") as file:
+            file.write(f"- {iso(utc_now())[:10]}: turned down job {job_id}, {job['title']} at {company['name'] if company else 'an unnamed company'}: {why}\n")
+    if act in ("yes", "save") and lessons.exists():  # taken back: it teaches nothing any more
+        lines = lessons.read_text(encoding="utf-8").splitlines(keepends=True)
+        left = [line for line in lines if f": turned down job {job_id}, " not in line]
+        if left != lines:
+            lessons.write_text("".join(left), encoding="utf-8")
     return {}
 
 

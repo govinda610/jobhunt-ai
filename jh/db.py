@@ -74,6 +74,15 @@ def one_row_per_person(conn):
 
 # Each migration runs once, in order, inside one transaction; PRAGMA user_version records how many have run.
 # A migration is SQL text or a function (conn) -> None.
+def years_as_labels(conn):
+    """The years a posting asks for, kept beside it as the readers do now, so that no list has to read every description."""
+    from jh.wsparse import years_asked  # it needs jobs_store, which needs this file
+    for row in conn.execute("SELECT id, description FROM jobs WHERE exp_text IS NULL AND description IS NOT NULL").fetchall():
+        years = years_asked(row["description"])
+        if years:
+            conn.execute("UPDATE jobs SET exp_text = ? WHERE id = ?", (years, row["id"]))
+
+
 MIGRATIONS = [
     """
 CREATE TABLE companies (
@@ -275,6 +284,16 @@ UPDATE applications SET
 ALTER TABLE contacts ADD COLUMN next_step TEXT;  -- what to do next about this person
 ALTER TABLE contacts ADD COLUMN next_at TEXT;    -- and when
 """,
+    years_as_labels,
+    """
+CREATE INDEX jobs_content_hash ON jobs(content_hash);                          -- the same job again, looked for with every one a board returns
+CREATE INDEX jobs_employer_url ON jobs(employer_url);
+CREATE INDEX jobs_first_seen ON jobs(first_seen);
+CREATE INDEX jobs_label ON jobs(label);
+CREATE INDEX jobs_counted ON jobs(status, vetted_at, judged_at, vet_tries);    -- the app's counts, without opening a row
+CREATE INDEX jobs_judged ON jobs(judged_at);
+CREATE INDEX contacts_updated ON contacts(updated_at);
+""",
 ]
 
 
@@ -295,14 +314,18 @@ def migrate(conn):
 
 
 def apply_migration(conn, version, step):
-    if isinstance(step, str):
-        conn.executescript(f"BEGIN;\n{step}\nPRAGMA user_version = {version};\nCOMMIT;")
-        return
-    conn.execute("BEGIN")
+    """One step, whole or not at all. Two programs can open an old database at the same moment: the second finds the step done."""
     try:
-        step(conn)
-        conn.execute(f"PRAGMA user_version = {version}")
+        if isinstance(step, str):
+            conn.executescript(f"BEGIN IMMEDIATE;\n{step}\nPRAGMA user_version = {version};\nCOMMIT;")
+            return
+        conn.execute("BEGIN IMMEDIATE")
+        if conn.execute("PRAGMA user_version").fetchone()[0] < version:
+            step(conn)
+            conn.execute(f"PRAGMA user_version = {version}")
         conn.execute("COMMIT")
     except Exception:
-        conn.execute("ROLLBACK")
-        raise
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        if conn.execute("PRAGMA user_version").fetchone()[0] < version:
+            raise

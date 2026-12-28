@@ -30,15 +30,23 @@ def job_with_company(conn, job_id):
     return next(iter(jobs_with_company(conn, "j.id = ?", (job_id,))))
 
 
-def jobs_with_company(conn, where, params=()):
-    """Jobs as dicts, each with its company's columns as company_* and every review source's rating."""
+# what a list of jobs needs of each: never its description, only how long it is (`words`; 0 for a posting that was not read)
+BRIEF = ", ".join(f"j.{column}" for column in ("id", "company_id", "canonical_url", "title", "location", "remote", "comp_text", "comp_max", "comp_currency", "exp_text", "posted_at", "first_seen", "sources", "freshness",
+                                               "verified_at", "verified_where", "fit", "ghost", "reasons", "status", "label", "employer_url", "vetted_at", "work_fit", "goal_fit", "judged_at")) + ", IIF(j.vetted_at IS NULL, 0, LENGTH(j.description)) AS words"
+
+
+def jobs_with_company(conn, where, params=(), brief=False):
+    """Jobs as dicts, each with its company's columns as company_* and every review source's rating. `brief`: without the ratings,
+    and with no more than a list shows (BRIEF)."""
     rows = conn.execute(
-        f"""SELECT j.*, c.name AS company, c.tier AS company_tier, c.employer_type, c.rating AS company_rating,
+        f"""SELECT {BRIEF if brief else "j.*"}, c.name AS company, c.tier AS company_tier, c.employer_type, c.rating AS company_rating,
                   c.rating_reviews AS company_reviews, c.culture AS company_culture, c.outlook AS company_outlook,
                   c.rated_at AS company_rated_at, c.intel_at AS company_intel_at, c.intel_note AS company_intel
            FROM jobs j LEFT JOIN companies c ON c.id = j.company_id WHERE {where}""",
         params,
     ).fetchall()
+    if brief:
+        return [dict(row) for row in rows]
     ratings_of = {}
     few = f"WHERE company_id IN ({', '.join(str(int(row['company_id'] or 0)) for row in rows)})" if len(rows) < 50 else ""
     for found in conn.execute(f"SELECT * FROM company_ratings {few} ORDER BY source"):
@@ -65,7 +73,8 @@ def scoring_inputs(home):
 
 def rescore_if_changed(home, now):
     """Rescore every job when the preferences or synonyms changed since the last scoring, so no stored score is
-    older than the rules it was made with. Returns how many jobs were rescored."""
+    older than the rules it was made with. Returns how many jobs were rescored. Stored a few at a time: it can take a minute, and
+    others write meanwhile."""
     search, groups = scoring_inputs(home)
     key = hashlib.sha256(json.dumps([search, groups], sort_keys=True, default=str).encode()).hexdigest()
     with open_db(home) as conn:
@@ -73,8 +82,10 @@ def rescore_if_changed(home, now):
         if row is not None and row["value"] == key:
             return 0
         job_ids = [row["id"] for row in conn.execute("SELECT id FROM jobs ORDER BY id")]
-        for job_id in job_ids:
+        for n, job_id in enumerate(job_ids, start=1):
             score_job(conn, job_id, search, now, groups)
+            if n % 100 == 0:
+                conn.commit()
         conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('scored_with', ?)", (key,))
     return len(job_ids)
 
@@ -105,18 +116,25 @@ def read_job(home, job_id, now):
         job = job_with_company(conn, job_id)
     if is_post(job):
         return vet_post(home, job, now)
-    url = job["canonical_url"]
-    code, output, problem = sources.run_command(sources.ws_command("jobs", "--url", url), READ_SECONDS)
-    judged = wsparse.judge_posting(output or problem, code, url)
-    detail = wsparse.parse_detail(output, now) if code == 0 else None
-    if judged["freshness"] != "closed" and not (detail and detail["description"]):
-        return note_unreadable(home, job, problem.strip() or (output.strip()[-300:] if code else "") or judged["reason"], now)
+    judged, detail, problem = read_page(job["canonical_url"], now)
+    if problem:
+        return note_unreadable(home, job, problem, now)
     search, groups = scoring_inputs(home)
     with open_db(home) as conn:
         store_posting(conn, job, judged, detail, {}, now)
         tally.add(conn, now, read=1)
         scored = score_job(conn, job_id, search, now, groups)
     return {"id": job_id, "freshness": judged["freshness"], "where": judged["where"], "reason": judged["reason"], "employer_url": None, "rating": None, "fit": scored["fit"]}
+
+
+def read_page(url, now):
+    """(whether it is open, what the page says or None, why it could not be read or "")."""
+    code, output, problem = sources.run_command(sources.ws_command("jobs", "--url", url), READ_SECONDS)
+    judged = wsparse.judge_posting(output or problem, code, url)
+    detail = wsparse.parse_detail(output, now) if code == 0 else None
+    if judged["freshness"] == "closed" or (detail and detail["description"]):
+        return judged, detail, ""
+    return judged, None, problem.strip() or (output.strip()[-300:] if code else "") or judged["reason"]
 
 
 def enrich_job(home, job_id, now, follow=None):
@@ -272,13 +290,16 @@ JUDGMENT_GAPS = ("the company judged", "the job judged")
 LIVE_STATUSES = ("new", "shortlisted", "applying")
 
 
-def jobs_with_gaps(home, now, job_id=None):
-    """Live jobs (or one job) as dicts with `missing`: what each lacks before it may be suggested."""
+def jobs_with_gaps(home, now, job_id=None, brief=False, least=None):
+    """Live jobs (or one job) as dicts with `missing`: what each lacks before it may be suggested. `brief`: see BRIEF; `least`: the
+    lowest fit wanted."""
     where = "j.id = ?" if job_id is not None else \
         f"j.status IN ({', '.join('?' for _ in LIVE_STATUSES)}) AND j.freshness IS NOT 'closed'"
     params = (job_id,) if job_id is not None else LIVE_STATUSES
+    if least is not None:
+        where, params = f"{where} AND j.fit >= ?", (*params, least)
     with open_db(home) as conn:
-        jobs = jobs_with_company(conn, where, params)
+        jobs = jobs_with_company(conn, where, params, brief)
     return [{**job, "missing": missing(job, now)} for job in jobs]
 
 

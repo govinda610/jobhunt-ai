@@ -30,6 +30,7 @@ function itemOf(event) {
     what: event.kind,
     target: event.target,
     state: event.state,
+    site: event.site, // where they have to be signed in for it, if anywhere
     who: card.who || card.to || "",
     contact: card.contact,
     about: event.summary || "",
@@ -118,6 +119,7 @@ function take(all) {
     jobs: [],
     byId: new Map(),
     unlisted: { passed: 0, found: 0, out: 0, ...all.unlisted }, // how many jobs each pile has beyond the rows here
+    choices: all.choices || {}, // places, companies and sources to filter by, of every job
     docs: Object.fromEntries((all.docs || []).map((doc) => [doc.id, doc])),
     settings: all.settings || {},
     looks: all.looks || [],
@@ -137,8 +139,9 @@ function take(all) {
 }
 
 /* Fetch it all again: something changed on the server, or an answer said so. */
-async function refresh() {
-  const all = await api("all");
+async function refresh(all) {
+  all ??= await api("all");
+  Last.keep({ ...all, state: KB.state });
   take(all);
   if (typeof relink === "function") relink();
 }

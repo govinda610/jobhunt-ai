@@ -750,6 +750,74 @@ class DeskTests(Base):
         self.assertEqual((whole["text"], whole["title"], whole["people"], whole["foundAt"]), ("You will count moths.", "Moth Analyst", [], row["foundAt"]))
         self.assertEqual(self.post("more", {"id": 999999}, who)[0], 404)
 
+    def test_a_job_that_is_here_opens_from_its_link(self):
+        job, who = self.found_job("Tea Taster", "You will taste tea."), self.signed_in()
+        link = {"url": "Look: https://jobs.example.com/Tea-Taster-Pune?utm_source=mail"}
+        self.assertEqual(self.post("add", link, who)[0], 200)
+        found = wait_for(lambda: next((now for now in [self.post("add", {**link, "look": True}, who)[1]] if now["step"] == "done"), None))
+        self.assertEqual((found["id"], found["known"]), (job, True))
+        self.assertIn("whole link", self.post("add", {"url": "moths"}, who)[1]["error"])
+
+    def test_each_version_of_the_files_has_its_own_address(self):
+        who = self.signed_in()
+        version = web.build()
+        self.assertEqual(self.http("GET", "/api/all", cookies=who[0])[1]["build"], version)
+        for asked, kept in ((f"/base.js?v={version}", "immutable"), ("/base.js?v=older", "no-cache"), ("/base.js", "no-cache")):
+            self.assertIn(kept, self.http("GET", asked)[1].headers["Cache-Control"])
+
+    def signed_out_of_linkedin(self, out):
+        real = self.hub.desk
+        state = {"out": out}
+        patch = mock.patch.object(self.hub, "desk", lambda person, path, *more: {"sites": {"linkedin": not state["out"]}} if path == "status" else real(person, path, *more))
+        patch.start()
+        self.addCleanup(patch.stop)
+        return state
+
+    def test_a_yes_waits_until_they_are_signed_in(self):
+        event, state = self.ask(), self.signed_out_of_linkedin(True)
+        self.assertEqual(ledger.get("asker", event)["site"], "linkedin")
+        with mock.patch.object(ledger, "HOLD_SECONDS", 0):
+            self.assertEqual(self.post("decide", {"id": event, "yes": True})[0], 200)
+        wait_for(lambda: (store.one("SELECT at FROM releases WHERE event = ?", event) or {"at": 0})["at"] > time.time() + 60)
+        self.assertNotIn(f"request {event} ", self.told_the_bot())
+        self.assertEqual(self.post("undecide", {"id": event})[1]["event"]["state"], "proposed")  # it can still be called back
+        with mock.patch.object(ledger, "HOLD_SECONDS", 0):
+            self.post("decide", {"id": event, "yes": True})
+        state["out"] = False
+        store.run("UPDATE releases SET at = 0")
+        wait_for(lambda: f"request {event} " in self.told_the_bot())
+
+    def test_three_notes_a_month_and_then_without_one(self):
+        who = self.signed_in()
+        for n in range(3):
+            self.assertEqual(ledger.notes("asker")["used"], n)
+            self.assertEqual(self.post("decide", {"id": self.connect(n), "yes": True}, who)[0], 200)
+        event = self.connect(9)
+        status, said = self.post("decide", {"id": event, "yes": True}, who)
+        self.assertEqual(status, 400)
+        self.assertIn("3 notes a month", said["error"])
+        status, said = self.post("decide", {"id": event, "yes": True, "plain": True}, who)
+        self.assertEqual((status, said["event"]["body"], said["event"]["card"]["without_note"], said["notes"]["used"]), (200, "", True, 3))
+        self.assertIn("without a note", hubs.yes_note(said["event"]))
+        event = self.connect(10)
+        self.post("policy", {"premium": True}, who)
+        self.assertIsNone(ledger.notes("asker")["most"])
+        self.assertEqual(self.post("decide", {"id": event, "yes": True}, who)[0], 200)
+
+    def connect(self, n):
+        return ledger.propose("asker", "connect", f"contact:{900 + n}", "Connect with a made-up person", None, "Hello, I saw your post.", "They hire.", json.dumps({"who": f"Person {n}", "connected": "no"}))["id"]
+
+    def test_last_months_notes_do_not_count(self):
+        self.post("decide", {"id": self.connect(1), "yes": True})
+        with ledger.opened("asker") as conn:
+            conn.execute("UPDATE events SET approved_at = '2026-01-31T10:00:00Z'")
+        self.assertEqual(ledger.notes("asker")["used"], 0)
+
+    def test_a_job_shared_from_another_app(self):
+        for cookies, start in ((self.signed_in()[0], "/#/add/"), ({}, "/in#/add/")):
+            status, answer = self.http("GET", "/share?text=Look+https%3A%2F%2Fa.example%2F1", cookies=cookies)
+            self.assertEqual((status, answer.headers["Location"]), (303, f"{start}Look%20https%3A%2F%2Fa.example%2F1"))
+
     def test_no_open_job_is_out_of_reach(self):
         ids, who = {self.found_job(f"Kite Analyst {n}", "Kites.") for n in range(5)}, self.signed_in()
         out = self.found_job("Kite Seller", "You will sell kites.")
@@ -907,6 +975,21 @@ class DeskTests(Base):
 
 
 class SmallTests(unittest.TestCase):
+    def test_no_two_files_of_the_app_use_one_name(self):
+        """They share one page: a second function of the same name silently replaces the first."""
+        names = {}
+        for file in web.PAGES.glob("*.js"):
+            if file.name not in ("in.js", "worker.js"):  # another page, and another thread
+                for name in re.findall(r"^(?:async )?(?:function|const|let) (\w+)", file.read_text(), re.M):
+                    names.setdefault(name, []).append(file.name)
+        self.assertEqual({name: files for name, files in names.items() if len(files) > 1}, {})
+
+    def test_only_what_can_be_said_yes_to_counts(self):
+        for kind, body, waits in (("message", "Hello", True), ("message", " ", False), ("email_send", None, False), ("apply", '{"fields": [{"q": "Name"}]}', True),
+                                  ("apply", '{"fields": []}', False), ("apply", None, False), ("apply", "[1]", False), ("calendar", None, True)):
+            with self.subTest(kind=kind, body=body):
+                self.assertIs(ledger.ready({"kind": kind, "body": body}), waits)
+
     def test_toml_values_change_in_place(self):
         text = 'top = 1\n\n[search]  # what\nroles = [\n  "A",  # first\n  "B",\n]\npay = 5  # floor\n\n[other]\npay = 9\n'
         changed = workspace.set_toml(text, "search", "roles", ["C"])
