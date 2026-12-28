@@ -35,7 +35,7 @@ ME = getpass.getuser()
 NOTE = "Hi Asha, I saw your post about the agents role."
 CHAT, STRANGER = 4242, 999
 TOKEN = "12345:real-token"
-PASSWORD = "tea stall at five"
+FAKE_PASSWORD = "tea stall at five"
 
 
 def free_port():
@@ -618,37 +618,37 @@ class SignInTests(Base):
         link = self.hub.invite("asker").rsplit("/", 1)[1]
         cookies = {}
         self.assertEqual(self.http("POST", "/api/join", {"code": link, "email": "a@b.test", "password": "short"}, cookies)[0], 400)
-        self.assertEqual(self.http("POST", "/api/join", {"code": link, "email": "a@b.test", "password": PASSWORD}, cookies)[0], 200)
+        self.assertEqual(self.http("POST", "/api/join", {"code": link, "email": "a@b.test", "password": FAKE_PASSWORD}, cookies)[0], 200)
         self.assertEqual(self.http("GET", "/api/pulse", cookies=cookies)[0], 200)
-        self.assertEqual(self.http("POST", "/api/join", {"code": link, "email": "c@d.test", "password": PASSWORD}, {})[0], 400)
-        self.assertEqual(self.http("POST", "/api/signin", {"email": "A@b.test ", "password": PASSWORD}, {})[0], 200)
+        self.assertEqual(self.http("POST", "/api/join", {"code": link, "email": "c@d.test", "password": FAKE_PASSWORD}, {})[0], 400)
+        self.assertEqual(self.http("POST", "/api/signin", {"email": "A@b.test ", "password": FAKE_PASSWORD}, {})[0], 200)
         for _ in range(signin.TRIES):
             self.assertEqual(self.http("POST", "/api/signin", {"email": "a@b.test", "password": "wrong wrong"}, {})[0], 400)
-        self.assertIn("Too many", self.http("POST", "/api/signin", {"email": "a@b.test", "password": PASSWORD}, {})[1]["error"])
+        self.assertIn("Too many", self.http("POST", "/api/signin", {"email": "a@b.test", "password": FAKE_PASSWORD}, {})[1]["error"])
 
     def test_one_invite_opened_many_times_at_once_lets_one_person_in(self):
         link = self.hub.invite(name="Racer").rsplit("/", 1)[1]
         self.addCleanup(store.run, "DELETE FROM people WHERE id LIKE 'racer%'")
         with ThreadPoolExecutor(6) as crowd:
-            answers = [*crowd.map(lambda n: self.http("POST", "/api/join", {"code": link, "name": "Racer", "email": f"r{n}@s.test", "password": PASSWORD}, {})[0], range(6))]
+            answers = [*crowd.map(lambda n: self.http("POST", "/api/join", {"code": link, "name": "Racer", "email": f"r{n}@s.test", "password": FAKE_PASSWORD}, {})[0], range(6))]
         self.assertEqual(sorted(answers), [200, 400, 400, 400, 400, 400])
         self.assertEqual(store.one("SELECT COUNT(*) FROM people WHERE id LIKE 'racer%'")[0], 1)
 
     def test_a_new_password_needs_the_old_one_and_signs_out_everywhere_else(self):
-        signin.set_password("asker", "a@b.test", PASSWORD)
+        signin.set_password("asker", "a@b.test", FAKE_PASSWORD)
         here, elsewhere = self.signed_in(), self.signed_in()
-        new = {"email": "evil@b.test", "password": PASSWORD + " again"}
+        new = {"email": "evil@b.test", "password": FAKE_PASSWORD + " again"}
         self.assertEqual(self.post("password", new, here)[0], 400)
         self.assertEqual(self.post("password", {**new, "old": "wrong wrong"}, here)[0], 400)
         self.assertEqual(self.http("GET", "/api/pulse", cookies=elsewhere[0])[0], 200)
-        self.assertEqual(self.post("password", {**new, "email": "a@b.test", "old": PASSWORD}, here)[0], 200)
+        self.assertEqual(self.post("password", {**new, "email": "a@b.test", "old": FAKE_PASSWORD}, here)[0], 200)
         self.assertEqual(self.http("GET", "/api/pulse", cookies=here[0])[0], 200)
         self.assertEqual(self.http("GET", "/api/pulse", cookies=elsewhere[0])[0], 401)
 
     def test_someone_new_gets_a_place_and_a_request_for_an_account(self):
         link = self.hub.invite(name="Meera").rsplit("/", 1)[1]
         cookies = {}
-        self.http("POST", "/api/join", {"code": link, "name": "Meera Shah", "email": "m@s.test", "password": PASSWORD}, cookies)
+        self.http("POST", "/api/join", {"code": link, "name": "Meera Shah", "email": "m@s.test", "password": FAKE_PASSWORD}, cookies)
         self.addCleanup(store.run, "DELETE FROM people WHERE id = 'meera'")
         self.assertEqual((TOP / "home" / "requests" / "meera").read_text(), "Meera Shah\n")
         self.assertEqual(store.person("meera")["unix_user"], "kb-meera")
