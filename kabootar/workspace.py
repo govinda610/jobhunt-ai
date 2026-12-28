@@ -13,7 +13,7 @@ from datetime import timedelta
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from jh import cdp, cmd_network, cmd_people, prefs, remote, resume, templating, vetting
+from jh import applications, cdp, cmd_app, cmd_network, cmd_people, prefs, remote, resume, templating, vetting
 from jh import jobs_store as jobs_store
 from jh.shared import UsageError, open_db
 from jh.timeutil import iso, utc_now
@@ -145,7 +145,7 @@ def find(home, words):
         found = [job for rows in piles(home, utc_now()).values() for job in rows if hits & {job["id"], *job.get("same", ())}] if hits else []
         people = People(conn)
         rows = [pile_row(conn, people, job, pile_of(job)) for job in sorted(found, key=lambda job: -(job["fit"] or 0))[:MOST_HITS]]
-        known = conn.execute(f"{cmd_people.CONTACT_SELECT} WHERE c.do_not_contact = 0 AND " + every("(c.name || ' ' || COALESCE(c.title, '') || ' ' || COALESCE(co.name, ''))") + " ORDER BY c.connected = 'yes' DESC, c.name LIMIT 12", likes).fetchall()
+        known = conn.execute(f"{cmd_people.CONTACT_SELECT} WHERE " + every("(c.name || ' ' || COALESCE(c.title, '') || ' ' || COALESCE(co.name, ''))") + " ORDER BY c.connected = 'yes' DESC, c.name LIMIT 12", likes).fetchall()
         return {"jobs": rows, "people": [person_row(row) for row in known]}
 
 
@@ -179,7 +179,63 @@ class People:
 
 def person_row(row):
     return {"id": row["id"], "name": row["name"], "title": row["title"] or "", "kind": row["kind"] or "", "company": row["company"],
-            "connected": row["connected"], "asOf": row["connected_as_of"], "url": row["profile_url"]}
+            "connected": row["connected"], "asOf": row["connected_as_of"], "url": row["profile_url"], "never": bool(row["do_not_contact"])}
+
+
+def person(home, contact_id):
+    """One person: who they are, what jh knows happened with them, the jobs at their company, the notes about them."""
+    with open_db(home) as conn:
+        row = cmd_people.get_contact(conn, contact_id)
+        events = conn.execute("SELECT * FROM events WHERE target = ? AND state = 'logged' AND direction = 'in' ORDER BY id DESC LIMIT 60", (f"contact:{contact_id}",)).fetchall()
+        jobs = jobs_at(conn, row["company_id"]) if row["company_id"] else []
+    notes = notes_about(home, row)
+    return {**person_row(row), "email": row["email"], "never": bool(row["do_not_contact"]), "lastContact": row["last_contact"], "titleAsOf": row["as_of"], "canRefer": row["can_refer"], "reference": bool(row["reference"]),
+            "nextStep": row["next_step"], "nextAt": row["next_at"], "history": [applications.told(event) for event in events], "jobs": jobs, "notes": notes, "rev": version(notes)}
+
+
+def jobs_at(conn, company_id):
+    """The jobs at this company, its group included, where they could put in a word: those applied to, then the best open ones."""
+    ids = [row["id"] for row in jobs_store.group_of(conn, company_id)[1]]
+    rows = conn.execute(f"""SELECT j.id, j.title, j.location AS "where", j.fit, a.stage FROM jobs j LEFT JOIN applications a ON a.job_id = j.id WHERE j.company_id IN ({', '.join('?' for _ in ids)}) AND j.label IS NOT -1
+                            AND (a.stage NOT IN ('accepted', 'rejected', 'withdrawn', 'ghosted') OR (a.id IS NULL AND j.fit > 0 AND j.freshness NOT IN ('closed', 'likely_closed') AND j.status IN ('new', 'shortlisted', 'applying')))
+                            ORDER BY a.id IS NULL, j.fit DESC LIMIT 6""", ids).fetchall()
+    return [dict(row) for row in rows]
+
+
+def notes_path(home, row):
+    """The file with the notes about a person, inside the workspace; one is named for them when there is none."""
+    path = (home / (row["notes_path"] or f"people/{re.sub(r'[^a-z0-9]+', '-', row['name'].lower()).strip('-') or 'person'}-{row['id']}.md")).resolve()
+    if not path.is_relative_to(home.resolve()) or path.suffix != ".md":
+        raise UsageError("these notes aren't where notes belong")
+    return path
+
+
+def notes_about(home, row):
+    try:
+        path = notes_path(home, row)
+        return path.read_text(encoding="utf-8") if path.is_file() else ""
+    except UsageError:
+        return ""
+
+
+def change_contact(home, contact_id, asked):
+    """What the person corrects about somebody: their notes, how they know them, the next step, and never to contact them."""
+    with open_db(home) as conn:
+        row = cmd_people.get_contact(conn, contact_id)
+        changes = {}
+        if "notes" in asked:
+            path = notes_path(home, row)
+            if asked.get("rev") != version(notes_about(home, row)):
+                raise Stale
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(str(asked["notes"])[:20_000], encoding="utf-8")
+            changes["notes_path"] = str(path.relative_to(home.resolve()))
+        given = {key: str(asked[key] or "").strip()[:300] for key in ("next_step", "next_at", "kind") if key in asked}
+        changes |= {key: cmd_people.contact_value(conn, key, text) for key, text in given.items()}
+        if "never" in asked:
+            changes["do_not_contact"] = int(bool(asked["never"]))
+        cmd_people.update_row(conn, "contacts", contact_id, {**changes, "updated_at": iso(utc_now())})
+        return {"name": row["name"], "url": row["profile_url"], "email": row["email"], **({"rev": version(asked["notes"][:20_000])} if "notes" in asked else {})}
 
 
 def network(home):
@@ -194,9 +250,9 @@ def network(home):
             name, _, about = writer.split(". Asks for")[0].rstrip(".").partition(", ")
             if name in ("Somebody", "(unknown)") or PASSED_ON.search(about):  # who liked or shared a post did not write it: nobody to write to
                 name = ""
-            contact = conn.execute("SELECT id, title, connected, profile_url FROM contacts WHERE name = ? ORDER BY created_at DESC", (name,)).fetchone() if name else None
+            contact = conn.execute("SELECT id, title, connected, profile_url, do_not_contact FROM contacts WHERE name = ? ORDER BY created_at DESC", (name,)).fetchone() if name else None
             posts.append({"job": job["id"], "title": job["title"], "company": job["company"], "where": job["location"], "fit": job["fit"], "text": text[:1200], "at": job["first_seen"], "url": job["canonical_url"],
-                          "by": name, "about": about[:160], "contact": contact and contact["id"], "connected": contact and contact["connected"], "profile": contact and contact["profile_url"]})
+                          "by": name, "about": about[:160], "contact": contact and contact["id"], "connected": contact and contact["connected"], "profile": contact and contact["profile_url"], "never": bool(contact and contact["do_not_contact"])})
     return {**cmd_network.who_next(home, many=30, find=20), "posts": posts}
 
 
@@ -222,7 +278,7 @@ def jobs_stamp(home):
     """Changes at once with what the person or the bot did to a job, and every ten minutes with what the rounds found: the app
     fetches everything again when it changes."""
     with open_db(home) as conn:
-        return "/".join(str(value) for value in conn.execute("SELECT (SELECT SUBSTR(MAX(judged_at), 1, 15) FROM jobs), (SELECT MAX(updated_at) FROM applications), "
+        return "/".join(str(value) for value in conn.execute("SELECT (SELECT SUBSTR(MAX(judged_at), 1, 15) FROM jobs), (SELECT MAX(updated_at) || COUNT(*) FROM applications), "
                                                                 "(SELECT COUNT(*) FROM jobs WHERE label = -1), (SELECT COUNT(*) FROM jobs WHERE status = 'shortlisted'), (SELECT SUBSTR(MAX(updated_at), 1, 15) FROM contacts)").fetchone())
 
 
@@ -262,9 +318,43 @@ def job_rest(conn, people, job):
 
 def applied(home):
     with open_db(home) as conn:
-        rows = conn.execute("""SELECT a.id, j.id AS job, j.title, c.name AS company, a.stage, a.updated_at AS at FROM applications a JOIN jobs j ON j.id = a.job_id
-                               LEFT JOIN companies c ON c.id = j.company_id WHERE a.stage != 'preparing' ORDER BY a.updated_at DESC""").fetchall()
-    return [dict(row) for row in rows]
+        return applications.overview(conn)
+
+
+def application(home, app_id):
+    """One application with everything that happened to it, and who the person could write to there."""
+    with open_db(home) as conn:
+        app = jobs_store.get_row(conn, "applications", app_id, "application")
+        job = jobs_store.get_row(conn, "jobs", app["job_id"], "job")
+        return {"id": app_id, "job": job["id"], "history": applications.history(conn, app_id), "people": People(conn).at(job["company_id"])}
+
+
+def change_application(home, asked):
+    """What the person says about an application: a stage, a note, that something was wrong, or one they made themselves."""
+    act, app_id = asked["act"], int(asked.get("id") or 0)
+    note = str(asked.get("note") or "").strip()[:500] or None
+    when, at = (cmd_app.moment(str(asked[key])) if asked.get(key) else None for key in ("when", "at"))
+    with open_db(home) as conn:
+        if act == "stage":
+            changed = applications.record(conn, app_id, asked["stage"], "person", at=at, when=when, note=note)
+        elif act == "note" and note:
+            changed = applications.note(conn, app_id, note)
+        elif act == "undo":
+            changed = applications.undo(conn, int(asked["event"]))
+        elif act == "sent":
+            changed = applications.sent(conn, int(asked["job"]), "person")
+        elif act == "add":
+            url = str(asked.get("url") or "").strip()
+            if url and not re.fullmatch(r"https?://[^\s/]+\S*", url):
+                raise UsageError("That link doesn't look right. It starts with https://")
+            title, company = (str(asked.get(key) or "").strip()[:200] for key in ("title", "company"))
+            if not url and not (title and company):
+                raise UsageError("Give me the link, or the company and the role.")
+            changed = applications.add(conn, company or None, title or f"Job on {re.sub(r'^https?://(www[.])?|[/?#].*', '', url)}", "person", url=url or None, at=at, note=note)
+            changed["unnamed"] = changed["created"] and not (title and company)
+        else:
+            raise UsageError("nothing to change")
+        return {**changed, "applied": applications.overview(conn)}
 
 
 def mark_job(home, job_id, act, why=""):

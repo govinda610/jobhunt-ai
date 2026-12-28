@@ -11,7 +11,7 @@ from jh.timeutil import ISO_FORMAT, iso, utc_now
 TIERS = ("target", "watching", "discovered", "avoid")
 JOB_STATUSES = ("new", "shortlisted", "skipped", "applying", "applied", "archived")
 FRESHNESS = ("verified_open", "unverified", "likely_closed", "closed")
-STAGES = ("preparing", "applied", "screening", "assessment", "interview", "offer", "accepted", "rejected",
+STAGES = ("preparing", "applied", "seen", "screening", "assessment", "interview", "offer", "accepted", "rejected",
           "withdrawn", "ghosted")
 
 # Words that name a legal form, not a company: dropped from name keys wherever they appear.

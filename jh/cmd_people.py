@@ -37,6 +37,8 @@ CONTACT_COLUMNS = {
     "do_not_contact": "do_not_contact",
     "notes_path": "notes_path",
     "connected": "connected",
+    "next_step": "next_step",
+    "next_at": "next_at",
 }
 IMPORT_DEFAULTS = {"kind": "first-degree", "strength": 3}
 LINKEDIN_HEADER = "First Name"
@@ -112,6 +114,8 @@ def contact_value(conn, key, text):
         return choice(text, profiles.CONNECTED, key)
     if key == "profile_url":
         return profiles.canonical(text)
+    if key == "next_at":
+        return store.parse_stamp(text) if text else None
     if key in ("reference", "do_not_contact"):
         return parse_range(text, 0, 1, key)
     return text or None

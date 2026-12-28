@@ -364,6 +364,16 @@ class Web(BaseHTTPRequestHandler):
             return {"event": hub.undecide(person, int(asked["id"]))}
         if path == "own":
             return {"event": hub.send_own(person, str(asked["kind"]), asked["contact"], str(asked["body"]), str(asked["reason"])[:300], clean_card(asked["card"]), asked.get("subject"))}
+        if path == "application":
+            found = hub.desk(person, path, {"id": int(asked["id"])})
+            return {**found, "requests": ledger.about_job(person, found["job"])}
+        if path == "person":
+            found = hub.desk(person, path, {"id": int(asked["id"])})
+            return {**found, "never": found["never"] or str(found["id"]) in ledger.never(person), "requests": ledger.about_contact(person, found["id"], found)}
+        if path == "never":
+            return hub.never(person, int(asked["id"]), bool(asked["on"]))
+        if path == "contact":
+            return hub.desk(person, path, {key: asked[key] for key in ("id", "notes", "rev", "kind", "next_step", "next_at") if key in asked})
         if path == "again":
             return hub.again(person, int(asked["id"]))
         if path == "prepare":
@@ -411,7 +421,7 @@ class Web(BaseHTTPRequestHandler):
             return store.set_person(person, state="ready")
         if path == "say" and asked.get("chat") == "telegram":
             return hub.say_in_telegram(person, str(asked.get("text") or "").strip()[:3500])
-        if path in ("say", "attach", "history", "found", "title", "more", "rest", "find", "network", "site", "upload", "ask", "roles", "job", "settings", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/show", "doc/word"):
+        if path in ("say", "attach", "history", "found", "title", "more", "rest", "find", "network", "site", "upload", "ask", "roles", "job", "app", "settings", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/show", "doc/word"):
             return hub.desk(person, path, asked)
         raise Refuse(404, "no such thing")
 

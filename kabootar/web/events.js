@@ -51,7 +51,7 @@ function find() {
     ...everyItem().map((x) => [`#/approve/${x.id}`, titleOf(x), x.state === "proposed" ? KINDS[x.kind] : stateOf(x)]),
     ...Object.values(D.docs).map((doc) => [`#/docs/${doc.id}`, doc.name, "Document", JSON.stringify(doc.data)]),
     ...D.jobs.map((job) => [`#/jobs/${job.id}`, job.title, `${job.company}, ${job.where}, fit ${job.fit}`, `${job.where} ${job.known.join(" ")}`]),
-    ...D.applied.map((a) => [`#/sent/${encodeURIComponent(a.company || a.title)}`, `${a.title}, ${a.company || ""}`, `Applied ${day(a.at)}`]),
+    ...D.applied.map((a) => [`#/applied/${a.id}`, `${a.title}, ${a.company || ""}`, `Your application: ${STAGE[a.stage].toLowerCase()}`]),
   ];
   let more = [],
     late;
@@ -73,9 +73,9 @@ function find() {
     addExtra(found.jobs);
     more = [
       ...found.people.map((p) => [
-        p.url || "#/people",
+        `#/people/${p.id}`,
         p.name,
-        `${[p.title, p.company].filter(Boolean).join(", ")}${connected(p) ? ". You're connected" : ""}`,
+        `${[p.title, p.company].filter(Boolean).join(", ")}${p.never ? ". Never contact" : connected(p) ? ". You're connected" : ""}`,
       ]),
       ...found.jobs.map((job) => [`#/jobs/${job.id}`, job.title, `${job.company}, ${job.where}, fit ${job.fit}`]),
     ];
@@ -206,6 +206,8 @@ async function addCv(file) {
 const jobOf = (d) => jobById(d.id);
 const appOf = (d) => itemById(d.app || d.id);
 const DO = {
+  ...APP_DO,
+  ...PERSON_DO,
   night: () => (City.sky(City.dark ? "day" : "night"), nav()),
   places,
   find,
@@ -707,7 +709,7 @@ let lastTop = "",
   lastHash = "",
   lastSmall = SMALL();
 const SPOT = {}; // where a long list was left, so coming back lands there
-const LONG = ["#/jobs", "#/people", "#/approve/all", "#/sent"];
+const LONG = ["#/jobs", "#/people", "#/applied", "#/approve/all", "#/sent"];
 const NAMES = { sent: "Everything I carried", me: "What I go by", setup: "Welcome", site: "Sign in", browser: "Your browser", canvas: "Canvas" };
 function draw() {
   flushTyping();
@@ -727,8 +729,9 @@ function draw() {
   const pages = {
     today,
     jobs: () => jobs(id),
-    people: () => (people(), putBack()),
+    people: () => (id ? personPage(id) : (people(), putBack())),
     approve: () => approve(id),
+    applied: () => (id ? application(id) : applied_()),
     docs: () => docsPage(id),
     chat: () => chatPage(id),
     browser: browserPage,

@@ -135,10 +135,19 @@ class Hub:
     def by_hand(self, person, event_id):
         event = ledger.by_hand(person, event_id)
         self.in_telegram("settle", person, event_id, f"✅ You sent this one yourself, {clock()}")
+        if event["target"].startswith("job:"):
+            self.desk(person, "app", {"act": "sent", "job": event["target"].removeprefix("job:")})
         self.desk(person, "wake", {"id": f"by-hand-{event_id}", "note": (
-            f"[Kabootar app] The person submitted application {event_id} ({event['target']}) themselves on the site. Never submit it again. Record it: the application's stage is applied, today, "
-            "and set the follow-up. Say nothing about it unless something is missing.")})
+            f"[Kabootar app] The person submitted application {event_id} ({event['target']}) themselves on the site. It is recorded as applied, today. Never submit it again. "
+            "Say nothing about it unless something is missing.")})
         return event
+
+    def never(self, person, contact, on):
+        """The person never wants this one contacted, or changed their mind. Said to the ledger, which the bot can't write, and to its own list."""
+        who = self.desk(person, "contact", {"id": contact, "never": on})
+        for event_id in ledger.set_never(person, contact, who if on else None):
+            self.in_telegram("settle", person, event_id, f"Stopped: never contact {who['name']}.")
+        return {"never": on}
 
     def undecide(self, person, event_id):
         ledger.undecide(person, event_id)

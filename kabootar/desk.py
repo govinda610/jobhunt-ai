@@ -59,6 +59,15 @@ def bot_status():
         return {"awake": False, "busy": False, "stuck": None}
 
 
+def change_application(asked):
+    changed = workspace.change_application(HOME, asked)
+    if changed.get("unnamed"):  # they gave only the link: the bot reads the rest
+        wake({"id": f"applied-{changed['id']}", "note": (
+            f"[Kabootar app] The person applied to job {changed['job']} themselves and gave only its link (application {changed['id']}). Open the posting, then "
+            f"`jh app set {changed['id']} title=\"ROLE\" company=\"COMPANY\"`. Never apply to it again. Say nothing unless the page can't be read.")})
+    return changed
+
+
 def chat(asked):
     """What is new: lines of the conversation, what the bot is doing, and `jobs`, which changes when the jobs do."""
     return {"said": workspace.talk(BOT_DIR, int(asked.get("after") or 0)), **bot_status(), **workspace.doing(BOT_DIR), "jobs": workspace.jobs_stamp(HOME), "written": workspace.written_by_bot(HOME)}
@@ -298,6 +307,8 @@ ROUTES = {
     "found": lambda asked: {"said": workspace.find_said(BOT_DIR, asked["words"])},
     "ask": lambda asked: {"text": words.ask(asked)}, "title": lambda asked: {"title": words.title(str(asked["text"])[:2000])},
     "roles": lambda asked: {"roles": words.suggest_roles(str(asked.get("want") or "")[:1000], str(asked.get("now") or "")[:400], cv_text())},
+    "application": lambda asked: workspace.application(HOME, int(asked["id"])), "app": change_application,
+    "person": lambda asked: workspace.person(HOME, int(asked["id"])), "contact": lambda asked: workspace.change_contact(HOME, int(asked["id"]), asked),
     "network": lambda asked: workspace.network(HOME), "more": lambda asked: workspace.more(HOME, int(asked["id"])), "rest": lambda asked: workspace.rest(HOME, asked["pile"], asked.get("after")), "find": lambda asked: workspace.find(HOME, asked["words"]),
     "job": lambda asked: workspace.mark_job(HOME, int(asked["id"]), asked["act"], str(asked.get("why") or "")[:200]),
     "settings": lambda asked: workspace.put_settings(HOME, asked["changes"]),

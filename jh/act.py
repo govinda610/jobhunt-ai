@@ -170,7 +170,14 @@ def require_connectable(contact, now):
                       f"jh contact set {contact['id']} connected=yes|pending|no")
 
 
+def require_allowed(conn, kind, *who):
+    contact = profiles.never_contact(conn, *who) if kind != "apply" else None
+    if contact:
+        raise Refused(f"the person said never to contact {contact['name']} (contact {contact['id']}): leave them alone")
+
+
 def require_still_connectable(conn, row):
+    require_allowed(conn, row["kind"], row["target"], json.loads(row["card"] or "{}").get("to"))
     contact = profiles.contact_for(conn, row["target"] or "") if row["kind"] == "connect" else None
     problem = contact and profiles.why_not_connect(contact)
     if problem:
@@ -215,6 +222,7 @@ def make_card(conn, contact, job_id, extra):
 def propose(conn, prefs, kind, target, summary=None, payload_path=None, reason=None, job_id=None, extra=None):
     now = utc_now()
     contact = profiles.contact_for(conn, target) if kind in WORDED else None
+    require_allowed(conn, kind, target, (extra or {}).get("to"))
     if kind == "connect":
         require_connectable(contact, now)
     if contact is not None:
@@ -346,12 +354,17 @@ def done(conn, event_id):
     if not row["started_at"]:
         raise Refused(f"event {event_id} was never started: run jh act start {event_id} right before the action, then done after it")
     move(conn, event_id, "approved", {"state": "done", "done_at": iso(utc_now())})
-    note_request_sent(conn, row)
+    note_sent(conn, row)
     return {"id": event_id, "state": "done"}
 
 
-def note_request_sent(conn, row):
-    """A connection request that went out: the person is pending now, so nobody asks them again."""
+def note_sent(conn, row):
+    """What went out is recorded at once. A connection request: the person is pending now, so nobody asks them again.
+    An application: it is applied, from today."""
+    job_id = apply_job_id(row["kind"], row["target"] or "")
+    if job_id and conn.execute("SELECT 1 FROM jobs WHERE id = ?", (job_id,)).fetchone():  # the approval service has no jobs
+        from jh import applications  # it writes its events through this file
+        applications.sent(conn, job_id, "agent")
     contact = profiles.contact_for(conn, row["target"] or "") if row["kind"] == "connect" else None
     if contact is not None:
         conn.execute("UPDATE contacts SET connected = 'pending', connected_as_of = ? WHERE id = ? AND connected IS NOT 'yes'",
@@ -361,6 +374,7 @@ def note_request_sent(conn, row):
 def start_remote(conn, event_id, not_sent=None):
     """The service hands out the approved text; what jh knows about the person is checked here first."""
     row = remote.call("get", id=event_id)
+    require_allowed(conn, row["kind"], row["target"], row["card"].get("to"))
     if row["kind"] == "connect":
         require_connectable(profiles.contact_for(conn, row["target"] or ""), utc_now())
     return remote.call("start", id=event_id, not_sent=not_sent)
@@ -369,7 +383,7 @@ def start_remote(conn, event_id, not_sent=None):
 def done_remote(conn, event_id):
     row = remote.call("get", id=event_id)
     result = remote.call("done", id=event_id)
-    note_request_sent(conn, row)
+    note_sent(conn, row)
     return result
 
 
@@ -403,7 +417,7 @@ def list_events(conn, state=None, kind=None):
     return {"events": [dict(row) for row in rows]}
 
 
-def log_event(conn, kind, target=None, summary=None):
+def log_event(conn, kind, target=None, summary=None, card=None):
     event_id = insert_event(
         conn,
         {
@@ -413,6 +427,7 @@ def log_event(conn, kind, target=None, summary=None):
             "target": target,
             "state": "logged",
             "summary": summary,
+            "card": card and json.dumps(card, ensure_ascii=False),
         },
     )
     return {"id": event_id, "state": "logged"}

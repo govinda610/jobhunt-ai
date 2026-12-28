@@ -16,8 +16,8 @@ from jh.timeutil import utc_now
 SIGNED = "mx.google.com; dkim=pass header.i=@{0} header.s=x; dkim=pass header.i=@sendgrid.info; spf=pass"
 
 
-def mail(sender, subject, page="", signer=None, age=30, extra=()):
-    headers = [{"name": "From", "value": f"Someone <{sender}>"}, {"name": "Subject", "value": subject},
+def mail(sender, subject, page="", signer=None, age=30, extra=(), name="Someone"):
+    headers = [{"name": "From", "value": f"{name} <{sender}>"}, {"name": "Subject", "value": subject},
                {"name": "Authentication-Results", "value": SIGNED.format(signer or sender.split("@")[1])}, *({"name": "Authentication-Results", "value": value} for value in extra)]
     return {"internalDate": str(int((time.time() - age) * 1000)), "snippet": subject, "payload": {"mimeType": "text/html", "headers": headers, "body": {"data": base64.urlsafe_b64encode(page.encode()).decode()}}}
 
@@ -73,7 +73,7 @@ class NewMailTests(MailCase):
             cli.cmd_init(Namespace(home=str(self.home)))
 
     def look(self, wake=True):
-        return cmd_mail.cmd_mail(Namespace(home=str(self.home), days=2, wake=wake))
+        return cmd_mail.cmd_mail(Namespace(home=str(self.home), days=2, wake=wake, again=False))
 
     def test_each_mail_about_work_wakes_the_bot_once(self):
         self.gmail(mail("hr@acme.test", "Interview invite: Data Scientist"), mail("no@ats.test", "Reminder: Complete your Job application for Engineer"), mail("bank@x.test", "Scheduled maintenance"))

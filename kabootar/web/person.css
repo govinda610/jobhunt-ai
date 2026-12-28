@@ -1,0 +1,7 @@
+/* one person: the page of an application (applied.css), with a face and what was said */
+.who-link { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.person header { display: flex; gap: 18px; align-items: center; margin: 6px 0 18px; } .person header h1 { margin: 0; } .person header .face { flex: none; } .person .facts { margin: 22px 0 0; } .person .facts select { min-height: 44px; } .person .note { margin-bottom: 18px; }
+.person #pnotes { width: 100%; resize: vertical; } .person .now span { min-width: 0; overflow-wrap: anywhere; }
+.talked li { padding: 13px 0; } .talked .words { margin-top: 6px; padding: 12px 16px; border-radius: 10px; background: var(--wash); white-space: pre-line; overflow-wrap: anywhere; max-width: 75ch; } .talked .came .words { background: var(--leaf-wash); } .talked .btn { margin-top: 10px; }
+@media (max-width: 720px) { .person .facts > :nth-child(2) { grid-column: 1 / -1; order: 1; } }
+.person .it .f { font: 400 1.4rem/1 var(--display); }

@@ -1,6 +1,5 @@
-"""`jh company`, `jh add`, `jh list`, `jh show`, `jh mark`, `jh label` and `jh app`: companies, jobs, applications."""
+"""`jh company`, `jh add`, `jh list`, `jh show`, `jh mark` and `jh label`: companies and jobs."""
 
-from datetime import timedelta
 from pathlib import Path
 
 from jh import act, vetting
@@ -15,11 +14,7 @@ COMPANY_SETTABLE = ("tier", "ats", "slug", "careers_url", "employer_type", "stat
 JUDGED_0_TO_5 = ("culture", "outlook")
 INTEL_FIELDS = ("culture", "outlook", "intel_note")
 JOB_FIELDS = ("location", "country", "remote", "comp_text", "exp_text", "posted_at")
-APPLICATION_SETTABLE = ("channel", "resume_variant", "archive_path", "assessment_due", "offer_expires",
-                        "next_action_at")
-APPLICATION_DATES = ("assessment_due", "offer_expires", "next_action_at")
 LABELS = {"+1": 1, "-1": -1, "0": 0}
-FOLLOW_UP_DAYS = 3
 
 
 def chosen(args, names):
@@ -270,58 +265,6 @@ def job_label(args):
     return {"id": job["id"], "label": label}
 
 
-def app_new(args):
-    with open_db(require_workspace(args)) as conn:
-        job = store.get_row(conn, "jobs", args.job_id, "job")
-        existing = conn.execute("SELECT * FROM applications WHERE job_id = ?", (job["id"],)).fetchone()
-        if existing is not None:
-            return {"id": existing["id"], "job_id": job["id"], "stage": existing["stage"], "created": False}
-        now = iso(utc_now())
-        cursor = conn.execute(
-            "INSERT INTO applications (job_id, channel, resume_variant, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-            (job["id"], args.channel, args.variant, now, now),
-        )
-        store.update_row(conn, "jobs", job["id"], {"status": "applying"})
-    return {"id": cursor.lastrowid, "job_id": job["id"], "stage": "preparing", "created": True}
-
-
-def app_stage(args):
-    now = utc_now()
-    with open_db(require_workspace(args)) as conn:
-        application = store.get_row(conn, "applications", args.id, "application")
-        job = store.get_row(conn, "jobs", application["job_id"], "job")
-        changes = {"stage": args.stage, "updated_at": iso(now)}
-        if args.stage == "applied":
-            changes["next_action_at"] = iso(now + timedelta(days=FOLLOW_UP_DAYS))
-            store.update_row(conn, "jobs", job["id"], {"status": "applied"})
-        store.update_row(conn, "applications", application["id"], changes)
-        summary = f"{application['stage']} -> {args.stage}" + (f": {args.note}" if args.note else "")
-        act.log_event(conn, "app_stage", target=f"app:{application['id']}", summary=summary)
-    return {"id": application["id"], "stage": args.stage}
-
-
-def app_list(args):
-    where, params = store.where_clause({"a.stage = ?": args.stage})
-    with open_db(require_workspace(args)) as conn:
-        rows = conn.execute(
-            f"""SELECT a.id, a.job_id, j.title, a.stage, a.channel, a.next_action_at, a.assessment_due,
-                       a.offer_expires
-                FROM applications a JOIN jobs j ON j.id = a.job_id
-                WHERE {where}
-                ORDER BY a.updated_at DESC, a.id DESC""",
-            params,
-        ).fetchall()
-    return {"applications": [dict(row) for row in rows]}
-
-
-def app_set(args):
-    changes = parse_dates(parse_pairs(args.pairs, APPLICATION_SETTABLE), APPLICATION_DATES)
-    with open_db(require_workspace(args)) as conn:
-        application = store.get_row(conn, "applications", args.id, "application")
-        store.update_row(conn, "applications", application["id"], {**changes, "updated_at": iso(utc_now())})
-    return {"id": application["id"], "updated": sorted(changes)}
-
-
 def register(commands, common):
     company = commands.add_parser("company", help="companies").add_subparsers(dest="action", required=True)
     add = company.add_parser("add", parents=[common])
@@ -414,25 +357,3 @@ def register(commands, common):
     label.add_argument("id", type=int)
     label.add_argument("label", choices=tuple(LABELS))
     label.set_defaults(handler=job_label)
-
-    app = commands.add_parser("app", help="applications").add_subparsers(dest="action", required=True)
-    new = app.add_parser("new", parents=[common])
-    new.add_argument("job_id", type=int)
-    new.add_argument("--channel")
-    new.add_argument("--variant")
-    new.set_defaults(handler=app_new)
-
-    stage = app.add_parser("stage", parents=[common])
-    stage.add_argument("id", type=int)
-    stage.add_argument("stage", choices=store.STAGES)
-    stage.add_argument("--note")
-    stage.set_defaults(handler=app_stage)
-
-    listing_apps = app.add_parser("list", parents=[common])
-    listing_apps.add_argument("--stage", choices=store.STAGES)
-    listing_apps.set_defaults(handler=app_list)
-
-    app_setter = app.add_parser("set", parents=[common])
-    app_setter.add_argument("id", type=int)
-    app_setter.add_argument("pairs", nargs="+", metavar="KEY=VALUE")
-    app_setter.set_defaults(handler=app_set)

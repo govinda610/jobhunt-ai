@@ -38,7 +38,7 @@ CHROME = next((path for path in ("/Applications/Google Chrome.app/Contents/MacOS
 CDP, FAKE_BROWSER = PORT + 1000, PORT + 2000
 os.environ.update(KABOOTAR_HOME=str(TOP / "home"), KABOOTAR_DESKS=str(TOP / "desks"), KABOOTAR_MOST_PEOPLE="50")
 
-from jh import db  # noqa: E402
+from jh import applications, db  # noqa: E402
 from kabootar import ledger, store, web, words  # noqa: E402
 from kabootar.gate import Gate  # noqa: E402
 from kabootar.hub import Hub  # noqa: E402
@@ -386,6 +386,10 @@ class Bot:
             ledger.start(self.person, event)
             time.sleep(3)
             HUB.act(self.person, "done", {"id": event})
+            job = ledger.get(self.person, event)["target"].partition("job:")[2]
+            if job:  # what `jh act done` records on a server
+                with db.connect(self.workspace / "jh.db") as conn:
+                    applications.sent(conn, int(job), "agent")
         elif "first questions" in wake:
             self.log("Hello. I've read your CV and I know what you're after. I'm out looking now; the first jobs usually take me a few hours. If something is wrong in your resume, fix it in Documents.", True)
             fill(self.workspace, some=4)
@@ -581,8 +585,7 @@ def settle_asha(workspace):
     with db.connect(workspace / "jh.db") as conn:
         jobs = [job_card(conn, row["id"]) for row in conn.execute("SELECT id FROM jobs WHERE sources = 'demo' ORDER BY fit DESC").fetchall()]
         people = {row["name"]: dict(row) for row in conn.execute("SELECT c.*, o.name AS company FROM contacts c JOIN companies o ON o.id = c.company_id")}
-        conn.execute("INSERT INTO applications (job_id, stage, created_at, updated_at) VALUES (?, 'applied', ?, ?)", (jobs[6]["id"], stamp(days=6), stamp(days=5)))
-        conn.execute("UPDATE jobs SET status = 'applied' WHERE id = ?", (jobs[6]["id"],))
+    apply_as_before(workspace, jobs[6]["id"])
     application("asha", workspace, jobs[0]["id"])
 
     def to(name, job):
@@ -591,6 +594,7 @@ def settle_asha(workspace):
 
     propose("asha", workspace, "referral_ask", f"contact:{people['Leela Rao']['id']}", "Ask Leela for a referral at Paperboat Bank", "Hi Leela, it's been a while since college. I saw that Paperboat is hiring a Business Analyst for Growth, which is the work I do now at my logistics firm. Would you be willing to refer me, or tell me whether the team is a good one? Happy to send my resume.",
             "Leela runs Growth at Paperboat Bank and you studied together. A referral there gets read first.", to("Leela Rao", jobs[1]))
+    know_leela("asha", workspace, people["Leela Rao"])
     propose("asha", workspace, "connect", f"contact:{people['Imran Sheikh']['id']}", "Connect with Imran, Data Lead at Tamarind Health", "Hi Imran, I build reporting for a logistics firm in Pune and saw your Analytics Engineer opening. I'd like to hear how your team works. Glad to connect.",
             "Imran is hiring for the Analytics Engineer role.", to("Imran Sheikh", jobs[2]))
     propose("asha", workspace, "email_send", "email:careers@monsoonretail.example", "Email Monsoon Retail about the Data Analyst role", "Hello, I'm applying for the Data Analyst role in Pune. My resume is attached. I have built daily reporting for retail stock for four years and can start after a 60 day notice period.\n\nRegards,\nAsha",
@@ -598,6 +602,51 @@ def settle_asha(workspace):
     propose("asha", workspace, "message", f"contact:{people['Noor Bhatia']['id']}", "Reactivate Noor at Monsoon Retail", None, "Noor works on the team you'd join.", to("Noor Bhatia", jobs[3]))
     for name, job in (("Farah Khan", jobs[0]), ("Dev Pillai", jobs[0])):
         propose("asha", workspace, "message", f"contact:{people[name]['id']}", f"Write to {name}", f"Hi {name.split()[0]}, are you still hiring analysts? I'd love to hear about the team.", f"{name} works at Lotus Logistics.", to(name, job), hours=-30)
+
+
+def apply_as_before(workspace, sent_by_bot):
+    """Applications at every stage, known from every source, and a pile of old ones nobody ever answered."""
+    def mail(number, sender, subject):
+        return {"source": "mail", "mail": {"id": f"demo{number}", "thread": f"demo{number}", "subject": subject, "from": sender}}
+
+    rng = random.Random(5)
+    with db.connect(workspace / "jh.db") as conn:
+        add = lambda company, title, days, **how: applications.add(conn, company, title, **{"source": how.get("by") or "person", "at": stamp(days=days), **how})["id"]  # noqa: E731
+        said = lambda app, stage, how, **more: applications.record(conn, app, stage, **{"source": "agent", **how}, **more)  # noqa: E731
+        first = add(*conn.execute("SELECT c.name, j.title FROM jobs j JOIN companies c ON c.id = j.company_id WHERE j.id = ?", (sent_by_bot,)).fetchone(), 6, by="agent")
+        said(first, "seen", mail(1, "jobs-noreply@linkedin.com", "Your application was viewed by Ganga Insurance"), at=stamp(hours=20))
+        talk = add("Marigold Foods", "Senior Analyst, Pricing", 16, by="agent")
+        said(talk, "screening", mail(2, "ritu@marigoldfoods.example", "Quick call about your application?"), at=stamp(days=9))
+        said(talk, "interview", mail(3, "ritu@marigoldfoods.example", "Invitation: interview with the pricing team"), at=stamp(hours=26), when=later(50)[:14] + "30:00Z", note="Round 1 with Ritu Sethi, 45 minutes, video call")
+        applications.note(conn, talk, "Ritu said the team is six people and reports to the CFO.")
+        test = add("Juniper Works", "Analytics Engineer", 11, by="agent")
+        said(test, "assessment", mail(4, "no-reply@tests.example", "Your take-home task for Juniper Works"), at=stamp(days=1), when=later(96)[:10] + "T00:00:00Z", note="SQL and a short write-up, about two hours")
+        met = add("Harbour Capital", "Business Analyst", 24)
+        said(met, "interview", {"source": "person"}, at=stamp(days=7), when=stamp(days=1))
+        said(add("Teak Insurance", "Lead Analyst", 33, by="agent"), "offer", mail(5, "offers@teakinsurance.example", "Your offer from Teak Insurance"), at=stamp(days=2), when=later(140)[:10] + "T00:00:00Z", note="24 LPA fixed, 2 LPA variable")
+        said(add("Neem Health", "Product Analyst", 19, by="agent"), "rejected", mail(6, "careers@neemhealth.example", "About your application"), at=stamp(days=8))
+        said(add("Cobalt Pay", "Data Analyst", 12, by="agent"), "seen", {"source": "portal"}, at=stamp(days=4))
+        add("Saffron Labs", "BI Developer", 25)
+        add("Lantern Media", "Marketing Analyst", 8, **mail(7, "no-reply@greenhouse-mail.io", "Thank you for applying to Lantern Media"))
+        add("Basil Travel", "Data Analyst", 3, by="agent")
+        for n in range(80):  # years of applying by hand, brought in from a LinkedIn export
+            old = add(rng.choice(FIRMS) + rng.choice([" Labs", " Group", " Digital", " India"]), f"{rng.choice(TITLES)}{rng.choice(['', ', Growth', ', Risk', ' II', ', Supply'])}", rng.randint(120, 900))
+            if n % 9 == 0:
+                said(old, "rejected", {"source": "person"}, at=stamp(days=100))
+
+
+def know_leela(person, workspace, leela):
+    """What passed between Asha and one friend: a message that went out, the answer, notes, and a next step."""
+    note = propose(person, workspace, "message", f"contact:{leela['id']}", "Say hello to Leela", "Hi Leela, I saw your talk on store dashboards. It made me rethink ours. How is Mumbai treating you?", "You studied together and lost touch.",
+                   {"contact": leela["id"], "who": leela["name"], "title": leela["title"], "company": leela["company"], "url": leela["profile_url"], "connected": "yes", "role": leela["kind"]})
+    with ledger.opened(person) as conn:
+        conn.execute("UPDATE events SET state = 'done', created_at = ?, approved_at = ?, started_at = ?, done_at = ? WHERE id = ?", (*[stamp(days=12)] * 4, note))
+    with db.connect(workspace / "jh.db") as conn:
+        card = json.dumps({"from": "agent", "at": stamp(days=11)})
+        conn.execute("INSERT INTO events (created_at, direction, kind, target, state, summary, card) VALUES (?, 'in', 'reply', ?, 'logged', ?, ?)",
+                     (stamp(days=11), f"contact:{leela['id']}", "Asha! So good to hear from you. Mumbai is loud and I love it. We are growing the team, by the way.", card))
+        conn.execute("UPDATE contacts SET notes_path = 'people/leela-rao.md', last_contact = ?, next_step = 'Ask how the new team is shaping up', next_at = ? WHERE id = ?", (stamp(days=11), later(72)[:10] + "T00:00:00Z", leela["id"]))
+    (workspace / "people" / "leela-rao.md").write_text("Same batch in college, ran the photography club with me.\nPrefers messages to calls. Has a daughter who started school this year.\n")
 
 
 def beside(command, **how):

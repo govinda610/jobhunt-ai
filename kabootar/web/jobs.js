@@ -533,7 +533,7 @@ function personRow(job, person) {
     : person.connected === "pending"
       ? ""
       : `<button class="btn" data-do="askfor" data-id="${job.id}" data-person="${person.id}">${connected(person) ? "Ask for a referral" : "Connect"}</button>`;
-  return `<li><div><b>${esc(person.name)}</b><br><span class="small">${esc(person.title)}</span></div><div class="ask"><span class="small">${how}</span>${button}</div></li>`;
+  return `<li><div><b>${personLink(person.id, person.name)}</b><br><span class="small">${esc(person.title)}</span></div><div class="ask"><span class="small">${how}</span>${button}</div></li>`;
 }
 function jobButtons(job) {
   const mine = waitingFor(job),

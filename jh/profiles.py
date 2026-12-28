@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from urllib.parse import unquote, urlsplit, urlunsplit
 
 CONNECTED = ("yes", "no", "pending")  # pending: a request was sent and not answered yet
+ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 CHECK_DAYS = 3  # "not connected" is trusted this long after someone read it on the profile
 IN_TEXT = re.compile(r"(?:https?://)?(?:[\w-]+\.)?linkedin\.com/(?:comm/)?in/[^\s/?#)\"'>]+", re.IGNORECASE)
 
@@ -33,6 +34,19 @@ def contact_for(conn, target):
         return conn.execute("SELECT * FROM contacts WHERE id = ?", (int(number),)).fetchone()
     url = IN_TEXT.search(target)
     return conn.execute("SELECT * FROM contacts WHERE profile_url = ?", (canonical(url[0]),)).fetchone() if url else None
+
+
+def never_contact(conn, *texts):
+    """The person these texts mean (contact:ID, a profile URL, an email address), when they are never to be contacted. Else None."""
+    for text in filter(None, texts):
+        contact = contact_for(conn, text)
+        if contact and contact["do_not_contact"]:
+            return contact
+        for address in ADDRESS.findall(text):
+            contact = conn.execute("SELECT * FROM contacts WHERE email = ? COLLATE NOCASE AND do_not_contact = 1", (address,)).fetchone()
+            if contact:
+                return contact
+    return None
 
 
 def why_not_connect(contact):
