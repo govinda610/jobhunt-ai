@@ -31,8 +31,8 @@ Nobody asked for these; the person sees them in Approve, ready to send, and says
 3. **Prepare the files** with the tailor skill: `out/<application>/resume.pdf` and the answers. Check with
    `jh claims` first.
 4. **Open the form.** `ws browse open "APPLY_URL"`, then `ws browse state` for the numbered elements. Wait a few
-   seconds between page actions. A login wall: `ws browse login` (the saved login). If that fails, hand off to the
-   phone (AGENTS rule 8): `ws browse handoff "Log in to the careers site"`, then continue on the `done` click. If a
+   seconds between page actions. A login wall, or a portal that wants an account first (Workday and others): sign
+   in or make the account yourself (signin skill). If a
    saved procedure covers this form, replay it up to the submit button (AGENTS rule 14); after you have filled this
    site's form cleanly, save the steps up to the submit click as one. The submit click itself stays out of it: it
    waits for its approval every time (steps 7 to 10).
@@ -79,8 +79,8 @@ Caps: 5 applications a day. The database refuses a second application to the sam
 `cooldown_until` in the future blocks `apply`, and no approval overrides it. A rejection sets no cooldown.
 
 The submit click waits for the person's yes, then the bot presses it itself. If `ws browse click` refuses the submit,
-that is the gate working: report it, do not retry with `--force`, and do not work around it. A captcha or 2FA at submit
-is a hand-off (AGENTS rule 8), then continue on `done`.
+that is the gate working: report it, do not retry with `--force`, and do not work around it. A code or human check at submit:
+the signin skill.
 
 ## Output
 Decision first, in Telegram size:
@@ -95,7 +95,7 @@ Never say "applied" before `jh act done` and `jh app stage` have both succeeded.
   what `answers.toml` states, or ask.
 - A referred job is still applied for through the portal. Get the requisition id from the people skill first.
 - Rate pace: a few seconds between page actions, one application per company per quarter unless the person says so.
-- If a checkpoint, captcha or "unusual activity" notice appears, hand off to the phone (AGENTS rule 8) and stop
-  automating that site for the day. Do not try to solve it.
+- A plain "Verify you are human" box: `ws browse solve` (signin skill). A checkpoint or "unusual activity" notice: tell the person
+  (AGENTS rule 8) and stop automating that site for the day.
 - "Legally authorised to work here" and "will you need sponsorship" are two questions with two keys. Map each to its own.
 - The archive folder is the only record of what was sent. Keep `answers.json` and `confirmation.txt` exactly as sent.

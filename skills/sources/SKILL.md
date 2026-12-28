@@ -57,7 +57,7 @@ description: "Manages the job-source registry (profile/sources.toml). Adds sourc
       comes back within a week needs another way in, not the same repair again.
    7. **The reader lives in ws itself** (web-search-mcp, another account's): you can't change it, so your own reader (4) stands in, and you
       add a line starting `OPERATOR:` to `profile/repairs.md` with the exact error and what you saw on the site.
-   8. **Only the person can fix it** (a sign-in that ended, a captcha, a paid limit): one message, what to tap, what it costs them each day
+   8. **Only the person can fix it** (a code on their phone, a paid limit; a sign-in that ended is yours: signin skill): one message, what to tap, what it costs them each day
       it stays broken. Meanwhile use the other ways in.
    What to do for the stages: `reading-stuck` or `reading-fails`: `jh vet --due 5 --json`, group the reasons by site, repair that site's reader.
    `judging-stuck`: `pots routine runs judge --bot BOT`. `never-BOARD`, `no-companies`: something was never set up; set it up. `late-BOARD`: the sweep
@@ -111,13 +111,12 @@ counts, writes nothing). Check the count matches the test.
 ## Approvals
 - Adding, testing and health checks are local: no approval.
 - Retiring a source, or changing an active source's search, changes what is searched: confirm in chat first.
-- Logging in to a site is the person's act, done through the phone hand-off (AGENTS rule 8), never the agent's. Credentials never go into `sources.toml`,
-  a reader or a message.
+- A source that needs a sign-in: sign in yourself (signin skill). Credentials never go into `sources.toml`, a reader or a message.
 - No `jh act` kind is needed here; nothing outward is sent by this skill.
 
 ## Output
-One short message: "Germany: 3 sources added. Sample: <title>, <title>, <title>. Failing: <name> (login needed):
-the hand-off is sent; tap done when logged in." Name each source, its count and its state. Nothing else.
+One short message: "Germany: 3 sources added. Sample: <title>, <title>, <title>. Failing: <name>: <what the page
+said, and what you will try next>." Name each source, its count and its state. Nothing else.
 
 ## Pitfalls
 - A reader prints the ws line format: a `== NAME ==` header, then one job per line, fields separated by ` · `, the

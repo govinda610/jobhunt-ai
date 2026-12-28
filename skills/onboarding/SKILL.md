@@ -53,10 +53,10 @@ Work through these in order. Each item is done when its saved answers are in the
    progress or planned; never "claimed"); and an Open questions list. Ask about each conflict, one at a time.
    Done when: every source is listed and the master CV exists with its open questions answered or still listed.
 
-2. **Sign-ins on the server.** For LinkedIn, Naukri, Indeed, Instahyre, Wellfound, Hirist and Glassdoor (the ones they use):
-   `ws browse open URL`, then `ws browse state`. Signed in means their name or photo shows in the header and no Sign in
-   button does. If not: ask them to tap the person icon in the app and then Sign in next to the site (AGENTS rule 8). Never ask for a password in chat. After a checkpoint or an "unusual
-   activity" notice, stop automating that site for the day.
+2. **Sign-ins.** For LinkedIn, Naukri, Indeed and Glassdoor, and Instahyre, Wellfound or Hirist if they use them: sign in yourself
+   (signin skill), one site after the other, while the rest of the setup goes on. It needs their Gmail connected; if it isn't, that is
+   the one thing to ask for first. Tell them once, at the end, which sites are connected and what is still waiting for their phone.
+   Never ask for a password in chat.
    Done when each site they use shows them signed in, or the item is skipped by them.
 
 3. **Where they are and where they are going.** Counsel (guide). Save the vision to `profile/profile.md` under "Vision" and

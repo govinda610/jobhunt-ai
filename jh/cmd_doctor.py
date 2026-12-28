@@ -19,6 +19,7 @@ DRIED_UP = 0.15       # a board that finds less than this share of its own best 
 LATE = 2.5            # a search this many times later than planned is not running
 MUST_HAVE = {"IN": ("linkedin_guest", "naukri", "indeed")}  # a market is not covered without these
 WAKE_AGAIN_HOURS = 24
+SITES = ("linkedin", "naukri", "indeed", "glassdoor")  # signed in for applying, messages and the feed; the searches need none of it
 
 
 def cmd_doctor(args):
@@ -28,7 +29,7 @@ def cmd_doctor(args):
     plan, targets = cmd_sweep.whole_plan(home, search), set(cmd_sweep.companies_of(home, "target"))
     with open_db(home) as conn:
         past = {row["name"]: dict(row) for row in conn.execute("SELECT * FROM searches")}
-        findings = [*coverage(plan, search, targets), *boards(plan, past, now), *companies(plan, past, targets), *stages(conn, now, search["fit_bar"]), *own_sources(home, now)]
+        findings = [*coverage(plan, search, targets), *boards(plan, past, now), *companies(plan, past, targets), *stages(conn, now, search["fit_bar"]), *own_sources(home, now), *sign_ins(conn, now, home)]
         findings = remembered(conn, findings, now)
         report = {"ok": not findings, "findings": findings, "stages": counts(conn, now)}
         conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('doctor', ?)", (json.dumps({**report, "at": iso(now)}),))
@@ -113,6 +114,26 @@ def own_sources(home, now):
             late = record.get("last_ok") is None or now - parse(record["last_ok"]) > timedelta(days=1)
             if late:
                 found.append(finding(f"source-{entry['name']}", f"{entry['name']} has failed since {record.get('last_ok') or 'it was added'}: {record['last_error'][:200]}", "a sign-in that ended is the person's to renew: ask once, in the app; anything else: repair or retire it"))
+    return found
+
+
+def sign_ins(conn, now, home):
+    """The sites the person's browser was signed in to and no longer is. One nobody ever signed in to is not a fault."""
+    found, profile = [], home / "profile" / "profile.md"
+    out = re.search(r"stay out of:(.*)", profile.read_text(encoding="utf-8").lower()) if profile.exists() else None
+    for site in SITES:
+        if out and site in out[1]:
+            continue
+        row = conn.execute("SELECT value FROM meta WHERE key = ?", (f"signed-in:{site}",)).fetchone()
+        try:
+            _, answer, _ = sources.run_command(sources.ws_command("setup", json.dumps({"action": "test", "source": f"chrome:{site}"})), 90)
+            status = json.loads(answer).get("status")
+        except (ValueError, AttributeError):
+            continue  # the search server can't say: not known is not signed out
+        if status == "ready":
+            conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (f"signed-in:{site}", iso(now)))
+        elif status == "needs_login" and row:
+            found.append(finding(f"signed-out-{site}", f"{site} no longer knows the person's browser (it did on {row['value'][:10]})", "sign in again yourself (signin skill); ask the person only for what comes to their phone"))
     return found
 
 

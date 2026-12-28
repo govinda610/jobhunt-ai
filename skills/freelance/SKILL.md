@@ -93,8 +93,8 @@ Onboarding asks the questions; this section is what it sets up.
 - `message`: replies to clients on a platform. Ask.
 - `profile_edit`: platform profile changes (presence skill).
 - No approval for `jh gig` records, hours, the price calculation or drafts.
-- After approval the bot submits or sends the approved item itself (AGENTS rule 2). A platform login or 2FA is a phone
-  hand-off (AGENTS rule 8).
+- After approval the bot submits or sends the approved item itself (AGENTS rule 2). A platform login or
+  emailed code is the bot's to do (signin skill).
 
 ## Output
 Decision first:

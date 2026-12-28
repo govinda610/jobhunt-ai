@@ -31,6 +31,8 @@ r doctor --cron "15 7,13,19 * * *" --run "jh doctor --wake" --timeout 5m
 r recheck --cron "0 5 * * *" --run "jh verify --due" --timeout 60m
 # Delete the jobs nobody needs any more (closed, or unseen for 30 days; see jh prune).
 r prune --cron "30 3 * * *" --run "jh prune" --timeout 5m
+# Mail about applications, interviews and from recruiters, each looked at once. Wakes the bot (inbox skill) when there is any.
+r inbox --every 30m --run "jh mail --wake" --timeout 5m
 # Follow-ups, assessments, offer deadlines.
 r due --cron "30 9 * * *" --run "jh due --wake"
 # A source broke? Judged from what the scans recorded (no test runs); exits 2 (and wakes the bot once) when any fails.
