@@ -1,0 +1,50 @@
+# What an employee pays out of a salary abroad, for one tax year each. Only figures read on the authority's own page, named in `source`;
+# tests/test_netpay.py checks each country against that authority's published examples. A workspace can lay its own over them in
+# pay/<country>_rules.toml. India's rules are in jh/netpay.py. slabs: [lower bound, rate] of a year's taxable income, the last one open-ended.
+
+[uk]
+year = "6 April 2026 to 5 April 2027"
+checked = "2026-12-28"
+source = ["https://www.gov.uk/income-tax-rates", "https://www.gov.uk/guidance/rates-and-thresholds-for-employers-2026-to-2027", "https://www.tax.service.gov.uk/estimate-paye-take-home-pay"]
+assumes = ["England, Wales or Northern Ireland (Scotland has its own rates)", "nothing taken off for a workplace pension or a student loan"]
+allowance = 12570
+allowance_shrinks_from = 100000          # by 1 for every 2 above it
+slabs = [[0, 0.20], [37700, 0.40], [125140, 0.45]]
+insurance_slabs = [[0, 0.0], [12570, 0.08], [50270, 0.02]]
+
+[usa]
+year = "2026"
+checked = "2026-12-28"
+source = ["https://www.irs.gov/pub/irs-drop/rp-25-32.pdf", "https://www.ssa.gov/news/en/cola/factsheets/2026.html"]
+assumes = ["the standard deduction, no children counted", "nothing taken off for health insurance or a 401(k)"]
+standard_deduction = { single = 16100, married = 32200 }
+social_security_rate = 0.062
+social_security_ceiling = 184500
+medicare_rate = 0.0145
+medicare_extra_rate = 0.009
+medicare_extra_from = { single = 200000, married = 250000 }
+
+[usa.slabs]
+single = [[0, 0.10], [12400, 0.12], [50400, 0.22], [105700, 0.24], [201775, 0.32], [256225, 0.35], [640600, 0.37]]
+married = [[0, 0.10], [24800, 0.12], [100800, 0.22], [211400, 0.24], [403550, 0.32], [512450, 0.35], [768700, 0.37]]
+
+[usa.states.texas]
+source = ["https://statutes.capitol.texas.gov/docs/CN/htm/CN.8.htm#8.24-a"]
+
+[usa.states.washington]
+source = ["https://dor.wa.gov/taxes-rates/income-tax", "https://esd.wa.gov/about-us/news-release/2025/paid-family-medical-leave-premium-rate-increases-113-2026", "https://wacaresfund.wa.gov/employers"]
+contributions = [{ rate = 0.0113, share = 0.7143, ceiling = 184500 }, { rate = 0.0058 }]   # family and medical leave; WA Cares
+
+[singapore]
+year = "income of 2026 (YA 2027)"
+checked = "2026-12-28"
+source = ["https://www.iras.gov.sg/taxes/individual-income-tax/basics-of-individual-income-tax/tax-residency-and-tax-rates/individual-income-tax-rates", "https://www.mom.gov.sg/newsroom/parliament-questions-and-replies/2021/0726-written-answer-to-oral-pq-on-cpf-con-for-ep-holders"]
+assumes = ["a foreigner on a work pass, tax resident: no CPF", "under 55, no other reliefs", "you pay the tax yourself once a year: it isn't taken off your salary"]
+earned_income_relief = 1000
+slabs = [[0, 0.0], [20000, 0.02], [30000, 0.035], [40000, 0.07], [80000, 0.115], [120000, 0.15], [160000, 0.18], [200000, 0.19], [240000, 0.195], [280000, 0.20], [320000, 0.22], [500000, 0.23], [1000000, 0.24]]
+
+[uae]
+year = "2026"
+checked = "2026-12-28"
+source = ["https://u.ae/en/information-and-services/finance-and-investment/taxation"]
+assumes = ["you aren't a citizen of a Gulf country (they pay into a pension)", "the small fee for job-loss insurance isn't counted"]
