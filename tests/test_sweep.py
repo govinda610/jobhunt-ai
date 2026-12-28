@@ -105,6 +105,43 @@ class PlanTests(unittest.TestCase):
             self.assertFalse(searches.fits_a_role(title, self.search), title)
 
 
+class DryRateTests(SweepCase):
+    """Doctor's 'dry' compares runs over their own windows: found is what the last run saw in a few days, best may be
+    the first run over two weeks — raw counts called healthy weekly boards broken on 2026-12-28."""
+
+    def setUp(self):
+        super().setUp()
+        (self.home / "profile" / "preferences.toml").write_text(
+            'timezone = "Asia/Kolkata"\napprovers = []\n[search]\nroles = ["AI Engineer"]\nskills = ["PyTorch"]\nlocations = ["Pune"]\nremote_ok = true\n')
+
+    def test_windows_are_recorded_and_a_quiet_weekly_board_is_not_dry(self):
+        self.board("weworkremotely", ["AI Engineer", "Senior AI Engineer"])
+        self.jh("sweep", "--lane", "weworkremotely")
+        row = self.sql("SELECT * FROM searches WHERE name = 'weworkremotely: AI Engineer'")[0]
+        self.assertEqual(row["days"], 14)            # first run: FIRST_DAYS
+        self.assertEqual((row["best"], row["best_days"]), (2, 14))
+        self.board("weworkremotely", ["AI Engineer"])
+        self.jh("sweep", "--lane", "weworkremotely", "--all")
+        row = self.sql("SELECT * FROM searches WHERE name = 'weworkremotely: AI Engineer'")[0]
+        self.assertEqual(row["found"], 1)
+        self.assertGreaterEqual(row["days"], 7)      # the board's floor, not 2 days since the last run
+        self.assertEqual((row["best"], row["best_days"]), (2, 14))  # the best keeps the window it was found in
+        report = self.jh("doctor")
+        self.assertEqual([f for f in report["findings"] if f["id"].startswith("dry-")], [])
+
+    def test_a_genuinely_dry_board_still_fires(self):
+        from jh import cmd_doctor
+        dry = [{"found": 0, "days": 10, "best": 5, "best_days": 14}, {"found": 0, "days": 10, "best": 4, "best_days": 14}]
+        self.assertTrue(cmd_doctor.dried_up(dry))
+        healthy = [{"found": 4, "days": 10, "best": 5, "best_days": 14}, {"found": 3, "days": 10, "best": 4, "best_days": 14}]
+        self.assertFalse(cmd_doctor.dried_up(healthy))
+
+    def test_without_recorded_windows_the_old_check_stands(self):
+        """Rows written before windows were recorded are compared as before, so old data never looks healthier than it was."""
+        from jh import cmd_doctor
+        self.assertTrue(cmd_doctor.dried_up([{"found": 2, "days": None, "best": 39, "best_days": None}]))
+
+
 class SweepTests(SweepCase):
     def test_the_window_never_shrinks_below_four_days(self):
         """A board that posts weekly must not be windowed to 2 days just because yesterday's run succeeded."""
@@ -116,6 +153,26 @@ class SweepTests(SweepCase):
                          ("weworkremotely: AI Engineer", "weworkremotely", iso(utc_now() - timedelta(hours=2))))
         item = Search("weworkremotely: AI Engineer", "weworkremotely", ["AI Engineer", "--sources", "weworkremotely"], 1, 12)
         self.assertEqual(days_back(self.home, item), 4)
+
+    def test_the_window_honours_the_board_floor(self):
+        """A board that posts weekly says so: its window never shrinks below its floor."""
+        from datetime import timedelta
+        from jh.cmd_sweep import days_back
+        with closing(sqlite3.connect(self.home / "jh.db")) as conn, conn:
+            conn.execute("INSERT INTO searches (name, lane, last_ok) VALUES (?, ?, ?)",
+                         ("weworkremotely: AI Engineer", "weworkremotely", iso(utc_now() - timedelta(hours=2))))
+        item = Search("weworkremotely: AI Engineer", "weworkremotely", ["AI Engineer", "--sources", "weworkremotely"], 1, 12, 14, None, 10)
+        self.assertEqual(days_back(self.home, item), 10)
+
+    def test_weekly_boards_are_planned_with_a_wide_floor(self):
+        """WWR and WorkingNomads post weekly or slower: a 2-4 day look reads as empty and dries the lane on paper."""
+        search = {**prefs.DEFAULTS["search"], "roles": ["AI Engineer"], "skills": ["PyTorch"], "locations": ["Pune"], "remote_ok": True}
+        plan = searches.plan(search, [])
+        for lane in ("weworkremotely", "workingnomads"):
+            items = [item for item in plan if item.lane == lane]
+            self.assertTrue(items, lane)
+            for item in items:
+                self.assertGreaterEqual(item.floor, 7, item.name)
 
     def test_jobs_are_kept_once_and_only_the_fitting_ones(self):
         self.board("linkedin_guest", ["AI Engineer", "Plumber"])
@@ -234,7 +291,8 @@ class DoctorTests(SweepCase):
         (self.fake / "indeed").unlink()
         self.jh("sweep")
         found = self.findings()
-        self.assertIn("finds 0 jobs where it once found 120", found["dry-indeed"]["what"])
+        self.assertIn("indeed finds 0 jobs", found["dry-indeed"]["what"])
+        self.assertIn("where it once found 120", found["dry-indeed"]["what"])
         self.assertNotIn("dry-naukri", found)
 
     def test_a_queue_that_does_not_move_is_found_and_told_once_a_day(self):

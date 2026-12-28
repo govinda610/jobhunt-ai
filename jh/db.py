@@ -294,6 +294,10 @@ CREATE INDEX jobs_counted ON jobs(status, vetted_at, judged_at, vet_tries);    -
 CREATE INDEX jobs_judged ON jobs(judged_at);
 CREATE INDEX contacts_updated ON contacts(updated_at);
 """,
+    """
+ALTER TABLE searches ADD COLUMN days INTEGER;      -- the freshness window the last run used, so doctor compares runs over their own windows
+ALTER TABLE searches ADD COLUMN best_days INTEGER; -- the window the best run was found in: a 4-day look against a 14-day best called healthy weekly boards dry
+""",
 ]
 
 

@@ -114,10 +114,11 @@ def work_lane(home, items, search, groups, until):
     for item in items:
         if time.monotonic() > until:
             break
-        jobs, error = ask(home, item, search)
+        days = days_back(home, item)
+        jobs, error = ask(home, item, search, days)
         kept = [job for job in jobs if searches.fits_a_role(job["title"], search, groups)
                 or (item.company and searches.LAB_TITLE in job["title"].lower())]
-        new = keep(home, item, kept, len(jobs), error, search, groups)
+        new = keep(home, item, kept, len(jobs), error, search, groups, days)
         report["done"] += 1
         report["found"] += len(jobs)
         report["fits"] += len(kept)
@@ -128,9 +129,8 @@ def work_lane(home, items, search, groups, until):
     return report
 
 
-def ask(home, item, search):
+def ask(home, item, search, days):
     """(jobs, error). A page that brings enough is followed by the next one; a company whose board can't be read is looked up on LinkedIn."""
-    days = days_back(home, item)
     found = {}
     for page in range(1, item.pages + 1):
         extra = [*(["--days", str(days)] if days else []), *(["--page", str(page)] if page > 1 else [])]
@@ -169,15 +169,17 @@ def days_back(home, item):
         row = conn.execute("SELECT last_ok FROM searches WHERE name = ?", (item.name,)).fetchone()
     if row is None or row["last_ok"] is None:
         return FIRST_DAYS
-    # Floor at 4 days: a board that posts weekly (weworkremotely, workingnomads) must not be windowed down to 2 days
-    # just because yesterday's run succeeded — that reads as a natural "nothing new" and dries the lane on paper.
-    return min(MOST_DAYS, max(4, (utc_now() - parse(row["last_ok"])).days + 2))
+    # The window never shrinks below the board's floor (4 days, weekly posters say more): a fresh run over a narrow
+    # window reads a quiet week as "nothing new" and dries the lane on paper.
+    return min(MOST_DAYS, max(getattr(item, "floor", 0) or 4, (utc_now() - parse(row["last_ok"])).days + 2))
 
 
-def keep(home, item, jobs, found, error, search, groups):
-    """Store the jobs, score the new ones, and note how the search went. Returns how many were new."""
+def keep(home, item, jobs, found, error, search, groups, days):
+    """Store the jobs, score the new ones, and note how the search went — with the freshness window this run used, so
+    doctor compares runs over their own windows. Returns how many were new."""
     now, new = utc_now(), 0
     source = "company-site" if item.company else item.lane
+    window = days or None  # a company's board reads everything: no window to compare
     with WRITING:
         for job in jobs:  # a short transaction each: the bot's own commands get their turn
             with open_db(home) as conn:
@@ -187,10 +189,12 @@ def keep(home, item, jobs, found, error, search, groups):
                     score_job(conn, job_id, search, now, groups)
         with open_db(home) as conn:
             conn.execute(
-                """INSERT INTO searches (name, lane, last_at, last_ok, found, fits, new, best, fails, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """INSERT INTO searches (name, lane, last_at, last_ok, found, fits, new, best, fails, error, days, best_days) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT (name) DO UPDATE SET lane = excluded.lane, last_at = excluded.last_at, last_ok = COALESCE(excluded.last_ok, last_ok), found = excluded.found,
-                     fits = excluded.fits, new = excluded.new, best = MAX(best, excluded.best), fails = CASE WHEN excluded.error IS NULL THEN 0 ELSE fails + 1 END, error = excluded.error""",
-                (item.name, item.lane, iso(now), None if error else iso(now), found, len(jobs), new, found, 1 if error else 0, error))
+                     fits = excluded.fits, new = excluded.new, best = MAX(best, excluded.best), days = excluded.days,
+                     best_days = CASE WHEN excluded.best > best THEN excluded.days ELSE best_days END,
+                     fails = CASE WHEN excluded.error IS NULL THEN 0 ELSE fails + 1 END, error = excluded.error""",
+                (item.name, item.lane, iso(now), None if error else iso(now), found, len(jobs), new, found, 1 if error else 0, error, window, window))
             tally.add(conn, now, **{f"found:{source}": found, f"new:{source}": new, f"failed:{source}": 1 if error else 0, f"asked:{source}": 1})
     return new
 

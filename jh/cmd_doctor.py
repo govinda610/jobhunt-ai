@@ -73,11 +73,28 @@ def boards(plan, past, now):
             found.append(finding(f"failing-{lane}", f"{lane}: {len(failing)} of {len(asked)} searches fail: {failing[0]['error']}", "test it by hand, then repair or replace the reader"))
         elif len(asked) >= BARREN and not any(row["best"] for row in asked):
             found.append(finding(f"barren-{lane}", f"{lane} has never found one job in {len(asked)} searches", "compare with the board's own page; repair its reader or drop it from jh/searches.py"))
-        elif len(asked) >= ENOUGH and sum(row["found"] for row in asked) < DRIED_UP * sum(row["best"] for row in asked):
-            found.append(finding(f"dry-{lane}", f"{lane} finds {sum(row['found'] for row in asked)} jobs where it once found {sum(row['best'] for row in asked)}, with no error", "open the board in the browser: its page or its limits changed"))
+        elif len(asked) >= ENOUGH and dried_up(asked):
+            found.append(finding(f"dry-{lane}", dry_message(lane, asked), "open the board in the browser: its page or its limits changed"))
         if now - latest > timedelta(hours=every * LATE + 6):
             found.append(finding(f"late-{lane}", f"{lane} was last searched {iso(latest)}, planned every {every} hours", "when it last ran and how it ended: pots routine list"))
     return found
+
+
+def dried_up(rows):
+    """The board found far less than its own best — each over its own freshness window. found is what the last run saw
+    in a few days, best may be the first run over two weeks: raw counts call a quiet week a broken board. Rows written
+    before windows were kept are compared as before."""
+    found = sum(row["found"] / row["days"] if row.get("days") else row["found"] for row in rows)
+    best = sum(row["best"] / row["best_days"] if row.get("best_days") else row["best"] for row in rows)
+    return found < DRIED_UP * best
+
+
+def dry_message(lane, rows):
+    found, best = sum(row["found"] for row in rows), sum(row["best"] for row in rows)
+    days, best_days = {row["days"] for row in rows if row.get("days")}, {row["best_days"] for row in rows if row.get("best_days")}
+    window = f" in a {min(days)}-day window" if len(days) == 1 else ""
+    once = f" over {min(best_days)} days" if len(best_days) == 1 else ""
+    return f"{lane} finds {found} jobs{window} where it once found {best}{once}, with no error"
 
 
 def companies(plan, past, targets):

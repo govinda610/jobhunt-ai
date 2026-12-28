@@ -8,8 +8,8 @@ from pathlib import Path
 
 from jh import places, synonyms
 
-Search = namedtuple("Search", "name lane args pages every days company", defaults=(1, 24, 14, None))
-Board = namedtuple("Board", "source every pages", defaults=(1,))
+Search = namedtuple("Search", "name lane args pages every days company floor", defaults=(1, 24, 14, None, 4))
+Board = namedtuple("Board", "source every pages floor", defaults=(1, 4))  # floor: the smallest freshness window its runs may use
 
 COUNTRY_NAMES = {"IN": "India", "US": "United States", "GB": "United Kingdom", "IE": "Ireland", "NL": "Netherlands", "DE": "Germany", "FR": "France",
                  "SE": "Sweden", "DK": "Denmark", "FI": "Finland", "ES": "Spain", "PT": "Portugal", "PL": "Poland", "CH": "Switzerland",
@@ -19,7 +19,9 @@ CITY_BOARDS = {"IN": [Board(LINKEDIN, 6, 3), Board("indeed", 6, 4), Board("found
 COUNTRY_BOARDS = {"IN": [Board("iimjobs", 24), Board("shine", 24), Board("freehire", 12)], "AE": [Board("bayt", 24)],
                   "CH": [Board("jobup", 24)], "US": [Board("dice", 24)], "SG": [Board("jobstreet", 24)], "GB": [Board("reed", 24)], "AU": [Board("seek", 24)],
                   "FR": [Board("hellowork", 24)]}
-REMOTE_BOARDS = [Board(name, 12) for name in ("weworkremotely", "workingnomads", "jobicy", "himalayas", "remoteok")] + [Board("wellfound", 24), Board("workatastartup", 24)]
+# Weekly or slower posters: their runs keep a wide window, or a fresh run sees only the last few days of a week's posts
+REMOTE_BOARDS = [Board(name, 12, 1, 10) for name in ("weworkremotely", "workingnomads", "jobicy", "himalayas")] \
+    + [Board("remoteok", 12), Board("wellfound", 24), Board("workatastartup", 24)]
 COMPANY_EVERY, OTHERS_EVERY = 12, 24
 COMPANY_LANES = 3        # career sites are different hosts, so three at a time
 MOST = "50"
@@ -51,7 +53,7 @@ def plan(search, companies, others=()):
 
     def add(board, place, role, **more):
         args = [role, *(["--in", place] if place else []), "--sources", board.source, "-n", MOST, *(["--sort", "relevance"] if board.source == "naukri" else [])]  # its newest-first order brings any job at all
-        found.append(Search(f"{board.source}: {role}{f' in {place}' if place else ''}", board.source, args, board.pages, board.every, **more))
+        found.append(Search(f"{board.source}: {role}{f' in {place}' if place else ''}", board.source, args, board.pages, board.every, floor=board.floor, **more))
 
     country = COUNTRY_NAMES.get(home, home)
     cities = [f"{city}, {country}" for city in search["locations"]]
