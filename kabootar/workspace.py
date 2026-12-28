@@ -107,7 +107,7 @@ def fits(job, wanted, search, now):
 def filtered(home, wanted, skip):
     """What the filters leave of the jobs the list doesn't carry (`jobs`), after the first `skip` of each pile: the next rows, and
     how many are left after these."""
-    now, search = utc_now(), prefs.load(home)["search"]
+    now, search = utc_now(), prefs.scoring(prefs.load(home))
     with open_db(home) as conn:
         kept, people, rows, left = own_jobs(conn), People(conn, search), [], {}
         for pile, every in piles(home, now, kept).items():
@@ -134,7 +134,7 @@ def jobs(home, wanted):
     vetting.rescore_if_changed(home, now)
     with open_db(home) as conn:
         others = [with_gaps(vetting.job_with_company(conn, job_id), now) for job_id in sorted({*wanted, *own_jobs(conn)}) if exists(conn, job_id)]
-        every, people = piles(home, now, {job["id"] for job in others}), People(conn, prefs.load(home)["search"])
+        every, people = piles(home, now, {job["id"] for job in others}), People(conn, prefs.scoring(prefs.load(home)))
         choices = {name: tops(every, of) for name, of in (("place", towns_of), ("company", lambda job: [job["company"]]), ("source", sources_of))}
         rows = [row for pile in ("passed", "found") for row in (pile_row(conn, people, job, pile) for job in every[pile][:MOST_ROWS])]
         rows += [{**job_row(conn, people, job, is_live(job) and not job["missing"]), **still_found(job)} for job in others]
@@ -153,7 +153,7 @@ def rest(home, pile, after=None):
     if rows is None:
         raise NotFound("no such pile")
     with open_db(home) as conn:
-        people = People(conn, prefs.load(home)["search"])
+        people = People(conn, prefs.scoring(prefs.load(home)))
         if after:
             last = place(jobs_store.get_row(conn, "jobs", int(after), "job"))
             rows = [job for job in rows if place(job) > last]
@@ -174,7 +174,7 @@ def more(home, job_id):
     with open_db(home) as conn:
         if not exists(conn, job_id):
             raise NotFound("no such job")
-        job, people = with_gaps(vetting.job_with_company(conn, job_id), now), People(conn, prefs.load(home)["search"])
+        job, people = with_gaps(vetting.job_with_company(conn, job_id), now), People(conn, prefs.scoring(prefs.load(home)))
         return {**job_row(conn, people, job, is_live(job) and not job["missing"]), **still_found(job), **job_rest(conn, people, job)}
 
 
@@ -196,7 +196,7 @@ def find(home, words, wanted=None):
                                                   + every("(j.title || ' ' || COALESCE(c.name, '') || ' ' || COALESCE(j.location, '') || ' ' || COALESCE(j.description, ''))"), likes)}
         # the same rows the list shows: a job open in several cities stays one, whichever of them has the words
         found = [job for rows in piles(home, utc_now()).values() for job in rows if hits & {job["id"], *job.get("same", ())}] if hits else []
-        search = prefs.load(home)["search"]
+        search = prefs.scoring(prefs.load(home))
         found = [job for job in found if fits(job, wanted or {}, search, utc_now())]
         people = People(conn, search)
         rows = [pile_row(conn, people, job, pile_of(job)) for job in sorted(found, key=lambda job: -(job["fit"] or 0))[:MOST_HITS]]
