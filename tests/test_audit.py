@@ -83,6 +83,11 @@ class AuditTests(unittest.TestCase):
         self.assertEqual((found["site"], found["what"]), ("www.linkedin.com", 'click [5] button "Send"'))
         self.assertEqual(self.run_audit()["uncovered"], [])
 
+    def test_signing_in_or_making_an_account_needs_no_yes(self):
+        audit.run(self.home, self.settings, NOW)
+        self.write({**unasked(1, 'click [5] button "Submit"'), "account": True})
+        self.assertEqual(audit.run(self.home, self.settings, NOW)["uncovered"], [])
+
     def test_an_approved_action_in_progress_covers_it(self):
         self.run_audit()
         self.approval(0)

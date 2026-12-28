@@ -80,6 +80,8 @@ def read_rows(log, offset):
 def is_outward(row):
     """The browser flagged it and went ahead without asking (BROWSER_CONFIRM=never), and it sends something; or a
     Connect click that worked."""
+    if row.get("account"):  # the browser saw a sign-in or a new account's page: that needs no yes (skill signin)
+        return False
     if row.get("outcome") == "unasked":
         described = re.split(r": ['\"]", row.get("action", ""), maxsplit=1)[0]  # without the text that was typed
         element = described.split("(", 1)[0]  # 'press Enter in textbox "Search"', without what it may do
