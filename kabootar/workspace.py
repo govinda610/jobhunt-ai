@@ -65,10 +65,10 @@ def place_in(pile):
 
 
 def piles(home, now, without=()):
-    """Every open job in its pile, in order. One row for the same title at one company in several cities, except where it passed."""
+    """Every open job in its pile, in order; none of a company they never want to see. One row for the same title at one company in several cities, except where it passed."""
     every = {"passed": [], "found": [], "out": []}
     for job in vetting.jobs_with_gaps(home, now):
-        if job["id"] not in without:
+        if job["id"] not in without and job["company_tier"] != "avoid":
             every[pile_of(job)].append(job)
     for pile, rows in every.items():
         rows.sort(key=place_in(pile))
@@ -88,6 +88,7 @@ def jobs(home, wanted):
     with open_db(home) as conn:
         asked_for = {row["id"] for row in conn.execute("SELECT id FROM jobs WHERE status IN ('shortlisted', 'applying') OR label IS NOT NULL")}
         others = [with_gaps(vetting.job_with_company(conn, job_id), now) for job_id in sorted({*wanted, *asked_for}) if exists(conn, job_id)]
+        others = [job for job in others if job["company_tier"] != "avoid" or job["id"] in wanted]
         every, people = piles(home, now, {job["id"] for job in others}), People(conn)
         rows = [row for pile in ("passed", "found") for row in (pile_row(conn, people, job, pile) for job in every[pile][:MOST_ROWS])]
         rows += [{**job_row(conn, people, job, is_live(job) and not job["missing"]), **still_found(job)} for job in others]
@@ -178,7 +179,7 @@ class People:
 
 
 def person_row(row):
-    return {"id": row["id"], "name": row["name"], "title": row["title"] or "", "kind": row["kind"] or "", "company": row["company"],
+    return {"id": row["id"], "name": row["name"], "title": row["title"] or "", "kind": row["kind"] or "", "company": row["company"], "companyId": row["company_id"],
             "connected": row["connected"], "asOf": row["connected_as_of"], "url": row["profile_url"], "never": bool(row["do_not_contact"])}
 
 
@@ -243,7 +244,7 @@ def network(home):
     since = iso(utc_now() - timedelta(days=cmd_network.POST_DAYS))
     with open_db(home) as conn:
         found = conn.execute("""SELECT j.id, j.title, j.fit, j.location, j.description, j.canonical_url, j.first_seen, c.name AS company FROM jobs j LEFT JOIN companies c ON c.id = j.company_id
-                                WHERE j.sources LIKE '%linkedin-post%' AND j.first_seen > ? AND j.label IS NOT -1 ORDER BY j.first_seen DESC LIMIT 80""", (since,)).fetchall()
+                                WHERE j.sources LIKE '%linkedin-post%' AND j.first_seen > ? AND j.label IS NOT -1 AND c.tier IS NOT 'avoid' ORDER BY j.first_seen DESC LIMIT 80""", (since,)).fetchall()
         posts = []
         for job in found:
             text, _, writer = (job["description"] or "").partition("\n\nPosted by ")
@@ -299,7 +300,7 @@ def job_row(conn, people, job, ready):
     text, years = asked_years(job)
     application = conn.execute("SELECT stage, updated_at FROM applications WHERE job_id = ?", (job["id"],)).fetchone()
     return {
-        "id": job["id"], "title": job["title"], "company": job["company"] or "Unknown company", "where": job["location"] or "Place not stated", "pay": job["comp_text"], "fit": job["fit"] or 0,
+        "id": job["id"], "title": job["title"], "company": job["company"] or "Unknown company", "companyId": job["company_id"], "where": job["location"] or "Place not stated", "pay": job["comp_text"], "fit": job["fit"] or 0,
         "asks": text, "asksN": years, "url": job["employer_url"] or job["canonical_url"], "checked": job["verified_at"], "sources": [SOURCE_NAMES.get(name, cap(name)) for name in (job["sources"] or "").split(",") if name],
         "postedAt": job["posted_at"], "remote": bool(job["remote"]), "rating": job["company_rating"], "ready": ready, "left": still_left(job["missing"]), "seenAt": job["first_seen"], "passedAt": job["judged_at"] if ready else None,
         "saved": job["status"] == "shortlisted", "no": job["label"] == -1, "stage": application and application["stage"], "stageAt": application and application["updated_at"],

@@ -39,7 +39,7 @@ CDP, FAKE_BROWSER = PORT + 1000, PORT + 2000
 os.environ.update(KABOOTAR_HOME=str(TOP / "home"), KABOOTAR_DESKS=str(TOP / "desks"), KABOOTAR_MOST_PEOPLE="50")
 
 from jh import applications, db  # noqa: E402
-from kabootar import ledger, store, web, words  # noqa: E402
+from kabootar import demo_later, ledger, store, web, words  # noqa: E402
 from kabootar.gate import Gate  # noqa: E402
 from kabootar.hub import Hub  # noqa: E402
 from kabootar.workspace import APP  # noqa: E402
@@ -380,6 +380,8 @@ class Bot:
 
     def woken(self, wake):
         time.sleep(2)
+        if demo_later.woken(self.workspace, wake):
+            return
         done = re.search(r"jh act start (\d+)", wake)
         if done:
             event = int(done[1])
@@ -586,6 +588,7 @@ def settle_asha(workspace):
         jobs = [job_card(conn, row["id"]) for row in conn.execute("SELECT id FROM jobs WHERE sources = 'demo' ORDER BY fit DESC").fetchall()]
         people = {row["name"]: dict(row) for row in conn.execute("SELECT c.*, o.name AS company FROM contacts c JOIN companies o ON o.id = c.company_id")}
     apply_as_before(workspace, jobs[6]["id"])
+    demo_later.settle(workspace)
     application("asha", workspace, jobs[0]["id"])
 
     def to(name, job):

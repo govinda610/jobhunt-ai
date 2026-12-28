@@ -38,6 +38,7 @@ function tabName(hash) {
   const [, top, id] = hash.split("/");
   if (top === "approve" && itemById(id)) return `${isApp(itemById(id)) ? "Apply: " : ""}${nameOf(itemById(id))}`;
   if (top === "docs" && D.docs[id]) return D.docs[id].name;
+  if (top === "company") return COMPANY.get(id)?.name || "Company";
   return (
     { browser: "Browser", jobs: "Jobs", people: "People", approve: "Approve", docs: "Documents", sent: "Sent", me: "Settings", today: "Today" }[
       top
@@ -148,6 +149,10 @@ function lookAt() {
         ref: `application ${a.id}, job ${a.job}`,
         hash: `#/applied/${a.id}`,
       };
+  }
+  if (top === "company" && id) {
+    const c = COMPANY.get(id);
+    if (c) return { name: c.name, ref: `company ${c.id}`, hash: `#/company/${c.id}` };
   }
   if (top === "docs") {
     const doc = D.docs[id] || D.resume;

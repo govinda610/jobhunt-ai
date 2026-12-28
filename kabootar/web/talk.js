@@ -186,7 +186,7 @@ function chatMeta(chat, change) {
 
 /* ---------- the lines, as bubbles ---------- */
 /* the bot writes light markdown: bold, lists, links, code; a link into the app is a card under the bubble */
-const INSIDE = /(?:^|[\s(>])(#\/(?:approve|docs|jobs|people|browser|chat)(?:\/[\w-]+(?:\.[\w-]+)*)?)/g;
+const INSIDE = /(?:^|[\s(>])(#\/(?:approve|docs|jobs|people|company|applied|round|offers|week|browser|chat)(?:\/[\w-]+(?:\.[\w-]+)*)?)/g;
 function rich(text) {
   return bold(text)
     .replace(/\[([^\]]+)\]\((#\/[\w/.-]+)\)/g, '<a href="$2">$1</a>')
@@ -195,7 +195,7 @@ function rich(text) {
       /(^|[\s(])(https?:\/\/[^\s<)]+)/g,
       (all, lead, url) => `${lead}<a href="${url}" target="_blank" rel="noreferrer">${url.replace(/^https?:\/\/(www\.)?/, "").slice(0, 42)}</a>`,
     )
-    .replace(/(^|[\s(])(#\/(?:approve|docs|jobs|people|browser|chat)(?:\/[\w.-]+)?)/g, '$1<a href="$2">$2</a>')
+    .replace(/(^|[\s(])(#\/(?:approve|docs|jobs|people|company|applied|round|offers|week|browser|chat)(?:\/[\w.-]+)?)/g, '$1<a href="$2">$2</a>')
     .replace(/`([^`\n]+)`/g, "<code>$1</code>")
     .replace(/^#{1,4} (.+)$/gm, "<b>$1</b>")
     .replace(/^[-*] /gm, "• ");
@@ -219,6 +219,7 @@ function placeOf(hash) {
     const job = jobById(id);
     return job ? ["Job", `${job.title}, ${job.company}`, `Fit ${job.fit} out of 100`] : null;
   }
+  if (top === "company" && id) return ["Company", D.jobs.find((job) => String(job.companyId) === id)?.company || COMPANY.get(id)?.name || "What I know about them", ""];
   if (top === "people") return ["People", "Who to write to next", "And who posted an opening"];
   if (top === "browser") return ["Browser", "Your browser", "See it live, click and type in it"];
   return null;

@@ -241,7 +241,7 @@ function paintApplication(a, more) {
   const next = nextWords(a);
   $("#main").innerHTML =
     `<div class="wrap track one"><section class="card"><a class="btn bare tojobs" href="#/applied">${icon("back")}Applications</a>
-    <p class="soft">${esc(a.company || "Company not known yet")}${a.where ? `, ${esc(a.where)}` : ""}</p><h1>${esc(a.title)}</h1>
+    <p class="soft">${a.company ? companyLink(a) : "Company not known yet"}${a.where ? `, ${esc(a.where)}` : ""}</p><h1>${esc(a.title)}</h1>
     <p class="now">${stageMark(a, next)}${next ? `<b class="${needsThem(a) ? "due" : ""}">${next}</b>` : ""}</p>
     ${isGuess(a) ? `<p class="note">My guess from ${a.last.from === "mail" ? `their email${a.last.mail?.subject ? `, "${esc(a.last.mail.subject)}"` : ""}` : "their site"}. <button class="link" data-do="appundo" data-event="${a.undo}">That's wrong, put it back</button></p>` : ""}
     <div class="row"><button class="btn go" data-do="appstage" data-id="${a.id}">Something happened</button><button class="btn" data-do="appnote" data-id="${a.id}">Add a note</button>${isOver(a) ? "" : `<button class="btn" data-do="appnudge" data-id="${a.id}">Write to them</button>`}<a class="btn bare" href="#/jobs/${a.job}">See the job</a></div>

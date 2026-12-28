@@ -1,0 +1,9 @@
+/* one company, on the page of an application (applied.css): two columns of facts where there is room */
+.firm header { display: flex; gap: 18px; align-items: center; margin: 6px 0 14px; } .firm header h1 { margin: 0; } .firm header .box { flex: none; }
+.does { max-width: 70ch; margin-bottom: 12px; font-size: 1.0625rem; } .lead { max-width: 70ch; margin-bottom: 18px; padding: 12px 16px; border-radius: 10px; background: var(--leaf-wash); } .firm .row + p { margin-top: 10px; }
+.asknote { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; margin-top: 18px; } .asknote p { flex: 1 1 18rem; } .firm > .card > .note { margin-top: 18px; }
+.told { display: grid; gap: 10px; max-width: 72ch; overflow-wrap: anywhere; } .told li { padding-left: 18px; position: relative; } .told li::before { content: ""; position: absolute; left: 2px; top: .62em; width: 7px; height: 7px; border-radius: 50%; background: var(--soft); opacity: .7; } .told + p { margin-top: 12px; } .scores + .told, .firm p + .told { margin-top: 14px; }
+.flags { margin-top: 24px; padding: 4px 20px 18px; border-radius: 12px; background: var(--bad-wash); } .flags h2 { margin-top: 14px !important; color: var(--bad); }
+.scores { display: grid; gap: 12px; margin-bottom: 12px; } .scores li { display: grid; grid-template-columns: 3.4rem minmax(0, 1fr); gap: 14px; align-items: start; } .score { font: 400 1.9rem/1.1 var(--display); } .scores span { display: block; }
+.sourced { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+@media (min-width: 1100px) { .pairs { display: grid; grid-template-columns: 1fr 1fr; column-gap: 48px; align-items: start; } }

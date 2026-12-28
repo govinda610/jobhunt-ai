@@ -85,17 +85,19 @@ def company_show(args):
 
 
 def company_set(args):
-    changes = parse_pairs(args.pairs, COMPANY_SETTABLE)
+    return change_company(require_workspace(args), args.name, parse_pairs(args.pairs, COMPANY_SETTABLE))
+
+
+def change_company(home, name, changes):
     if "tier" in changes and changes["tier"] not in store.TIERS:
         raise UsageError(f"tier must be one of {', '.join(store.TIERS)}")
     parse_dates(changes, ("cooldown_until",))
     now = utc_now()
     stamps = {"updated_at": iso(now)}
     stamps.update(check_judgments(changes, now))
-    home = require_workspace(args)
     search, groups = vetting.scoring_inputs(home)
     with open_db(home) as conn:
-        company = store.get_company(conn, args.name)
+        company = store.get_company(conn, name)
         store.update_row(conn, "companies", company["id"], {**changes, **stamps})
         for row in conn.execute("SELECT id FROM jobs WHERE company_id = ?", (company["id"],)).fetchall():
             vetting.score_job(conn, row["id"], search, now, groups)  # a company's facts are part of its jobs' scores

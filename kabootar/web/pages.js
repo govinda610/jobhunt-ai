@@ -116,7 +116,7 @@ const NAV = [
   ["docs", "Documents"],
   ["chat", "Chat"],
 ];
-const UNDER = { sent: "today", me: "", site: "" };
+const UNDER = { sent: "today", me: "", site: "", company: "jobs" };
 function nav() {
   const page = location.hash.split("/")[1] || "today",
     on = inCanvas() ? "chat" : SMALL() && page === "applied" ? "today" : (UNDER[page] ?? page), // on a phone Today leads there

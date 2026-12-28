@@ -22,7 +22,7 @@ from pathlib import Path
 from jh import remote
 from jh.shared import UsageError
 from jh.timeutil import iso, utc_now
-from kabootar import words, workspace
+from kabootar import asks, company, words, workspace
 from kabootar.gate import peer_user
 
 HOME = Path(os.environ["JH_HOME"]).resolve()
@@ -261,6 +261,12 @@ def wake(asked):
     return {}
 
 
+def ask_bot(asked):
+    """A button that gives the bot one piece of work (asks.py); pressed twice in an hour it is still one."""
+    what, number = str(asked["what"]), int(asked["id"])
+    return wake({"id": f"{what}-{number}-{int(time.time() // 3600)}", "note": asks.note(HOME, what, number)})
+
+
 def google(asked):
     """Keep the permission Google gave, where gws reads it."""
     folder = Path.home() / ".config" / "gws"
@@ -309,6 +315,7 @@ ROUTES = {
     "roles": lambda asked: {"roles": words.suggest_roles(str(asked.get("want") or "")[:1000], str(asked.get("now") or "")[:400], cv_text())},
     "application": lambda asked: workspace.application(HOME, int(asked["id"])), "app": change_application,
     "person": lambda asked: workspace.person(HOME, int(asked["id"])), "contact": lambda asked: workspace.change_contact(HOME, int(asked["id"]), asked),
+    "company": lambda asked: company.company(HOME, int(asked["id"])), "company/change": lambda asked: company.change(HOME, int(asked["id"]), asked["act"]), "askbot": ask_bot,
     "network": lambda asked: workspace.network(HOME), "more": lambda asked: workspace.more(HOME, int(asked["id"])), "rest": lambda asked: workspace.rest(HOME, asked["pile"], asked.get("after")), "find": lambda asked: workspace.find(HOME, asked["words"]),
     "job": lambda asked: workspace.mark_job(HOME, int(asked["id"]), asked["act"], str(asked.get("why") or "")[:200]),
     "settings": lambda asked: workspace.put_settings(HOME, asked["changes"]),
