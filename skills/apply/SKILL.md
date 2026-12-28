@@ -41,6 +41,9 @@ Nobody asked for these; the person sees them in Approve, ready to send, and says
    resume with `ws call browser '{"action":"upload","ref":"REF","path":"out/APP/resume.pdf"}'` (confirm the
    parameters with `ws help browser`). Map each question with `templates/question-map.md`. An empty value in `answers.toml`
    means unanswered: ask the person once in chat, then save the answer there. A compulsory field is never left blank.
+   Every application gets a resume of its own, made for that job in one of the person's designs (tailor skill), never the general one.
+   Expected pay: their script when there is one; a form that wants a bare number gets nothing below `jh prefs show search.comp_floor`
+   (`search.comp_floor_remote` for a fully remote job: going to an office means moving, which costs them).
 6. **Stop before submit.** Do not click the submit button yet. Take the archive set:
    - `ws browse shot --full` saves a screenshot; move it to `out/<application>/form-before-submit.png`.
    - Save the posting: `ws jobs --url "URL" --follow > out/<application>/posting.md`.
@@ -52,7 +55,7 @@ Nobody asked for these; the person sees them in Approve, ready to send, and says
    - ATS check on `out/<application>/resume.pdf`: `jh resume check out/<application>/resume.pdf --content
      out/<application>/resume.json --json` (text layer, reading order, fonts, headings, contact details, dates, and
      every figure against the master CV). Exit code 2 goes back to tailor, not into the form. The person must have
-     seen this PDF (tailor step 10) before it is uploaded.
+     looked at every page of this PDF (tailor step 9) before it is attached. The person sees it in the app, beside the form.
 7. **Propose.** `jh act propose --kind apply --target job:JOB_ID --summary "Apply: ROLE at COMPANY (portal)" --payload out/<application>/answers.json --json`.
    A cap, or an explicit company cooldown (`cooldown_until`), can refuse this; report the reason and stop. Read the
    result's `history` (earlier applications in the same company group). Tell the person, e.g. "you applied to X there in
@@ -62,8 +65,10 @@ Nobody asked for these; the person sees them in Approve, ready to send, and says
 9. **On a yes.** Re-check the posting with `jh verify JOB_ID --json`. If it is no longer `verified_open`, do not submit:
    tell the person.
 10. **Submit.** If the filled form is no longer open (a late tap, a restart, a logged-out site), open the posting
-    again. Run `jh act start EVENT_ID --json` first (it works once): its `body` is the form as approved. Fill every field from it, and upload
-    the files at its `resume_pdf` and `letter_pdf`: they were made from the approved text. Check that their SHA-256 is `resume_sha256`; a field that cannot hold its approved value, or a form that changed, stops here: tell the person
+    again. Run `jh act start EVENT_ID --json` first (it works once): its `body` is the form as approved. Fill every field from it, and attach
+    the files at its `resume_pdf` and `letter_pdf`: they were made from the approved text, and the person may have changed the words, the design or the
+    whole resume since you filled the form. So always **take the file you attached before out of the form first** (its Remove or x button, or attach over it), then read
+    the page: exactly one resume, with the new file's name and size. A form that keeps the old file: reload it and fill it again. Check that their SHA-256 is `resume_sha256`; a field that cannot hold its approved value, or a form that changed, stops here: tell the person
     and propose again. Then
     `ws browse state` to find the submit button, `ws browse click REF`. Read the confirmation with
     `ws browse read`. Save it: `ws browse shot` to `out/<application>/submitted.png`, and write the confirmation text

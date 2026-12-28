@@ -90,7 +90,8 @@ Work through these in order. Each item is done when its saved answers are in the
    `pdftotext FILE -` and write it: per employer the title, dates, CTC split (fixed, variable, bonus, stock, benefits) and the
    latest monthly in-hand. Confirm the figures with the person; do not ask what a document shows. Then floor and target
    (India as annual CTC; abroad in local currency), notice period and buyout, timeline and urgency.
-   Save `comp_floor` and `comp_currency` in preferences, the notice period in `answers.toml`, the timeline in `profile/profile.md`.
+   Ask the floor as two numbers when they could work from home: a job with an office to go to (moving costs money), and a fully remote one.
+   Save them with `jh prefs set search.comp_floor N` and `jh prefs set search.comp_floor_remote N`, `comp_currency` too, the notice period in `answers.toml`, the timeline in `profile/profile.md`.
    Done when: the current pay is confirmed and the floor, target and timeline are saved.
 
 9. **Dealbreakers, enjoyment, dislikes.** `[search].dealbreakers` and the enjoy and avoid lists in `profile/profile.md`.

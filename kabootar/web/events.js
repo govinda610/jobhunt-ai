@@ -128,9 +128,33 @@ function docsPage(id) {
   $("#main").innerHTML =
     `<div class="wrap all"><section class="card"><h1>No resume yet</h1><p>Send me any CV you have, PDF or Word. I turn it into one you can edit here.</p><input type="file" id="file" accept=".pdf,.docx,.txt,.md" hidden><div class="row after"><label class="btn go" for="file">Choose a file</label></div><p class="small" id="cvsay" role="status"></p></section></div>`;
 }
-const docMenu = () =>
-  sheet(`<div class="stack"><h2 id="sheet-title">${esc(D.docs[DOC].name)}</h2><div class="row"><button class="btn" data-do="versions">History</button><button class="btn" data-do="word">Word file</button>${D.docs[DOC].event ? "" : `<button class="btn" data-do="looks">Design</button><button class="btn" data-do="copydoc">Make a copy</button>`}<input type="file" id="file" accept=".pdf,.docx,.txt,.md" hidden><label class="btn" for="file">Add a CV</label></div>
+const docMenu = () => {
+  if (D.docs[DOC].event) return itsMenu(D.docs[DOC]);
+  sheet(`<div class="stack"><h2 id="sheet-title">${esc(D.docs[DOC].name)}</h2><div class="row"><button class="btn" data-do="versions">History</button><button class="btn" data-do="word">Word file</button><button class="btn" data-do="looks">Design</button><button class="btn" data-do="copydoc">Make a copy</button><input type="file" id="file" accept=".pdf,.docx,.txt,.md" hidden><label class="btn" for="file">Add a CV</label></div>
     <div class="row"><button class="btn bare" data-do="close">Close</button></div><p class="small" id="cvsay" role="status"></p></div>`);
+};
+/* the resume of one application: every way to change it, or to send another one */
+const itsMenu = (doc) =>
+  sheet(`<div class="stack"><h2 id="sheet-title">${esc(doc.name)}</h2><p class="soft">Type in it, or highlight words, to change them yourself. What you see when you say yes is what gets sent.</p>
+    <ul class="rows">${[
+      ["askresume", "Tell me what to change", "I rewrite it, and you can undo that"],
+      ["looks", "Pick another design", "Your words stay"],
+      ["others", "Send another resume", "One of yours instead of this one"],
+      ["word", "Get it as a Word file", ""],
+    ]
+      .map(
+        ([act, label, note]) =>
+          `<li><button class="pickline" data-do="${act}"><b>${label}</b>${note ? `<span class="small soft">${note}</span>` : ""}</button></li>`,
+      )
+      .join("")}</ul><div class="row"><button class="btn" data-do="close">Close</button></div></div>`);
+const otherSheet = () =>
+  sheet(`<div class="stack"><h2 id="sheet-title">Which one goes with it?</h2><p class="soft">Its words and its design replace what is here. You can undo it.</p>
+    <ul class="rows">${Object.values(D.docs)
+      .filter((doc) => doc.kind === "resume" && !doc.event)
+      .map((doc) => `<li><button class="pickline" data-do="swap" data-id="${doc.id}"><b>${esc(doc.name)}</b></button></li>`)
+      .join(
+        "",
+      )}</ul><p class="small soft">A new file goes in under <a href="#/docs">Documents</a> first.</p><div class="row"><button class="btn" data-do="close">Close</button></div></div>`);
 const lookSheet = () =>
   sheet(
     `<div class="stack"><h2 id="sheet-title">Pick a design</h2><p class="soft">Only the look changes. Your words stay.</p><div class="looks">${D.looks.map((look) => `<button data-look="${look.id}" aria-pressed="${D.docs[DOC].look === look.id}">${look.picture ? `<img src="/api/look/${look.id}" alt="" loading="lazy">` : `<span class="mine">Yours</span>`}<b>${esc(look.name)}</b><span class="small soft">${esc(look.about)}</span></button>`).join("")}</div><div class="row"><button class="btn" data-do="close">Close</button></div></div>`,
@@ -374,6 +398,26 @@ const DO = {
   },
   fill: () => fillForm(itemById(location.hash.split("/")[2])),
   looks: lookSheet,
+  others: otherSheet,
+  /* another resume of theirs into this application, or the one the bot made back again */
+  swap(d) {
+    const id = DOC;
+    close();
+    api("doc/swap", { id, for: d.id })
+      .then(() => refresh())
+      .then(
+        () => {
+          delete PDF[id];
+          route();
+          toast(`${D.docs[d.id].name} goes with this application now.`, () => undoDoc(id));
+        },
+        (error) => toast(error.message),
+      );
+  },
+  askresume() {
+    const id = DOC;
+    askSheet(esc(D.docs[id].name), "", (how) => say(`Change ${D.docs[id].name.replace(/^R/, "the r")}: ${how}`));
+  },
   word: takeWord,
   copydoc() {
     const from = DOC;
@@ -498,7 +542,7 @@ document.addEventListener("click", (e) => {
   if (d.lineAdd) return addLine(DOC, d.lineAdd);
   if (d.look)
     return api("doc/look", { id: DOC, template: d.look })
-      .then(refresh)
+      .then(() => refresh())
       .then(
         () => (delete PDF[DOC], close(), route()),
         (error) => toast(error.message),
@@ -629,7 +673,7 @@ document.addEventListener("input", (e) => {
   }
   if (t.classList?.contains("blk")) {
     clearTimeout(t._t);
-    t._t = setTimeout(() => store(t), 350);
+    t._t = setTimeout(() => store(t), 250);
   }
 });
 document.addEventListener("change", (e) => {

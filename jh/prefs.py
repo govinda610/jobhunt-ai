@@ -1,5 +1,7 @@
-"""profile/preferences.toml: the template written by `jh init`, and the loader."""
+"""profile/preferences.toml: the template written by `jh init`, and the loader, and the writer of one value."""
 
+import json
+import re
 import tomllib
 from pathlib import Path
 
@@ -34,7 +36,8 @@ countries = ["India"]
 remote_ok = true
 min_years = 0
 max_years = 99
-comp_floor = 0            # per year, in comp_currency (INR: 100000 per LPA)
+comp_floor = 0            # the least pay worth it for a job with an office to go to, per year, in comp_currency (INR: 100000 per LPA)
+comp_floor_remote = 0     # the same for a fully remote job, where nobody has to move; 0: no different
 comp_currency = "INR"
 dealbreakers = []         # words that halve a job's fit when they appear in its title or description
 rating_prior = 3.5        # employee ratings: a source with few reviews is pulled toward this
@@ -99,6 +102,59 @@ def load(home):
     return merged
 
 
+def floor_for(search, remote):
+    """The least pay worth it: going to an office can mean moving, so it has a price of its own."""
+    return (search["comp_floor_remote"] if remote else 0) or search["comp_floor"]
+
+
 def scoring(prefs):
     """What the scorer reads: the [search] table with [weights], [places] and [fx] attached."""
     return {**prefs["search"], "weights": prefs["weights"], "places": prefs["places"], "fx": prefs["fx"]}
+
+
+def toml_value(value):
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, list):
+        return f"[{', '.join(toml_value(str(item)) for item in value)}]"
+    return json.dumps(str(value), ensure_ascii=False)  # a JSON string is a TOML string
+
+
+def set_toml(text, table, key, value):
+    """The same file with one value changed; every other line, comments included, stays."""
+    lines = text.splitlines()
+    heads = [number for number, line in enumerate(lines) if re.match(r"\s*\[", line)]
+    if table is None:
+        start, end = 0, heads[0] if heads else len(lines)
+    else:
+        begin = next((number for number in heads if re.match(rf"\s*\[{re.escape(table)}\]", lines[number])), None)
+        if begin is None:
+            lines += ["", f"[{table}]"]
+            begin = len(lines) - 1
+            heads.append(begin)
+        start, end = begin + 1, next((number for number in heads if number > begin), len(lines))
+    new = f"{key} = {toml_value(value)}"  # `key` is written as it is: a quoted one stays quoted
+    at = next((number for number in range(start, end) if re.match(rf"\s*{re.escape(key)}\s*=", lines[number])), None)
+    if at is None:
+        while end > start and not lines[end - 1].strip():
+            end -= 1
+        lines.insert(end, new)
+    else:
+        last = at
+        while not whole_value("\n".join(lines[at:last + 1])):  # a list over several lines
+            last += 1
+        comment = re.search(r"\s+#[^\"\]]*$", lines[last])
+        lines[at:last + 1] = [new + (comment[0] if comment else "")]
+    changed = "\n".join(lines) + "\n"
+    tomllib.loads(changed)
+    return changed
+
+
+def whole_value(text):
+    try:
+        tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return False
+    return True

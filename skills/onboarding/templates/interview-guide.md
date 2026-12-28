@@ -78,6 +78,7 @@ for the countries they named.
   right?" If `pay/history.md` is missing, build it first (onboarding skill, step 5a). Confirm; never ask what a document
   already shows.
 - Floor and target. In India, annual CTC; abroad, in the local currency, net or gross as they say.
+- Is the floor the same for a fully remote job? Leaving home for an office can cost a lot: `comp_floor` is for that, `comp_floor_remote` for remote.
 - Notice period, and whether a buyout is possible.
 - Timeline and urgency: weeks, months, or not looking yet.
 Save `comp_floor` and `comp_currency` in preferences, the notice period in `answers.toml`, the timeline in `profile/profile.md`.

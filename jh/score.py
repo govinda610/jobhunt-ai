@@ -11,7 +11,7 @@ import re
 from datetime import timedelta
 
 from jh import places, ratings, synonyms
-from jh.prefs import DEFAULTS
+from jh.prefs import DEFAULTS, floor_for
 from jh.synonyms import DEFAULT_GROUPS
 from jh.timeutil import parse
 
@@ -29,6 +29,7 @@ POST_DESCRIPTION = 120    # ...except a LinkedIn post, which is short and whole
 READY_DESCRIPTION = 400   # a description shorter than this was not really read
 READY_HOURS = 72          # an open check older than this is stale
 
+HYBRID = re.compile(r"hybrid|in[- ]office|on-?site", re.IGNORECASE)  # "remote" some days: still a job to live near
 CONSULTANCY_TYPES = ("consultancy", "staffing")
 ASKS_FOR_MONEY = ("registration fee", "security deposit", "pay fees", "training fee", "refundable")
 TITLE_SIGNALS = ("walk-in", "urgent hiring", "multiple openings", "work from home", "earn")
@@ -247,10 +248,12 @@ def place_points(country, search, weight, what):
 
 def pay_part(job, search, weight):
     pay = pay_in_floor_currency(job, search)
-    if pay is not None and pay >= search["comp_floor"]:
-        return weight, f"pay {weight}/{weight}: stated and above your floor"
+    at_home = job.get("remote") and not HYBRID.search(job.get("location") or "")
+    floor, whose = floor_for(search, at_home), " for remote work" if at_home and search["comp_floor_remote"] else ""
+    if pay is not None and pay >= floor:
+        return weight, f"pay {weight}/{weight}: stated and above your floor{whose}"
     if pay is not None:
-        return 0, f"pay 0/{weight}: stated and below your floor"
+        return 0, f"pay 0/{weight}: stated and below your floor{whose}"
     return scaled(weight, NEUTRAL), f"pay {scaled(weight, NEUTRAL)}/{weight}: not stated"
 
 

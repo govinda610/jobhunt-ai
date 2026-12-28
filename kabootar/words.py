@@ -16,6 +16,8 @@ from pathlib import Path
 
 ZAI = "https://api.z.ai/api/coding/paas/v4/chat/completions"
 MODEL = os.environ.get("KABOOTAR_MODEL", "glm-5.3-flash")
+CLAUDE = "https://api.anthropic.com/v1/messages"
+FINE_MODEL = os.environ.get("KABOOTAR_FINE_MODEL", "claude-sonnet-5-6")  # for words other people will read, when there is an Anthropic key
 SLOTS = threading.Semaphore(2)
 
 EDIT = ("You change one passage of a job seeker's document. Reply with the replacement for the passage only: no quotes, "
@@ -42,8 +44,14 @@ class NoWords(Exception):
     """Shown to the person as it is."""
 
 
-def model(system, prompt, longest=1500, want_json=False):
+def model(system, prompt, longest=1500, want_json=False, fine=False):
+    """An answer from the everyday model; `fine`: from the better writer first, when the person has one and it answers."""
     with SLOTS:
+        if fine and key_of("anthropic"):
+            try:
+                return over_claude(system, prompt, longest)
+            except (OSError, KeyError, ValueError) as error:  # no credit left, or no line: the everyday model writes it
+                print(f"the better writer: {error}", flush=True)
         try:
             return over_http(system, prompt, longest, want_json)
         except (OSError, KeyError, ValueError) as error:
@@ -52,13 +60,26 @@ def model(system, prompt, longest=1500, want_json=False):
 
 
 def model_key():
-    """The Z.ai key from pi's login, which holds the key itself, or "!COMMAND" that prints it."""
-    if os.environ.get("KABOOTAR_MODEL_KEY"):
-        return os.environ["KABOOTAR_MODEL_KEY"]
-    key = json.loads((Path.home() / ".pi" / "agent" / "auth.json").read_text())["zai"]["key"]
-    if key.startswith("!"):
+    return os.environ.get("KABOOTAR_MODEL_KEY") or key_of("zai") or ""
+
+
+def key_of(provider):
+    """The key from pi's login, which holds the key itself, or "!COMMAND" that prints it. None: not signed in there."""
+    logins = Path.home() / ".pi" / "agent" / "auth.json"
+    key = (json.loads(logins.read_text()).get(provider) or {}).get("key") if logins.exists() else None
+    if key and key.startswith("!"):
         key = subprocess.run(key[1:], shell=True, capture_output=True, text=True, timeout=20, check=False).stdout.strip()
-    return key
+    return key or None
+
+
+def over_claude(system, prompt, longest):
+    body = {"model": FINE_MODEL, "max_tokens": longest + 2000, "system": system, "messages": [{"role": "user", "content": prompt}]}  # it may think first
+    ask = urllib.request.Request(CLAUDE, json.dumps(body).encode(), {"Content-Type": "application/json", "x-api-key": key_of("anthropic"), "anthropic-version": "2023-06-01"})
+    with urllib.request.urlopen(ask, timeout=60) as answer:
+        text = "".join(part.get("text", "") for part in json.load(answer)["content"] if part["type"] == "text").strip()
+    if not text:
+        raise ValueError("empty answer")
+    return text
 
 
 def over_http(system, prompt, longest, want_json):
@@ -85,8 +106,8 @@ def over_pi(system, prompt):
 def ask(body):
     text = lambda name, longest: str(body.get(name) or "")[:longest]  # noqa: E731
     if body.get("mode") == "draft":
-        return model(DRAFT, f"Facts:\n{text('context', 5000)}\n\nCurrent text (may be empty):\n{text('passage', 3000)}\n\nInstruction: {text('text', 700)}")
-    return model(EDIT, f"<before>{str(body.get('before') or '')[-1000:]}</before>\n<passage>{text('passage', 3000)}</passage>\n<after>{text('after', 1000)}</after>\n\nInstruction: {text('text', 500)}")
+        return model(DRAFT, f"Facts:\n{text('context', 5000)}\n\nCurrent text (may be empty):\n{text('passage', 3000)}\n\nInstruction: {text('text', 700)}", fine=True)
+    return model(EDIT, f"<before>{str(body.get('before') or '')[-1000:]}</before>\n<passage>{text('passage', 3000)}</passage>\n<after>{text('after', 1000)}</after>\n\nInstruction: {text('text', 500)}", fine=True)
 
 
 def title(said):

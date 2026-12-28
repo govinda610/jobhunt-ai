@@ -104,7 +104,7 @@ function changedWords(app) {
 /* the words beside the button follow a correction at once */
 function retellChanges(k) {
   const app = itemById(k.replace(/^app-/, ""));
-  if (app && $("#gap") && k.startsWith("app-") && !old(app)) $("#gap").innerHTML = gapWords(gaps(app).length) + oddOf(app) + changedWords(app);
+  if (app && $("#gap") && k.startsWith("app-") && !old(app)) $("#gap").innerHTML = gapWords(app) + oddOf(app) + changedWords(app);
 }
 
 /* ---------- old and new ---------- */

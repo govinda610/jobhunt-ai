@@ -131,7 +131,8 @@ function wantStep() {
       <form id="addrole" class="row tight"><input type="text" id="role" placeholder="Type a job title" aria-label="Another job title" autocomplete="off"><button class="btn">Add</button></form></fieldset>
      <div class="q"><label for="s-places">Where do you want to work?</label><input type="text" id="s-places" data-answer="places" value="${esc((a.places || []).join(", "))}" placeholder="For example: Pune, Mumbai">${sameTown(a) ? `<div class="from">I started with your home town. Add others, or change it.</div>` : ""}<label class="switch"><input type="checkbox" data-answer="remote" ${a.remote === false ? "" : "checked"}><span>From home is fine too</span></label></div>
      <div class="pair"><div class="q"><label for="s-years">Years you've worked</label><input type="text" inputmode="numeric" id="s-years" data-answer="years" value="${a.years ?? ""}">${Setup.cv ? `<div class="from">Counted from your CV. Correct it if I'm off.</div>` : ""}</div>
-     <div class="q"><label for="s-pay">Lowest pay a year</label><div class="unit"><input type="text" inputmode="decimal" id="s-pay" data-answer="pay" value="${a.pay ? +(a.pay / 1e5).toFixed(1) : ""}" placeholder="For example: 6"><span>lakh</span></div></div></div>
+     <div class="q"><label for="s-pay">Lowest pay a year</label><div class="unit"><input type="text" inputmode="decimal" id="s-pay" data-answer="pay" value="${a.pay ? +(a.pay / 1e5).toFixed(1) : ""}" placeholder="For example: 6"><span>lakh</span></div></div>
+     <div class="q"><label for="s-pay-remote">Lowest pay if it's fully remote</label><div class="unit"><input type="text" inputmode="decimal" id="s-pay-remote" data-answer="pay_remote" value="${a.pay_remote ? +(a.pay_remote / 1e5).toFixed(1) : ""}" placeholder="The same"><span>lakh</span></div></div></div>
      <p class="small warn" id="wantsay" role="status"></p>`,
     next(),
   );
@@ -262,7 +263,7 @@ function setAnswer(input) {
           .split(",")
           .map((p) => p.trim())
           .filter(Boolean)
-      : key === "pay"
+      : key === "pay" || key === "pay_remote"
         ? Math.round(parseFloat(text.replace(/[^\d.]/g, "")) * 1e5) || 0
         : key === "years"
           ? parseInt(text, 10) || 0

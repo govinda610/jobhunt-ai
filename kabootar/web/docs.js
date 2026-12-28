@@ -225,10 +225,16 @@ function mountDoc(k, el, full) {
     ["page", "PDF"],
     ["write", "Edit"],
   ];
+  // beside a form there is room for the page only: on a wide screen Edit opens the text and the page side by side
+  const chips =
+    !full && innerWidth > 900
+      ? `<a class="btn" href="#/docs/${k}">Edit</a>`
+      : `<div class="chips only-s">${sides.map(([v, t]) => `<button class="chip" data-show="${v}" aria-pressed="${S.show === v}">${t}</button>`).join("")}</div>`;
+  if (!full && innerWidth > 900) S.show = "page";
   el.innerHTML = `<div class="${full ? "doc" : ""}"><div class="tools ${full ? "card" : ""}">${full ? `<h1>${esc(doc.name)}<span>${note}</span></h1>` : ""}
-      <div class="chips only-s">${sides.map(([v, t]) => `<button class="chip" data-show="${v}" aria-pressed="${S.show === v}">${t}</button>`).join("")}</div>
+      ${chips}${full && doc.event && itemById(doc.event) ? `<a class="btn go" href="#/approve/${doc.event}">Back to the application</a>` : ""}
       <button class="btn bare" data-do="undo" ${doc.past.length ? "" : "disabled"}>${icon("undo")}Undo</button>
-      ${full ? `<button class="btn bare not-p" data-do="versions">History</button><button class="btn bare" data-do="docmenu">More</button>` : `<button class="btn bare" data-do="versions">History</button>`}</div>
+      ${full ? `<button class="btn bare not-p" data-do="versions">History</button><button class="btn bare" data-do="docmenu">More</button>` : `<button class="btn bare" data-do="versions">History</button>${doc.kind === "resume" ? `<button class="btn bare" data-do="docmenu">Change it</button>` : ""}`}</div>
     ${full ? shelf(k) : ""}<div class="panes" data-show="${S.show}"><div class="write">${full ? pg("pencil", "clerk") : ""}<div class="in card">${writeSide(k)}</div></div>
       <div class="sheetwrap"><p class="small" id="pdf-state"></p><div class="fitpage"></div></div></div></div>`;
   $$(".blk", el).forEach((b) => (b.dataset.doc = k));
@@ -300,17 +306,23 @@ function drawPage() {
   drawPage.soon = setTimeout(
     async () => {
       try {
-        PDF[k] = await api("doc/show", { id: k });
+        const made = await api("doc/show", { id: k });
+        await Promise.allSettled(made.pages.map((src) => Object.assign(new Image(), { src: `/api/made/${src}` }).decode())); // no white blink between two pages
+        PDF[k] = made;
         if (DOC === k) paintPage();
       } catch (error) {
         say(`<span class="warn">I couldn't make the PDF: ${esc(error.message)}</span>`);
       }
     },
-    shown ? 500 : 0,
+    shown ? 100 : 0,
   );
 }
 function editLine(text) {
   // a tap on a line of the PDF opens the paragraph it came from
+  if ($("#embed") && innerWidth > 900) {
+    go(`#/docs/${DOC}`);
+    return setTimeout(() => editLine(text), 60);
+  }
   const bare = (t) =>
       t
         .toLowerCase()

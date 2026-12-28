@@ -140,7 +140,7 @@ function lookAt() {
     if (x)
       return {
         name: isApp(x) ? `Application to ${titleOf(x)}` : `${kindName(x)} to ${nameOf(x)}`,
-        ref: isOwn(x) ? "a request I started, not sent to you yet" : `request ${x.id}`,
+        ref: isOwn(x) ? "a request I started, not sent to you yet" : `request ${x.id}${x.resume ? `, its resume is ${x.resume}` : ""}`,
         hash: `#/approve/${x.id}`,
         unsaved: unsavedOf(x),
       };

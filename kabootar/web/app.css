@@ -1408,8 +1408,21 @@ section > h2 {
   padding: 12px 4px;
   text-decoration: none;
 }
-#sheet .rows a:hover {
+#sheet .rows a:hover,
+.pickline:hover {
   background: var(--wash);
+}
+.pickline {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 12px 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 blockquote {
   margin: 0;

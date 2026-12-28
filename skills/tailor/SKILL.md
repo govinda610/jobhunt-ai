@@ -62,7 +62,9 @@ Read first: `profile/master_cv.md` (the only source of facts), your MEMORY.md (t
    the person and offer the fix; never change their design without a yes.
 10. **Show it before it is used.** Send `resume.png` and the PDF in the chat with: template, page size, pages, check
    result (keyword coverage, warnings), and what changed from the base (tagline, summary, bullets dropped or
-   reworded). Nothing is uploaded by this skill; the `apply` approval covers the PDF.
+   reworded). In a prepared application the app shows all this beside the form; don't send it to the chat as well.
+   The person can type in it, pick another design or put in another resume there. If they ask you to change it ("its resume is out/.../resume.json" comes with
+   their words), edit that file, render, check and look again (steps 6 to 9), and say in one line what changed: the app shows old and new, with Undo.
 
 ## Gallery
 The gallery ships with jh for people who have no design of their own yet (onboarding) and for anyone who asks to

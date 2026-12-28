@@ -145,6 +145,10 @@ class PartTests(unittest.TestCase):
             ("another currency with no rate is unknown", job(comp_max=3000, comp_currency="USD"), search(comp_floor=1500000), 5),
             ("another currency converted", job(comp_max=200000, comp_currency="USD"), search(comp_floor=1500000, fx={"USD": 85}), 10),
             ("below the floor earns nothing", job(comp_max=1200000, comp_currency="INR"), search(comp_floor=1500000), 0),
+            ("remote has a floor of its own", job(comp_max=4000000, comp_currency="INR", remote=1), search(comp_floor=4500000, comp_floor_remote=4000000), 10),
+            ("the same pay with an office to go to", job(comp_max=4000000, comp_currency="INR"), search(comp_floor=4500000, comp_floor_remote=4000000), 0),
+            ("hybrid is not remote", job(comp_max=4000000, comp_currency="INR", remote=1, location="Pune (Hybrid)"), search(comp_floor=4500000, comp_floor_remote=4000000), 0),
+            ("no floor for remote: the one floor", job(comp_max=4000000, comp_currency="INR", remote=1), search(comp_floor=4500000), 0),
             ("converted, below the floor", job(comp_max=10000, comp_currency="USD"), search(comp_floor=1500000, fx={"USD": 85}), 0),
         ], "pay")
 

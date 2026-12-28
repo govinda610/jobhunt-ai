@@ -48,7 +48,7 @@ def print_pdf(html, page_size=None, scale=1.0):
             frame = chrome.call("Page.getFrameTree", session=session)["frameTree"]["frame"]["id"]
             chrome.call("Page.setDocumentContent", session=session, frameId=frame, html=sealed(html))
             chrome.call("Runtime.evaluate", session=session, awaitPromise=True,
-                        expression="document.fonts.ready.then(() => new Promise(r => setTimeout(r, 300)))")
+                        expression="document.fonts.ready.then(() => new Promise(r => setTimeout(r, 50)))")
             options = {"printBackground": True, "scale": scale, "preferCSSPageSize": page_size is None}
             if page_size:
                 options["paperWidth"], options["paperHeight"] = PAGE_SIZES[page_size]

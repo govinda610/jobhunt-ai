@@ -503,7 +503,12 @@ def doc_file(home, doc):
         raise NotFound("this application has no such document")
     path = inside(home, wanted)
     label = f"{'Resume' if kind == 'app' else 'Cover letter'} for {job.get('company') or 'this job'}"
-    return path, (form.get("template") or guess_template(home, "")) if kind == "app" else None, label
+    return path, look_of(home, name, form) if kind == "app" else None, label
+
+
+def look_of(home, event_id, form):
+    """The design of an application's resume: the person's choice, else the bot's."""
+    return library(home).get(f"app-{event_id}", {}).get("template") or form.get("template") or guess_template(home, "")
 
 
 def inside(home, path):
@@ -539,10 +544,15 @@ def guess_template(home, name):
     return next((template for template in mine if template in name), None) or usual or (mine[0] if mine else "modern")
 
 
+def own_resumes(folder):
+    """The person's resumes. A hidden file is a copy kept from before an upload."""
+    return [path for path in sorted(folder.glob("*.json")) if path.stem != "library" and not path.name.startswith(".")] if folder.is_dir() else []
+
+
 def docs(home, events):
     """The list of documents: the person's resumes, then the ones made for an application that waits."""
     folder = home / "profile" / "resume"
-    found = [{"id": f"cv-{path.stem}", "kind": "resume"} for path in sorted(folder.glob("*.json")) if path.stem != "library"] if folder.is_dir() else []
+    found = [{"id": f"cv-{path.stem}", "kind": "resume"} for path in own_resumes(folder)]
     for event in events:
         form = json.loads(event["body"] or "{}")
         found += [{"id": f"{kind}-{event['id']}", "kind": "letter" if kind == "letter" else "resume", "event": event["id"]}
@@ -647,10 +657,22 @@ def looks(home):
 
 def set_look(home, doc, template):
     resume.find_template(home, template)
-    if doc.startswith("cv-"):
-        describe_doc(home, doc[3:], template=template)
-        return {}
-    raise UsageError("the design of an application's resume is set by its form")
+    if doc.startswith("letter-"):
+        raise UsageError("a letter has no design to pick")
+    describe_doc(home, doc.removeprefix("cv-"), template=template)  # an application's resume keeps its choice under app-EVENT
+    return {}
+
+
+def swap_doc(home, doc, other):
+    """Another resume of theirs instead of the one made for an application: its words and its design. Undo brings the words back."""
+    if not (doc.startswith("app-") and other.startswith("cv-")):
+        raise UsageError("only an application's resume can be swapped, for one of your own")
+    path, template, name = doc_file(home, other)
+    if not path.is_file():
+        raise NotFound("no such resume")
+    saved = save_doc(home, doc, read_content(path), f"You put in: {name}", read_doc(home, doc)["rev"])
+    describe_doc(home, doc, template=template)
+    return saved
 
 
 # ---------------------------------------------------------------- PDF and Word
@@ -683,7 +705,7 @@ def letter_html(home, data):
 
 def basics(home):
     folder = home / "profile" / "resume"
-    files = sorted((path for path in folder.glob("*.json") if path.stem != "library"), key=lambda path: -path.stat().st_mtime) if folder.is_dir() else []
+    files = sorted(own_resumes(folder), key=lambda path: -path.stat().st_mtime)
     return resume.load_content(files[0])["basics"] if files else {}
 
 
@@ -697,8 +719,8 @@ def show_doc(home, doc):
     pdf = folder / f"{tag}.pdf"
     if not pdf.exists():
         print_doc(home, doc, data, pdf)
-        subprocess.run(["pdftoppm", "-r", "160", "-png", str(pdf), str(folder / tag)], check=True, timeout=60)
-    pages = sorted(folder.glob(f"{tag}-*.png"))
+        subprocess.run(["pdftoppm", "-r", "160", "-jpeg", "-jpegopt", "quality=92", str(pdf), str(folder / tag)], check=True, timeout=60)  # a PNG takes ten times as long
+    pages = sorted(folder.glob(f"{tag}-*.jpg"))
     boxes = resume.run_tool("pdftotext", "-bbox-layout", str(pdf), "-")
     lines, ratio = [], 1.294
     for number, page in enumerate(re.findall(r"<page (.*?)</page>", boxes, re.DOTALL)):
@@ -712,7 +734,7 @@ def show_doc(home, doc):
 
 
 def made(name):
-    if not re.fullmatch(r"[0-9a-f]{20}(-\d+\.png|\.pdf|\.docx)", name):
+    if not re.fullmatch(r"[0-9a-f]{20}(-\d+\.jpg|\.pdf|\.docx)", name):
         raise NotFound("no such file")
     path = made_folder() / name
     if not path.is_file():
@@ -737,6 +759,8 @@ def finish_application(home, event_id, seen=None):
     for kind, key in (("app", "resume"), ("letter", "letter")):
         if form.get(key):
             path = inside(home, form[key])
+            if kind == "app":
+                form["template"] = look_of(home, event_id, form)
             pdf, data = path.with_suffix(".pdf"), read_content(path)
             if seen and seen.get(key) and seen[key] != version(data):
                 raise UsageError(f"I changed the {key} while you were reading. Have a look at the new one first")
@@ -801,7 +825,7 @@ def write_docx(out, lines):
 
 SETTINGS = {  # what the app calls it: (file, table, key)
     "roles": ("preferences.toml", "search", "roles"), "places": ("preferences.toml", "search", "locations"), "remote": ("preferences.toml", "search", "remote_ok"),
-    "pay": ("preferences.toml", "search", "comp_floor"), "currency": ("preferences.toml", "search", "comp_currency"), "skills": ("preferences.toml", "search", "skills"),
+    "pay": ("preferences.toml", "search", "comp_floor"), "pay_remote": ("preferences.toml", "search", "comp_floor_remote"), "currency": ("preferences.toml", "search", "comp_currency"), "skills": ("preferences.toml", "search", "skills"),
     "countries": ("preferences.toml", "search", "countries"), "home_country": ("preferences.toml", "search", "home_country"), "avoid": ("preferences.toml", "search", "dealbreakers"),
     "want": ("preferences.toml", "search", "wish"), "min_years": ("preferences.toml", "search", "min_years"), "max_years": ("preferences.toml", "search", "max_years"), "timezone": ("preferences.toml", None, "timezone"),
     "page": ("preferences.toml", "resume", "page"), "design": ("preferences.toml", "resume", "template"),
@@ -827,63 +851,15 @@ def put_settings(home, changes):
             (home / "profile" / "voice.md").write_text(str(value)[:8000])
             continue
         if name.startswith("answer:") and 3 < len(name) < 300:  # a question some form asked, in the form's own words
-            file, table, key = "answers.toml", "questions", toml_value(name.removeprefix("answer:"))
+            file, table, key = "answers.toml", "questions", prefs.toml_value(name.removeprefix("answer:"))
         elif name in SETTINGS:
             file, table, key = SETTINGS[name]
         else:
             raise UsageError(f"no setting {name!r}")
         path = home / "profile" / file
         text = path.read_text() if path.exists() else "# Standing answers for application forms. A question not listed here is asked, never guessed.\n"
-        path.write_text(set_toml(text, table, key, value))
+        path.write_text(prefs.set_toml(text, table, key, value))
     return {}
-
-
-def toml_value(value):
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, (int, float)):
-        return str(value)
-    if isinstance(value, list):
-        return f"[{', '.join(toml_value(str(item)) for item in value)}]"
-    return json.dumps(str(value), ensure_ascii=False)  # a JSON string is a TOML string
-
-
-def set_toml(text, table, key, value):
-    """The same file with one value changed; every other line, comments included, stays."""
-    lines = text.splitlines()
-    heads = [number for number, line in enumerate(lines) if re.match(r"\s*\[", line)]
-    if table is None:
-        start, end = 0, heads[0] if heads else len(lines)
-    else:
-        begin = next((number for number in heads if re.match(rf"\s*\[{re.escape(table)}\]", lines[number])), None)
-        if begin is None:
-            lines += ["", f"[{table}]"]
-            begin = len(lines) - 1
-            heads.append(begin)
-        start, end = begin + 1, next((number for number in heads if number > begin), len(lines))
-    new = f"{key} = {toml_value(value)}"  # `key` is written as it is: a quoted one stays quoted
-    at = next((number for number in range(start, end) if re.match(rf"\s*{re.escape(key)}\s*=", lines[number])), None)
-    if at is None:
-        while end > start and not lines[end - 1].strip():
-            end -= 1
-        lines.insert(end, new)
-    else:
-        last = at
-        while not whole_value("\n".join(lines[at:last + 1])):  # a list over several lines
-            last += 1
-        comment = re.search(r"\s+#[^\"\]]*$", lines[last])
-        lines[at:last + 1] = [new + (comment[0] if comment else "")]
-    changed = "\n".join(lines) + "\n"
-    tomllib.loads(changed)
-    return changed
-
-
-def whole_value(text):
-    try:
-        tomllib.loads(text)
-    except tomllib.TOMLDecodeError:
-        return False
-    return True
 
 
 # ---------------------------------------------------------------- the conversation

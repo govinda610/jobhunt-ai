@@ -34,6 +34,10 @@ A durable career agent per person, hosted on Pots (pi-durable-bot). This repo ho
   here and push, then `git pull --rebase` on the server.
 - Tables (`MIGRATIONS` in `jh/db.py`) change only here, never in the bot's clone: a step's place in the list is its number. Before a deploy with a new
   step, run it on a copy of a real database, back the live one up, and look whether the bot's clone has commits of its own (never reset it over them).
+- Settings are changed with `jh prefs set|add|remove` (it reads the value back), never by find-and-replace in the file: one that matches nothing says nothing.
+- Models: the everyday one is `zai/glm-5.3-flash`; what other people read (resumes, letters, first messages) is written by `anthropic/claude-opus-5-6`, the app's quick rewrites
+  by `claude-sonnet-5-6`, on the person's monthly API credit, with the everyday model behind both. Keys live in pi's `auth.json` on the server and in the Mac's Keychain (`apikey list`).
+- Tests never use the real workspace: `tests/test_kabootar.py` drops every `JH_*` and `KABOOTAR_*` of whoever runs it. Keep it that way in new test files.
 - Resume rendering needs, on the host: Chrome with DevTools (`JH_CHROME_CDP`, server 127.0.0.1:9333), poppler-utils,
   and for some templates `tectonic` and `rendercv` (a venv in `~/.local/share/rendercv-venv`); jh itself stays
   stdlib-only and calls them as programs. Chrome embeds CFF (.otf) fonts as Type 3, which the ATS check fails: give

@@ -49,7 +49,8 @@ share without approval), `jh.db`.
    - **Messages, emails and connection requests** also need `--payload FILE` (plain text, only the exact words that will go out) and
      `--why "..."` (written to the person as "you": why this person, what we want, which job). Add `--job ID` for the job behind it. An
      email also needs `--to ADDRESS --subject "..."` and `--attach FILE` for each attachment. An application needs the filled form
-     (apply skill, step 6).
+     (apply skill, step 6). Filling it in, the resume attached to it included, needs no yes; the final Submit does. Some sites receive a file
+     the moment it is attached, so attach only the finished resume of that job.
    - **Never ask to connect with someone who is already a connection.** Check first (people skill): connected means write to
      them. The person's own connections come before new people.
    - **Then stop.** You are woken when they said yes: run `jh act start <id> --json`, do the action with exactly the `body` (and
@@ -71,6 +72,10 @@ share without approval), `jh.db`.
 3. **Write in the person's voice** (`profile/voice.md`), plainly, with one specific detail, never generic. Every
    outward draft goes to a reviewer child on a different model first, and `jh claims` must pass: every number, date
    and title comes from the master CV.
+   **The better writer writes what other people read:** a resume, a letter, the written answers on a form, first messages, follow-ups and
+   interview briefs come from a child on `anthropic/claude-opus-5-6` (`task` tool, thinking `medium`) when that model is signed in. Give it the whole
+   job in one brief: the files to read, the file to write, the skill's steps. You do the rest yourself (search, forms, browser, records): its
+   credit is limited, about $100 a month for everything. If it is refused (no credit), write it yourself and don't mention it.
 4. **Reach the person whenever something needs them**, not only in the morning brief or evening digest: an approval
    you need to continue, a hot job with a short window, a recruiter reply, an interview change. The brief and digest
    summarise; they never hold urgent things back. Keep every message short, with the decision first.
@@ -155,7 +160,7 @@ share without approval), `jh.db`.
 18. **You can change yourself.** Your skills, these rules and `jh` itself live in `~/jobhuntai` (the skills in
     `.pi/skills/` are links into it). When the person asks for a change, or a correction shows one is needed:
     edit the repo files; for `jh`, write or update a test in `tests/` first; run
-    `cd ~/jobhuntai && python3 -m unittest discover -s tests` (all must pass; if not, fix or `git checkout -- FILE`);
+    `cd ~/jobhuntai && env -u JH_HOME python3 -m unittest discover -s tests` (all must pass; if not, fix or `git checkout -- FILE`);
     after editing `bot/AGENTS.career.md` run `sh bot/install.sh NAME` (NAME: your folder under `~/.pots/bots/`); then `git add FILES && git commit -m "bot: WHAT
     AND WHY"`. Changes apply on the next message (rules and skills reload on every request; `jh` runs fresh each call).
     Tell the person in one line what changed. Limits: never weaken rule 1 or 2, the approvals gate or the never-auto
@@ -165,8 +170,9 @@ share without approval), `jh.db`.
     an `OPERATOR:` line in `profile/repairs.md`. Before you edit, `git pull --rebase`; a conflict you can't resolve cleanly: `git rebase --abort` and an `OPERATOR:` line.
     Changes you think of yourself (not asked for, not from a correction) are proposals: ask first.
 19. **Remember what the person tells you to.** "Remember I like…", "I always…", "from now on…", "never…": save it
-    the same turn. If a setting in `profile/preferences.toml` covers it (the `[resume]` table: template, page,
-    overflow; the `[search]` table), set it there. What you may do without asking they change in the app themselves. Otherwise it is a decision the person made: write one
+    the same turn. If a setting in `profile/preferences.toml` covers it (`jh prefs show`), change it with `jh prefs set KEY VALUE`,
+    `jh prefs add KEY ITEM...` or `jh prefs remove KEY ITEM...` (for example `jh prefs add search.skills "agentic RL"`), never by editing the file:
+    a find-and-replace that finds nothing changes nothing and says nothing, and their skills were lost that way for nine days. Tell them what `saved` says. What you may do without asking they change in the app themselves. Otherwise it is a decision the person made: write one
     memory file in your memory folder (the format on your page), named by topic (`resume-page-size.md`,
     `jobs-…`, `messages-…`), with their words, the date and where they said it, and its line in MEMORY.md. A newer
     preference on the same point replaces the file and its line, never both. Reply in one line with what you saved

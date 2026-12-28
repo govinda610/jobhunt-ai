@@ -24,9 +24,13 @@ from unittest import mock
 REPO = Path(__file__).resolve().parent.parent
 ROOT = tempfile.TemporaryDirectory(dir="/tmp", prefix="kb")  # short: a Unix socket's path has a limit
 TOP = Path(ROOT.name)
-os.environ.update(KABOOTAR_HOME=str(TOP / "home"), KABOOTAR_DESKS=str(TOP / "desks"))
+# Whoever runs the tests, a bot in its own workspace too: nothing here may reach the real one, its approval service or its keys.
+for name in [name for name in os.environ if name.startswith(("JH_", "KABOOTAR_"))]:
+    del os.environ[name]
+os.environ.update(HOME=str(TOP), JH_HOME=str(TOP / "nowhere"), KABOOTAR_HOME=str(TOP / "home"), KABOOTAR_DESKS=str(TOP / "desks"))
 
-from jh import act, remote  # noqa: E402
+from jh import act, prefs, remote  # noqa: E402
+from jh.shared import open_db  # noqa: E402
 from kabootar import hub as hubs  # noqa: E402
 from kabootar import ledger, push, signin, store, telegram, web, words, workspace  # noqa: E402
 from kabootar.gate import Gate  # noqa: E402
@@ -920,6 +924,43 @@ class DeskTests(Base):
         self.assertIn("For banks", [doc["name"] for doc in self.http("GET", "/api/all", cookies=who[0])[1]["docs"]])
         self.assertEqual(self.post("doc/word", {"id": copied}, who)[0], 200)
 
+    def test_an_applications_resume_takes_another_design_or_another_resume(self):
+        folder, own = self.workspace / "out" / "swap", self.workspace / "profile" / "resume"
+        for place in (folder, own):
+            place.mkdir(parents=True, exist_ok=True)
+        sample = json.loads((REPO / "jh/resume_templates/sample.json").read_text())
+        (folder / "resume.json").write_text(json.dumps(sample))
+        (own / "for-banks.json").write_text(json.dumps({**sample, "basics": {**sample["basics"], "label": "Banker"}}))
+        (own / ".for-banks.1.json").write_text(json.dumps(sample))  # kept from before an upload: not a document
+        workspace.describe_doc(self.workspace, "for-banks", name="For banks", template="serif")
+        self.addCleanup((own / "for-banks.json").unlink)
+        form = folder / "answers.json"
+        form.write_text(json.dumps({"url": "https://jobs.swap.test/1", "template": "modern", "resume": "out/swap/resume.json", "fields": [{"q": "Name", "a": "Asker"}]}))
+        job = self.jh("add", "https://jobs.swap.test/1", "--title", "Engineer", "--company", "Swap")["id"]
+        event = self.jh("act", "propose", "--kind", "apply", "--target", f"job:{job}", "--summary", "Apply", "--why", "It fits.", "--payload", str(form), "--force", "test")["id"]
+        doc, who = f"app-{event}", self.signed_in()
+        look = lambda: next(item for item in self.http("GET", "/api/all", cookies=who[0])[1]["docs"] if item["id"] == doc)  # noqa: E731
+        self.assertEqual(look()["look"], "modern")
+        self.assertEqual(self.post("doc/look", {"id": doc, "template": "jake"}, who)[0], 200)
+        self.assertEqual(look()["look"], "jake")
+        self.assertEqual(self.post("doc/swap", {"id": doc, "for": "cv-for-banks"}, who)[0], 200)
+        self.assertEqual((look()["data"]["basics"]["label"], look()["look"]), ("Banker", "serif"))
+        self.assertEqual(self.post("doc/undo", {"id": doc}, who)[1]["data"]["basics"]["label"], sample["basics"]["label"])
+        self.assertEqual(self.post("doc/swap", {"id": "cv-for-banks", "for": doc}, who)[0], 400)
+        self.assertFalse([item for item in self.http("GET", "/api/all", cookies=who[0])[1]["docs"] if item["id"].startswith("cv-.")])
+        with open_db(self.workspace) as conn:  # the other tests count the jobs
+            conn.execute("DELETE FROM applications WHERE job_id = ?", (job,))
+            conn.execute("DELETE FROM jobs WHERE id = ?", (job,))
+
+    def test_words_people_read_come_from_the_better_writer_while_it_answers(self):
+        asked = {"mode": "draft", "context": "A friend", "passage": "", "text": "Say hello"}
+        with mock.patch.object(words, "over_http", return_value="everyday"), mock.patch.object(words, "over_claude", side_effect=["fine", OSError("no credit")]) as fine:
+            with mock.patch.object(words, "key_of", return_value="k"):
+                self.assertEqual([words.ask(asked), words.ask(asked), words.title("hi")], ["fine", "everyday", "everyday"])
+            with mock.patch.object(words, "key_of", return_value=None):
+                self.assertEqual(words.ask(asked), "everyday")
+        self.assertEqual(fine.call_count, 2)
+
     def test_settings_keep_the_files_comments(self):
         path = self.workspace / "profile" / "preferences.toml"
         before = path.read_text()
@@ -992,12 +1033,12 @@ class SmallTests(unittest.TestCase):
 
     def test_toml_values_change_in_place(self):
         text = 'top = 1\n\n[search]  # what\nroles = [\n  "A",  # first\n  "B",\n]\npay = 5  # floor\n\n[other]\npay = 9\n'
-        changed = workspace.set_toml(text, "search", "roles", ["C"])
+        changed = prefs.set_toml(text, "search", "roles", ["C"])
         self.assertIn('roles = ["C"]\npay = 5  # floor', changed)
-        self.assertIn("pay = 7  # floor", workspace.set_toml(changed, "search", "pay", 7))
-        self.assertIn("[other]\npay = 9", workspace.set_toml(changed, "search", "pay", 7))
-        self.assertIn('top = 1\nnew = "x"\n', workspace.set_toml(text, None, "new", "x"))
-        self.assertIn('[fresh]\nkey = true', workspace.set_toml(text, "fresh", "key", True))
+        self.assertIn("pay = 7  # floor", prefs.set_toml(changed, "search", "pay", 7))
+        self.assertIn("[other]\npay = 9", prefs.set_toml(changed, "search", "pay", 7))
+        self.assertIn('top = 1\nnew = "x"\n', prefs.set_toml(text, None, "new", "x"))
+        self.assertIn('[fresh]\nkey = true', prefs.set_toml(text, "fresh", "key", True))
 
     def test_push_goes_only_to_push_services(self):
         self.assertTrue(push.known("https://web.push.apple.com/abc"))
