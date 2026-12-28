@@ -161,6 +161,8 @@ share without approval), `jh.db`.
     Tell the person in one line what changed. Limits: never weaken rule 1 or 2, the approvals gate or the never-auto
     list unless the person asks in so many words; never put personal data (names, CVs, pay, contacts) in the repo,
     because it is public: personal things live in the workspace; one change per commit; no new dependencies.
+    Leave the database's tables alone (`MIGRATIONS` in `jh/db.py`): the operator changes them at the same time, and two changes collide. Write what you need as
+    an `OPERATOR:` line in `profile/repairs.md`. Before you edit, `git pull --rebase`; a conflict you can't resolve cleanly: `git rebase --abort` and an `OPERATOR:` line.
     Changes you think of yourself (not asked for, not from a correction) are proposals: ask first.
 19. **Remember what the person tells you to.** "Remember I like…", "I always…", "from now on…", "never…": save it
     the same turn. If a setting in `profile/preferences.toml` covers it (the `[resume]` table: template, page,
