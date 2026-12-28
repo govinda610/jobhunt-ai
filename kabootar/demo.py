@@ -36,7 +36,7 @@ PORT = int(os.environ.get("KABOOTAR_PORT", "8790"))
 URL = os.environ.get("KABOOTAR_URL", f"http://localhost:{PORT}")
 CHROME = next((path for path in ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", shutil.which("google-chrome"), shutil.which("chromium")) if path and Path(path).exists()), None)
 CDP, FAKE_BROWSER = PORT + 1000, PORT + 2000
-os.environ.update(KABOOTAR_HOME=str(TOP / "home"), KABOOTAR_DESKS=str(TOP / "desks"), KABOOTAR_MOST_PEOPLE="50")
+os.environ.update(KABOOTAR_HOME=str(TOP / "home"), KABOOTAR_DESKS=str(TOP / "desks"), KABOOTAR_MOST_PEOPLE="50", KB_LINKED=str(TOP / "linked.txt"))
 
 from jh import db  # noqa: E402
 from kabootar import ledger, store, web, words  # noqa: E402
@@ -47,7 +47,10 @@ from kabootar.workspace import APP  # noqa: E402
 NOW = datetime.now(timezone.utc)
 STUBS = {
     "gws": 'echo \'{"token_valid": false}\'',
-    "ws": 'in=$(cat "$HOME/signed-in" 2>/dev/null); case "$*" in *test*) for s in $in; do case "$*" in *$s*) echo "ready"; exit;; esac; done; echo "not ready";; *) echo "ready: $in";; esac',
+    "ws": 'case "$*" in "jobs --url"*locked*) sleep 3; echo "LOGIN NEEDED: sign in to see this job"; exit 1;; "jobs --url"*gone*) echo "This job is no longer accepting applications"; exit;; '
+          '"jobs --url"*--follow*) sleep 6; cat "$KB_LINKED"; printf "\\n\\n== company\\047s own posting ==\\nnot found: no matching job\\n"; exit;; "jobs --url"*) sleep 5; cat "$KB_LINKED"; exit;; '
+          '"reviews employer"*) sleep 3; printf "== ambitionbox ==\\nJalebi Analytics\\n  4.2/5 | 640 employee reviews | Jalebi Analytics is rated 4.2/5.\\n  https://reviews.example/jalebi\\n"; exit;; news*) exit 1;; esac; '
+          'in=$(cat "$HOME/signed-in" 2>/dev/null); case "$*" in *test*) for s in $in; do case "$*" in *$s*) echo "ready"; exit;; esac; done; echo "not ready";; *) echo "ready: $in";; esac',
     "pots": "true",
 }
 POSTING = """{title} at {company}
@@ -611,6 +614,8 @@ def main():
     for name, body in STUBS.items():
         (TOP / "bin" / name).write_text(f"#!/bin/sh\n{body}\n")
         (TOP / "bin" / name).chmod(0o755)
+    (TOP / "linked.txt").write_text("Senior Reporting Analyst · Jalebi Analytics · Pune\nposted: " + stamp(days=2)[:10] + " · experience: 4-6 yrs · salary: ₹20-26 LPA\nskills: SQL, Power BI, Python\nurl: https://jobs.example/jalebi/reporting-analyst\n\n"
+                                    + POSTING.format(title="Senior Reporting Analyst", company="Jalebi Analytics", team="sales", years=4))  # what any job link reads as, except .../locked and .../gone
     store.prepare()
     try:
         os.environ["KABOOTAR_MODEL_KEY"] = words.model_key()  # handed on in memory; nothing is copied

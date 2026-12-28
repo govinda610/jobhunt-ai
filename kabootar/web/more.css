@@ -96,3 +96,19 @@ main:focus { outline: none; } .two > :only-child { grid-column: 1 / -1; } .bye p
 @media (min-width: 721px) { #opening { top: 4svh; } }
 .checkme { padding: 4px 16px 0; } .files { margin: 14px 0; display: flex; gap: 10px; flex-wrap: wrap; } .sentform dd { overflow-wrap: anywhere; }
 .tight .btn { white-space: nowrap; flex: none; } [data-page="setup"] #city .layer, [data-page="in"] #city .layer { bottom: 0; }
+
+/* the row above the jobs: the words to search for get the room */
+.side header .row.tight #q {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.side header .row.tight #sort {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 8.6rem;
+}
+.btn.plus {
+  flex: none;
+  padding-inline: 0;
+  width: 44px;
+}

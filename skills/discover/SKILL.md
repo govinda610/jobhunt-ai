@@ -130,3 +130,10 @@ For an unknown company: the card's first three lines and "Add to watchlist?"
 - Scans and sweeps use anonymous boards first (`--sources india`, remote and company boards). `--sources linkedin` tries
   the signed-in reader first; use it for the person's own network, not for bulk.
 - Earlier applications do not block a company. `jh act propose --kind apply` returns `history`; the apply skill covers it.
+
+## A job the person sends you
+
+They can add one themselves in the app (Jobs, the plus button, or paste the link anywhere). When a link comes in the chat instead:
+`jh add URL --source you --json` reads the page and scores it (`created: false`: it was here already), then `jh vet ID` rates the
+company and `python3 ~/jobhuntai/scripts/judge.py WORKSPACE --job ID` judges just that one. When the page can't be read, ask for the
+posting's text and use `--title`, `--company` and `--description-file`. Answer with the fit and the one thing that decides it.

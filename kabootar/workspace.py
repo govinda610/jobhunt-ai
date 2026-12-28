@@ -23,7 +23,7 @@ PART = re.compile(r"(\w+) (\d+)/(\d+): (.*)")
 MOST_ROWS, MOST_PEOPLE, MOST_TEXT, MOST_HITS = 500, 8, 12_000, 200
 PASSED_ON = re.compile(r"\b(likes?|loves?|supports?|celebrates?|reposted|commented on|finds?) this", re.IGNORECASE)
 SOURCE_NAMES = {"linkedin_guest": "LinkedIn", "linkedin-posts": "LinkedIn posts", "naukri": "Naukri", "hirist": "Hirist", "iimjobs": "iimjobs", "remoteok": "Remote OK", "weworkremotely": "We Work Remotely",
-                "workingnomads": "Working Nomads", "workatastartup": "Work at a Startup (YC)", "company-site": "Company career site", "linkedin-post": "LinkedIn post", "linkedin-saved": "Saved on LinkedIn"}
+                "workingnomads": "Working Nomads", "workatastartup": "Work at a Startup (YC)", "company-site": "Company career site", "linkedin-post": "LinkedIn post", "linkedin-saved": "Saved on LinkedIn", "you": "a link you gave me"}
 DOC = re.compile(r"(cv)-([\w.-]{1,80})|(app|letter)-(\d{1,9})")
 KEEP_VERSIONS = 30
 APP = "kabootar"  # who the app is in the bot's own channel
@@ -244,7 +244,7 @@ def job_row(conn, people, job, ready):
     application = conn.execute("SELECT stage, updated_at FROM applications WHERE job_id = ?", (job["id"],)).fetchone()
     return {
         "id": job["id"], "title": job["title"], "company": job["company"] or "Unknown company", "where": job["location"] or "Place not stated", "pay": job["comp_text"], "fit": job["fit"] or 0,
-        "asks": text, "asksN": years, "url": job["employer_url"] or job["canonical_url"], "checked": job["verified_at"], "sources": [SOURCE_NAMES.get(name, cap(name)) for name in (job["sources"] or "").split(",") if name],
+        "asks": text, "asksN": years, "url": job["employer_url"] or job["canonical_url"], "checked": job["verified_at"] if job["freshness"] == "verified_open" else None, "sources": [SOURCE_NAMES.get(name, cap(name)) for name in (job["sources"] or "").split(",") if name],
         "postedAt": job["posted_at"], "remote": bool(job["remote"]), "rating": job["company_rating"], "ready": ready, "left": still_left(job["missing"]), "seenAt": job["first_seen"], "passedAt": job["judged_at"] if ready else None,
         "saved": job["status"] == "shortlisted", "no": job["label"] == -1, "stage": application and application["stage"], "stageAt": application and application["updated_at"],
         "known": [person["name"] for person in people.at(job["company_id"]) if person["connected"] == "yes"],

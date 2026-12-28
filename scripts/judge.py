@@ -3,7 +3,7 @@ how does the company treat people, is it doing well. One small model call a job 
 the reviews and the news only. The results go in with `jh judge` and `jh company set`, as the agent's own would; the agent
 corrects what it disagrees with.
 
-    python3 scripts/judge.py WORKSPACE [--limit 60] [--tell 82]"""
+    python3 scripts/judge.py WORKSPACE [--limit 60] [--tell 82] [--job ID]"""
 
 import argparse
 import json
@@ -70,9 +70,12 @@ def main():
     ask.add_argument("home", type=Path)
     ask.add_argument("--limit", type=int, default=60)
     ask.add_argument("--tell", type=int, default=0, help="wake the bot when a job judged now has at least this fit")
+    ask.add_argument("--job", type=int, help="only this job, whatever its fit and whatever else it lacks")
     args = ask.parse_args()
     bar = prefs.load(args.home)["search"]["fit_bar"] - vetting.NEAR_BAR
-    waiting = [job for job in vetting.jobs_with_gaps(args.home, utc_now()) if vetting.only_judgment_missing(job) and job["fit"] >= bar]
+    waiting = vetting.jobs_with_gaps(args.home, utc_now(), job_id=args.job)
+    if args.job is None:
+        waiting = [job for job in waiting if vetting.only_judgment_missing(job) and job["fit"] >= bar]
     waiting = sorted(waiting, key=lambda job: -job["fit"])[:args.limit]
     about, done, failed = person(args.home), [], []
 

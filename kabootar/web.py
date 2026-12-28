@@ -154,6 +154,9 @@ class Web(BaseHTTPRequestHandler):
             return self.page("in.html")
         if path.startswith("/tg/"):
             return self.page("tg.html")
+        if path == "/share":  # another app on the phone shared a job (app.webmanifest, share_target)
+            shared = quote(" ".join(query[key] for key in ("url", "text", "title") if key in query)[:2000], safe="")
+            return self.go(f"/{'' if signin.session(self.cookie('kb')) else 'in'}#/add/{shared}")
         if path in ("/about", "/privacy"):
             return self.page(f"{path[1:]}.html")
         if path in ("/google/in", "/google/join", "/google/connect"):
@@ -411,7 +414,7 @@ class Web(BaseHTTPRequestHandler):
             return store.set_person(person, state="ready")
         if path == "say" and asked.get("chat") == "telegram":
             return hub.say_in_telegram(person, str(asked.get("text") or "").strip()[:3500])
-        if path in ("say", "attach", "history", "found", "title", "more", "rest", "find", "network", "site", "upload", "ask", "roles", "job", "settings", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/show", "doc/word"):
+        if path in ("add", "say", "attach", "history", "found", "title", "more", "rest", "find", "network", "site", "upload", "ask", "roles", "job", "settings", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/show", "doc/word"):
             return hub.desk(person, path, asked)
         raise Refuse(404, "no such thing")
 

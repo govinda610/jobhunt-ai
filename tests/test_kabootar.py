@@ -679,6 +679,19 @@ class DeskTests(Base):
         self.assertEqual((whole["text"], whole["title"], whole["people"], whole["foundAt"]), ("You will count moths.", "Moth Analyst", [], row["foundAt"]))
         self.assertEqual(self.post("more", {"id": 999999}, who)[0], 404)
 
+    def test_a_job_that_is_here_opens_from_its_link(self):
+        job, who = self.found_job("Tea Taster", "You will taste tea."), self.signed_in()
+        link = {"url": "Look: https://jobs.example.com/Tea-Taster-Pune?utm_source=mail"}
+        self.assertEqual(self.post("add", link, who)[0], 200)
+        found = wait_for(lambda: next((now for now in [self.post("add", {**link, "look": True}, who)[1]] if now["step"] == "done"), None))
+        self.assertEqual((found["id"], found["known"]), (job, True))
+        self.assertIn("whole link", self.post("add", {"url": "moths"}, who)[1]["error"])
+
+    def test_a_job_shared_from_another_app(self):
+        for cookies, start in ((self.signed_in()[0], "/#/add/"), ({}, "/in#/add/")):
+            status, answer = self.http("GET", "/share?text=Look+https%3A%2F%2Fa.example%2F1", cookies=cookies)
+            self.assertEqual((status, answer.headers["Location"]), (303, f"{start}Look%20https%3A%2F%2Fa.example%2F1"))
+
     def test_no_open_job_is_out_of_reach(self):
         ids, who = {self.found_job(f"Kite Analyst {n}", "Kites.") for n in range(5)}, self.signed_in()
         out = self.found_job("Kite Seller", "You will sell kites.")

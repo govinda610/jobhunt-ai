@@ -80,6 +80,7 @@ document.addEventListener("click", (e) => {
   box.type = box.type === "password" ? "text" : "password";
   e.target.textContent = box.type === "password" ? "Show" : "Hide";
 });
+if (location.hash.startsWith("#/add/")) sessionStorage.setItem("kb.add", location.hash); // a job was shared before they signed in: opened once they are
 City.start();
 City.go("today", true);
 (INVITE ? join() : signIn()).catch((error) => door("sleep", "Nobody's home", esc(error.message), `<a class="btn go" href="">Try again</a>`));

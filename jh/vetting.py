@@ -105,18 +105,25 @@ def read_job(home, job_id, now):
         job = job_with_company(conn, job_id)
     if is_post(job):
         return vet_post(home, job, now)
-    url = job["canonical_url"]
-    code, output, problem = sources.run_command(sources.ws_command("jobs", "--url", url), READ_SECONDS)
-    judged = wsparse.judge_posting(output or problem, code, url)
-    detail = wsparse.parse_detail(output, now) if code == 0 else None
-    if judged["freshness"] != "closed" and not (detail and detail["description"]):
-        return note_unreadable(home, job, problem.strip() or (output.strip()[-300:] if code else "") or judged["reason"], now)
+    judged, detail, problem = read_page(job["canonical_url"], now)
+    if problem:
+        return note_unreadable(home, job, problem, now)
     search, groups = scoring_inputs(home)
     with open_db(home) as conn:
         store_posting(conn, job, judged, detail, {}, now)
         tally.add(conn, now, read=1)
         scored = score_job(conn, job_id, search, now, groups)
     return {"id": job_id, "freshness": judged["freshness"], "where": judged["where"], "reason": judged["reason"], "employer_url": None, "rating": None, "fit": scored["fit"]}
+
+
+def read_page(url, now):
+    """(whether it is open, what the page says or None, why it could not be read or "")."""
+    code, output, problem = sources.run_command(sources.ws_command("jobs", "--url", url), READ_SECONDS)
+    judged = wsparse.judge_posting(output or problem, code, url)
+    detail = wsparse.parse_detail(output, now) if code == 0 else None
+    if judged["freshness"] == "closed" or (detail and detail["description"]):
+        return judged, detail, ""
+    return judged, None, problem.strip() or (output.strip()[-300:] if code else "") or judged["reason"]
 
 
 def enrich_job(home, job_id, now, follow=None):

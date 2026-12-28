@@ -39,9 +39,17 @@ function tabName(hash) {
   if (top === "approve" && itemById(id)) return `${isApp(itemById(id)) ? "Apply: " : ""}${nameOf(itemById(id))}`;
   if (top === "docs" && D.docs[id]) return D.docs[id].name;
   return (
-    { browser: "Browser", jobs: "Jobs", people: "People", approve: "Approve", docs: "Documents", sent: "Sent", me: "Settings", today: "Today" }[
-      top
-    ] || "Page"
+    {
+      browser: "Browser",
+      add: "Add a job",
+      jobs: "Jobs",
+      people: "People",
+      approve: "Approve",
+      docs: "Documents",
+      sent: "Sent",
+      me: "Settings",
+      today: "Today",
+    }[top] || "Page"
   );
 }
 function paintCanvas() {

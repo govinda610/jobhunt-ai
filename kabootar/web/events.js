@@ -45,7 +45,7 @@ function sayWhy(jobs, why) {
 /* everything by its name: at once in what the app has, then in everything ever found and everyone known */
 function find() {
   sheet(
-    `<div class="stack"><h2 id="sheet-title">Search</h2><input type="search" id="ff" aria-label="Search everything" placeholder="A job, company, person or document"><ul class="rows" id="fr"></ul></div>`,
+    `<div class="stack"><h2 id="sheet-title">Search</h2><input type="search" id="ff" aria-label="Search everything" placeholder="A job, company, person or document, or a job's link"><ul class="rows" id="fr"></ul></div>`,
   );
   const here = [
     ...everyItem().map((x) => [`#/approve/${x.id}`, titleOf(x), x.state === "proposed" ? KINDS[x.kind] : stateOf(x)]),
@@ -58,6 +58,12 @@ function find() {
   const row = ([to, name, what]) =>
     `<li><a href="${esc(to)}" ${to.startsWith("#") ? "" : 'target="_blank" rel="noreferrer"'}><b>${esc(name)}</b><span class="small soft">${esc(what)}</span></a></li>`;
   const show = () => {
+    if (isLink($("#ff").value))
+      return void ($("#fr").innerHTML = row([
+        addHash($("#ff").value),
+        "Add this job",
+        `I read it at ${hostOf(linkIn($("#ff").value))} and score it`,
+      ]));
     const words = $("#ff").value.toLowerCase().split(/\s+/).filter(Boolean),
       hits = here.filter((a) => words.every((w) => `${a[1]} ${a[2]} ${a[3] || ""}`.toLowerCase().includes(w))).slice(0, 7),
       have = new Set(hits.map((a) => a[0]));
@@ -67,7 +73,7 @@ function find() {
   };
   const everywhere = async () => {
     const words = $("#ff")?.value.trim();
-    if (!words || words.length < 3) return;
+    if (!words || words.length < 3 || isLink(words)) return;
     const found = await api("find", { words }).catch(() => ({ jobs: [], people: [] }));
     if ($("#ff")?.value.trim() !== words) return;
     addExtra(found.jobs);
@@ -551,6 +557,7 @@ document.addEventListener("input", (e) => {
       $(id).setSelectionRange(at, at);
     };
   if (t.id === "q") {
+    if (isLink(t.value)) return goAdd(t.value);
     J.q = t.value;
     J.hits = { words: "", ids: new Set() };
     putInOrder();
@@ -708,7 +715,15 @@ let lastTop = "",
   lastSmall = SMALL();
 const SPOT = {}; // where a long list was left, so coming back lands there
 const LONG = ["#/jobs", "#/people", "#/approve/all", "#/sent"];
-const NAMES = { sent: "Everything I carried", me: "What I go by", setup: "Welcome", site: "Sign in", browser: "Your browser", canvas: "Canvas" };
+const NAMES = {
+  add: "Add a job",
+  sent: "Everything I carried",
+  me: "What I go by",
+  setup: "Welcome",
+  site: "Sign in",
+  browser: "Your browser",
+  canvas: "Canvas",
+};
 function draw() {
   flushTyping();
   let [, top = "today", id] = location.hash.split("/");
@@ -727,6 +742,7 @@ function draw() {
   const pages = {
     today,
     jobs: () => jobs(id),
+    add: () => addPage(id),
     people: () => (people(), putBack()),
     approve: () => approve(id),
     docs: () => docsPage(id),
@@ -788,6 +804,8 @@ function turned() {
 }
 addEventListener("resize", turned);
 
+if (sessionStorage.getItem("kb.add") && KB.me.state === "ready")
+  (history.replaceState(null, "", sessionStorage.getItem("kb.add")), sessionStorage.removeItem("kb.add"));
 relink();
 City.start();
 if (KB.state.city && KB.state.city !== City.id && CITIES[KB.state.city]) City.move(KB.state.city); // chosen on another device
