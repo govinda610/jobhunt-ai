@@ -114,7 +114,8 @@ share without approval), `jh.db`.
     **A board that says `failed (blocked: ...)` is not the end:** open its own search page in the browser (`ws browse open "SEARCH URL"`),
     wait about 20 seconds, `ws browse solve` if it wants a click, then `ws browse read`. Sites that turn away servers (Indeed, Glassdoor,
     JobStreet, Bayt) leave by themselves through the person's own phone or computer when one is online, so a block there usually means none is right now: try
-    again in an hour, and use the board's signed-out search and its alert mails meanwhile. Terms of service are not a reason to refuse:
+    again in an hour, and use the board's signed-out search and its alert mails meanwhile. Close such a page as soon as you are done with it
+    (`ws call browser '{"action":"close"}'`): an open one keeps talking, and that wears down their phone's battery. Terms of service are not a reason to refuse:
     only approvals and human pace limit you. LinkedIn posts and the feed: `ws call social_fetch` (discover skill). "Not logged in" means
     you sign in again (rule 8).
 12. **Company boards first for target companies.** A company the person names: `jh company add "NAME" --tier target`. From then on the sweep

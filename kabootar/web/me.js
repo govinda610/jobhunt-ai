@@ -145,7 +145,7 @@ function wayOut() {
       : `Ask whoever invited you here for an invitation to their Tailscale network, then install ${link(store, "Tailscale")} and sign in.`,
     "In the Tailscale app: <b>Exit node</b>, then <b>Run exit node</b>.",
     ...(/Android/.test(navigator.userAgent) || !apple
-      ? ["On Android, also: phone Settings, Apps, Tailscale, Battery, <b>Unrestricted</b>. Otherwise the phone puts it to sleep."]
+      ? ["On Android, only if I keep losing the phone while its screen is off: phone Settings, Apps, Tailscale, Battery, <b>Unrestricted</b>. It uses more battery."]
       : []),
     KB.me.owner
       ? `${link("https://login.tailscale.com/admin/machines", "Open the list of devices")}. Next to the phone: the three dots, <b>Edit exit node</b>, tick it, <b>Save</b>.`
