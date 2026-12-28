@@ -329,6 +329,7 @@ cheap model (`--model`), the main bot on a strong one. Times are converted to th
 | scan | every 4 h | `--run "jh scan --no-verify"` | never; the person's extra sources: alert emails, readers the bot wrote |
 | vet | hourly | `--run "jh vet --due 400"` | never; reads postings (quick line) and looks up employers (slow line) side by side |
 | judge | hourly | `--run scripts/judge.py --tell 82` | a job judged now is strong (a small model call per job, strict, from posting, reviews and news) |
+| inbox | every 30 min | `--run "jh mail --wake"` | a mail about an application, an interview or from a recruiter came (inbox skill) |
 | doctor | 07:15, 13:15, 19:15 | `--run "jh doctor --wake"` | something is broken, dried up, stuck or missing: it repairs it (sources skill, Repair) |
 | linkedin-posts | 4 times a day | `--run scripts/posts.py` | never; the feed, post searches, connections' own posts: jobs and their posters recorded |
 | prepare | 10:00, 17:00 | `--child` (apply skill, prepare routine) | something only the person knows keeps a strong job from being prepared |

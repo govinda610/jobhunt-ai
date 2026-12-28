@@ -76,7 +76,7 @@ def boards(plan, past, now):
         elif len(asked) >= ENOUGH and sum(row["found"] for row in asked) < DRIED_UP * sum(row["best"] for row in asked):
             found.append(finding(f"dry-{lane}", f"{lane} finds {sum(row['found'] for row in asked)} jobs where it once found {sum(row['best'] for row in asked)}, with no error", "open the board in the browser: its page or its limits changed"))
         if now - latest > timedelta(hours=every * LATE + 6):
-            found.append(finding(f"late-{lane}", f"{lane} was last searched {iso(latest)}, planned every {every} hours", "look at the sweep routine: pots routine runs sweep"))
+            found.append(finding(f"late-{lane}", f"{lane} was last searched {iso(latest)}, planned every {every} hours", "when it last ran and how it ended: pots routine list"))
     return found
 
 
@@ -98,7 +98,7 @@ def stages(conn, now, fit_bar):
     unjudged = conn.execute("""SELECT COUNT(*) FROM jobs WHERE vetted_at IS NOT NULL AND (work_fit IS NULL OR goal_fit IS NULL) AND freshness = 'verified_open' AND status IN ('new', 'shortlisted') AND fit >= ?""", (fit_bar,)).fetchone()[0]
     judged = tally.total(conn, "judged", now, 2)
     if unjudged > 15 and judged < 15:
-        found.append(finding("judging-stuck", f"{unjudged} good jobs wait to be judged, and {judged} were judged since yesterday", "run the judge routine: pots routine run judge"))
+        found.append(finding("judging-stuck", f"{unjudged} good jobs wait to be judged, and {judged} were judged since yesterday", "run it by hand: python3 ~/jobhuntai/scripts/judge.py WORKSPACE --limit 20; when it last ran: pots routine list"))
     if tally.total(conn, "asked:", now, 3) and not tally.total(conn, "new:", now, 2):
         found.append(finding("nothing-new", "not one new job since yesterday, from any board", "run jh sweep --minutes 5 --json and read what each board says"))
     return found

@@ -60,7 +60,7 @@ description: "Manages the job-source registry (profile/sources.toml). Adds sourc
    8. **Only the person can fix it** (a code on their phone, a paid limit; a sign-in that ended is yours: signin skill): one message, what to tap, what it costs them each day
       it stays broken. Meanwhile use the other ways in.
    What to do for the stages: `reading-stuck` or `reading-fails`: `jh vet --due 5 --json`, group the reasons by site, repair that site's reader.
-   `judging-stuck`: `pots routine runs judge --bot BOT`. `never-BOARD`, `no-companies`: something was never set up; set it up. `late-BOARD`: the sweep
+   `judging-stuck`: run `python3 ~/jobhuntai/scripts/judge.py WORKSPACE --limit 20` by hand. `never-BOARD`, `no-companies`: something was never set up; set it up. `late-BOARD`: the sweep
    routine is missing or fails.
 5. **Retire.** A source with zero kept jobs for four weeks is proposed for retirement in chat. On a yes:
    `jh source retire NAME`, then delete its reader in `sources/` if it has one.
