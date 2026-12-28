@@ -2,6 +2,9 @@
 :root {
   --pw: clamp(380px, 29vw, 480px);
 }
+body {
+  --pw: var(--chatw, clamp(380px, 29vw, 480px));
+}
 
 /* ---------- the Chat page: the list beside one conversation ---------- */
 .chats {
@@ -10,6 +13,15 @@
   gap: var(--gut, 14px);
   height: calc(100dvh - var(--bar) - var(--gut, 14px));
   min-height: 420px;
+}
+/* the list of chats comes and goes with its button; a phone shows one or the other */
+@media (min-width: 721px) {
+  .chats:not(.listed) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .chats:not(.listed) .clist {
+    display: none;
+  }
 }
 .clist,
 .cmain {
@@ -650,4 +662,147 @@ body.ask-min #panel > :not(.phead) {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 20px;
+}
+
+/* ---------- the canvas: the chat at the left, what is being worked on at the right, in tabs ---------- */
+#cbar {
+  position: sticky;
+  top: var(--bar);
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 46px;
+  color: var(--ink);
+}
+.ctabs {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ctab,
+.cbtn {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 40px;
+  border: 2px solid var(--edge);
+  border-radius: 10px;
+  background: var(--glass-firm);
+  color: inherit;
+}
+.ctab a {
+  padding: 6px 2px 6px 13px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.ctab button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 36px;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.ctab button .i {
+  width: 14px;
+}
+.ctab.on,
+.cbtn[aria-current] {
+  background: var(--ink);
+  color: var(--page);
+}
+.cbtn {
+  justify-content: center;
+  width: 42px;
+  cursor: pointer;
+}
+:is(.ctab:not(.on), .cbtn:not([aria-current])):hover {
+  background: var(--wash);
+}
+#cbar .end {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+@media (min-width: 1180px) {
+  body.canvas {
+    --pw: var(--chatw, clamp(390px, 31vw, 620px));
+    padding-right: 0;
+  }
+  body.canvas #cbar {
+    margin: 0 var(--gut) 0 calc(var(--pw) + 2 * var(--gut));
+  }
+  body.canvas main {
+    --bar: 124px;
+    margin-left: calc(var(--pw) + var(--gut));
+  }
+  body.canvas #panel {
+    top: 72px;
+    left: var(--gut);
+    right: auto;
+    bottom: var(--gut);
+    z-index: 14;
+    overflow: hidden;
+    border: 2px solid var(--edge);
+    border-radius: 16px;
+    background: var(--glass-open);
+    animation: none;
+  }
+  #grip {
+    position: fixed;
+    z-index: 27;
+    top: 0;
+    bottom: 0;
+    right: calc(var(--pw) - 7px);
+    width: 14px;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  #grip::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 4px;
+    width: 6px;
+    height: 54px;
+    margin-top: -27px;
+    border-radius: 3px;
+    background: var(--ink);
+    opacity: 0.55;
+  }
+  #grip:is(:hover, :focus-visible)::after,
+  .gripped #grip::after {
+    opacity: 1;
+  }
+  body.canvas #grip {
+    top: 72px;
+    right: auto;
+    left: calc(var(--pw) + var(--gut));
+  }
+  .gripped,
+  .gripped * {
+    user-select: none;
+    cursor: col-resize;
+  }
+  body.canvas .phead {
+    min-height: 58px;
+  }
+  body.canvas #nav .ask-open {
+    display: none;
+  }
+}
+.canvas-home .card {
+  padding: 22px 24px 26px;
+}
+.canvas-home h1 {
+  font-size: 1.7rem;
+}
+.canvas-home .tiles-4 {
+  margin-top: 16px;
 }

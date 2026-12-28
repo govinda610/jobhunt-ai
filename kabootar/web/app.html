@@ -26,8 +26,18 @@
   <body>
     <a class="skip" href="#main">Skip to content</a>
     <nav id="nav" aria-label="Main"></nav>
+    <div id="cbar" role="toolbar" aria-label="Canvas" hidden></div>
     <main id="main" tabindex="-1"></main>
     <aside id="panel" aria-label="Chat with Kabootar" hidden></aside>
+    <div
+      id="grip"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Width of the chat"
+      tabindex="0"
+      title="Drag to resize. Double-click to reset."
+      hidden
+    ></div>
     <div id="air" aria-hidden="true"></div>
     <div id="bar" role="toolbar" aria-label="Selected text" hidden></div>
     <div id="toast" role="status" aria-live="polite"></div>

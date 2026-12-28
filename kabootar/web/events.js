@@ -62,7 +62,8 @@ function find() {
       hits = here.filter((a) => words.every((w) => `${a[1]} ${a[2]} ${a[3] || ""}`.toLowerCase().includes(w))).slice(0, 7),
       have = new Set(hits.map((a) => a[0]));
     $("#fr").innerHTML =
-      [...hits, ...more.filter((a) => !have.has(a[0])).slice(0, 8)].map(row).join("") || `<li class="empty">I haven't seen anything by that name.</li>`;
+      [...hits, ...more.filter((a) => !have.has(a[0])).slice(0, 8)].map(row).join("") ||
+      `<li class="empty">I haven't seen anything by that name.</li>`;
   };
   const everywhere = async () => {
     const words = $("#ff")?.value.trim();
@@ -71,7 +72,11 @@ function find() {
     if ($("#ff")?.value.trim() !== words) return;
     addExtra(found.jobs);
     more = [
-      ...found.people.map((p) => [p.url || "#/people", p.name, `${[p.title, p.company].filter(Boolean).join(", ")}${connected(p) ? ". You're connected" : ""}`]),
+      ...found.people.map((p) => [
+        p.url || "#/people",
+        p.name,
+        `${[p.title, p.company].filter(Boolean).join(", ")}${connected(p) ? ". You're connected" : ""}`,
+      ]),
       ...found.jobs.map((job) => [`#/jobs/${job.id}`, job.title, `${job.company}, ${job.where}, fit ${job.fit}`]),
     ];
     show();
@@ -234,7 +239,8 @@ const DO = {
   },
   nopeall: () => turnDown(pickedJobs()),
   showfresh: () => rearrange({ only: J.only }),
-  checknow: () => say("Check this job now: read the posting, see if it's still open, look up what employees say, and tell me whether it's worth my time."),
+  checknow: () =>
+    say("Check this job now: read the posting, see if it's still open, look up what employees say, and tell me whether it's worth my time."),
   async prepare(d) {
     const job = jobOf(d);
     if (job) return prepareJobs([job]).then(() => onJobs() || redraw());
@@ -247,7 +253,9 @@ const DO = {
   answerpost: (d) => answerPost(Net.data.posts[+d.n]),
   findposter(d) {
     const post = Net.data.posts[+d.n];
-    say(`Find ${post.by || "the person who posted this"}${post.about ? ` (${post.about})` : ""} on LinkedIn and write me a connection note that names their post about ${post.title}: ${post.url}`);
+    say(
+      `Find ${post.by || "the person who posted this"}${post.about ? ` (${post.about})` : ""} on LinkedIn and write me a connection note that names their post about ${post.title}: ${post.url}`,
+    );
   },
   notnow(d) {
     P.later[d.contact] = Date.now();
@@ -408,7 +416,8 @@ document.addEventListener("click", (e) => {
       y = ((e.clientY - box.top) / box.height) * Site.info.height;
     picture.animate([{ opacity: 0.6 }, { opacity: 1 }], 250);
     const direct = $("#driver") && matchMedia("(pointer: fine)").matches;
-    if (direct) (sendTyped(), picture.closest(".screen").focus({ preventScroll: true })); // what is typed next goes to the box that was just clicked
+    if (direct)
+      (sendTyped(), picture.closest(".screen").focus({ preventScroll: true })); // what is typed next goes to the box that was just clicked
     else if (SMALL()) $("#typing").animate([{ outline: "4px solid var(--need-line)" }, { outline: "4px solid transparent" }], 900);
     else $("#keys").focus();
     return flushKeys().then(() => siteAct({ act: "click", x, y }));
@@ -422,7 +431,13 @@ document.addEventListener("click", (e) => {
   if (d.do && DO[d.do]) return DO[d.do](d, button);
   if (d.only) return rearrange({ only: d.only });
   if (d.view) return rearrange({ view: d.view, only: "all" });
-  if (d.ptab) return ((P.tab = d.ptab), ($(".folk").dataset.tab = d.ptab), $$("[data-ptab]").forEach((b) => b.setAttribute("aria-selected", b === button)), showPile(d.ptab));
+  if (d.ptab)
+    return (
+      (P.tab = d.ptab),
+      ($(".folk").dataset.tab = d.ptab),
+      $$("[data-ptab]").forEach((b) => b.setAttribute("aria-selected", b === button)),
+      showPile(d.ptab)
+    );
   if (d.posted !== undefined) return setFilter("posted", +d.posted);
   if (d.kind) return ((S.kind = d.kind), approve("all"));
   if (d.tab) {
@@ -683,7 +698,7 @@ let lastTop = "",
   lastSmall = SMALL();
 const SPOT = {}; // where a long list was left, so coming back lands there
 const LONG = ["#/jobs", "#/people", "#/approve/all", "#/sent"];
-const NAMES = { sent: "Everything I carried", me: "What I go by", setup: "Welcome", site: "Sign in", browser: "Your browser" };
+const NAMES = { sent: "Everything I carried", me: "What I go by", setup: "Welcome", site: "Sign in", browser: "Your browser", canvas: "Canvas" };
 function draw() {
   flushTyping();
   let [, top = "today", id] = location.hash.split("/");
@@ -707,6 +722,7 @@ function draw() {
     docs: () => docsPage(id),
     chat: () => chatPage(id),
     browser: browserPage,
+    canvas: canvasPage,
     me: () => meView(id),
     setup: () => setup(id),
     site: () => siteView(id),
@@ -725,7 +741,7 @@ function draw() {
     if (h) ((h.tabIndex = -1), h.focus({ preventScroll: true }));
   }
   lastHash = here;
-  City.go(top, !lastTop);
+  City.go(inCanvas() ? "chat" : top, !lastTop); // tabs of the canvas don't move the city
   residents();
   lastTop = top;
   askFollows();
@@ -735,7 +751,10 @@ addEventListener("scroll", () => (location.hash || "#/today") === lastHash && (S
 addEventListener("pagehide", () => document.activeElement?.classList.contains("blk") && store(document.activeElement));
 /* the lists beside something else scroll on their own: where each was left */
 const INNER = {};
-document.addEventListener("scroll", (e) => e.target.dataset?.keep && (INNER[e.target.dataset.keep] = e.target.scrollTop), { capture: true, passive: true });
+document.addEventListener("scroll", (e) => e.target.dataset?.keep && (INNER[e.target.dataset.keep] = e.target.scrollTop), {
+  capture: true,
+  passive: true,
+});
 const putBack = () => $$("[data-keep]").forEach((el) => (el.scrollTop = INNER[el.dataset.keep] || 0));
 /* the open job changed without a new page: the chat beside it follows */
 function lookedAt() {

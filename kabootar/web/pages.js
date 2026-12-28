@@ -118,7 +118,7 @@ const NAV = [
 const UNDER = { sent: "today", me: "", site: "" };
 function nav() {
   const page = location.hash.split("/")[1] || "today",
-    on = UNDER[page] ?? page,
+    on = inCanvas() ? "chat" : (UNDER[page] ?? page),
     n = live().length,
     news = unreadCount();
   const badge = (k) =>
@@ -164,8 +164,7 @@ function ago(t) {
 }
 
 /* ---------- today ---------- */
-const isPreparing = (job) =>
-  S.preparing[job.id] > Date.now() - 864e5 && !appsFor(job).some((x) => x.asked > S.preparing[job.id] - 60000);
+const isPreparing = (job) => S.preparing[job.id] > Date.now() - 864e5 && !appsFor(job).some((x) => x.asked > S.preparing[job.id] - 60000);
 const preparing = () => D.jobs.filter(isPreparing);
 const openJobs = () => D.jobs.filter((job) => job.ready && !job.no && !applied(job) && !waitingFor(job) && !isPreparing(job));
 /* what the person asked for and does not see in Approve yet */

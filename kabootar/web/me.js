@@ -1,11 +1,9 @@
 "use strict";
 /* You: what the bot goes by, what it may do alone, and what it is connected to. */
-const SITES = { linkedin: "LinkedIn", naukri: "Naukri", indeed: "Indeed", glassdoor: "Glassdoor" };
+const SITES = { linkedin: "LinkedIn", naukri: "Naukri" };
 const SITE_USE = {
   linkedin: "Find people, read their posts, send what you approve",
   naukri: "See your matches and apply",
-  indeed: "Apply with your profile",
-  glassdoor: "Read what employees say",
 };
 const ALONE = [
   ["apply", "Send applications", "Only to jobs that passed every check, at most a few a day."],
@@ -109,6 +107,12 @@ function connections() {
   return (
     google +
     sites.join("") +
+    row(
+      "Indeed and Glassdoor",
+      "Nothing to connect: they turn my server's browser away. I read jobs and ratings there without an account, and their pages open in your own browser",
+      "",
+      "",
+    ) +
     telegram +
     row(
       "Notifications on this device",

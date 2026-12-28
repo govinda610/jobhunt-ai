@@ -1,9 +1,110 @@
 "use strict";
-/* Where the chats are seen: the Chat page (a list and one conversation), and the panel that opens on every other page with Ask
-   (cmd/ctrl+J), beside what the person is looking at. On a laptop the page makes room for it; on a phone it is a sheet. */
-const Ask = { open: sessionStorage.getItem("kb.ask") === "1", list: false, q: "", found: [], unlook: "", carry: null, fresh: "" };
+/* Where the chats are seen: the Chat page (a list and one conversation), the canvas (the conversation at the left, and at the right
+   whatever is being worked on, in tabs), and the panel that opens at the right of every other page with Ask (cmd/ctrl+J). On a phone
+   the panel is a sheet, and there is no canvas: things open as pages. */
+const Ask = {
+  open: sessionStorage.getItem("kb.ask") === "1",
+  canvas: sessionStorage.getItem("kb.canvas") === "1",
+  tabs: JSON.parse(sessionStorage.getItem("kb.tabs") || "[]"),
+  list: false,
+  q: "",
+  found: [],
+  unlook: "",
+  carry: null,
+  fresh: "",
+};
 const WIDE = () => innerWidth >= 1180;
 const onChatPage = () => location.hash.startsWith("#/chat");
+
+/* ---------- the canvas ---------- */
+const inCanvas = () => Ask.canvas && Ask.open && WIDE() && !onChatPage() && KB.me.state === "ready";
+function setCanvas(on) {
+  Ask.open = on;
+  Ask.canvas = on;
+  Ask.list = Ask.min = false;
+  sessionStorage.setItem("kb.ask", on ? "1" : "0");
+  sessionStorage.setItem("kb.canvas", on ? "1" : "0");
+}
+function openCanvas(hash) {
+  if (WIDE()) setCanvas(true);
+  go(hash || Ask.tabs.at(-1) || "#/canvas");
+}
+const closeCanvas = () => (setCanvas(false), go(`#/chat/${Talk.at === Ask.fresh ? "new" : Talk.at}`));
+/* one tab for each application, message and document; the lists and the browser have one each, wherever they stand */
+const tabKey = (hash) => (/^#\/(approve|docs)\/./.test(hash) ? hash : hash.split("/")[1]);
+function tabName(hash) {
+  const [, top, id] = hash.split("/");
+  if (top === "approve" && itemById(id)) return `${isApp(itemById(id)) ? "Apply: " : ""}${nameOf(itemById(id))}`;
+  if (top === "docs" && D.docs[id]) return D.docs[id].name;
+  return (
+    { browser: "Browser", jobs: "Jobs", people: "People", approve: "Approve", docs: "Documents", sent: "Sent", me: "Settings", today: "Today" }[
+      top
+    ] || "Page"
+  );
+}
+function paintCanvas() {
+  const bar = $("#cbar"),
+    on = inCanvas(),
+    here = location.hash;
+  document.body.classList.toggle("canvas", on);
+  bar.hidden = !on;
+  if (!on) return;
+  if (!here.startsWith("#/canvas")) {
+    const at = Ask.tabs.findIndex((tab) => tabKey(tab) === tabKey(here));
+    if (at >= 0) Ask.tabs[at] = here;
+    else Ask.tabs = [...Ask.tabs, here].slice(-7);
+    sessionStorage.setItem("kb.tabs", JSON.stringify(Ask.tabs));
+  }
+  bar.innerHTML = `<div class="ctabs">${Ask.tabs
+    .map((tab) => {
+      const now = tabKey(tab) === tabKey(here);
+      return `<span class="ctab ${now ? "on" : ""}"><a href="${esc(tab)}" ${now ? 'aria-current="page"' : ""} title="${esc(tabName(tab))}">${esc(cut(tabName(tab), 30))}</a><button data-talk="shut" data-tab="${esc(tabKey(tab))}" aria-label="Close ${esc(tabName(tab))}">${icon("x")}</button></span>`;
+    })
+    .join(
+      "",
+    )}</div><a class="cbtn" href="#/canvas" ${here.startsWith("#/canvas") ? 'aria-current="page"' : ""} aria-label="Open something here" title="Open something here">${icon("plus")}</a>
+    <span class="end"><button class="cbtn" data-talk="whole" aria-label="Full page, without the chat" title="Full page, without the chat">${icon("full")}</button><button class="cbtn" data-talk="uncanvas" aria-label="Close the canvas" title="Close the canvas">${icon("x")}</button></span>`;
+  $(".ctab.on", bar)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+/* an empty canvas: what can be opened on it */
+function canvasPage() {
+  const tile = (title, more, rows, empty) =>
+      `<section class="tile"><header><h3>${title}</h3>${more}</header>${rows.length ? `<ul>${rows.join("")}</ul>` : `<p class="soft">${empty}</p>`}</section>`,
+    line = (to, name, words, end = "") => `<li><a href="${to}"><b>${esc(name)}</b><span class="small soft">${esc(words)}</span></a>${end}</li>`,
+    all = (to, words) => `<a class="small" href="${to}">${words}</a>`,
+    docs = Object.values(D.docs);
+  $("#main").innerHTML =
+    `<div class="wrap canvas-home"><section class="card"><h1>What shall we work on?</h1><p class="soft">It opens here, beside our chat. I see what you see, and you can change anything yourself.</p><div class="tiles-4">${tile(
+      "Open",
+      "",
+      [
+        line("#/browser", "Your browser", "Watch me fill in a form, or do it yourself"),
+        line("#/people", "People", "Who to write to next, and who posted an opening"),
+        line("#/sent", "Everything I carried", "What went out, and what came back"),
+        line("#/me", "What I go by", "Your preferences and connections"),
+      ],
+      "",
+    )}${tile(
+      "Waiting for your yes",
+      all("#/approve", "All"),
+      live()
+        .slice(0, 5)
+        .map((x) => line(`#/approve/${x.id}`, nameOf(x), kindName(x))),
+      "Nothing is waiting.",
+    )}${tile(
+      "Best jobs",
+      all("#/jobs", "All"),
+      openJobs()
+        .slice(0, 5)
+        .map((job) => line(`#/jobs/${job.id}`, job.title, job.company, `<span class="f" aria-label="Fit ${job.fit}">${job.fit}</span>`)),
+      "No open jobs yet.",
+    )}${tile(
+      "Your documents",
+      all("#/docs", "All"),
+      docs.slice(0, 5).map((doc) => line(`#/docs/${doc.id}`, doc.name, doc.about || "Edit it here")),
+      "No documents yet.",
+    )}</div></section></div>`;
+}
 
 /* ---------- what the person is looking at, which goes with what they write ---------- */
 function lookAt() {
@@ -91,9 +192,16 @@ function briefing() {
     going = D.items.filter((x) => x.state === "approved"),
     empty = live().filter((x) => !ready(x));
   const moving = [
-    ...preparing().map((job) => `<li><a href="#/jobs/${job.id}"><b>${esc(job.company)}</b><span class="small soft">Preparing the application</span></a></li>`),
-    ...going.map((x) => `<li><a href="#/approve/${x.id}"><b>${esc(nameOf(x))}</b><span class="small soft">${kindName(x)}, ${stateOf(x).toLowerCase()}</span></a></li>`),
-    ...empty.map((x) => `<li><a href="#/approve/${x.id}"><b>${esc(nameOf(x))}</b><span class="small soft">${kindName(x)}, no words yet</span></a></li>`),
+    ...preparing().map(
+      (job) => `<li><a href="#/jobs/${job.id}"><b>${esc(job.company)}</b><span class="small soft">Preparing the application</span></a></li>`,
+    ),
+    ...going.map(
+      (x) =>
+        `<li><a href="#/approve/${x.id}"><b>${esc(nameOf(x))}</b><span class="small soft">${kindName(x)}, ${stateOf(x).toLowerCase()}</span></a></li>`,
+    ),
+    ...empty.map(
+      (x) => `<li><a href="#/approve/${x.id}"><b>${esc(nameOf(x))}</b><span class="small soft">${kindName(x)}, no words yet</span></a></li>`,
+    ),
   ];
   const lead = [
     yes.length && `${count(yes.length)} ${yes.length === 1 ? "waits" : "wait"} for your yes`,
@@ -103,21 +211,32 @@ function briefing() {
     <div class="tiles-4">${tile(
       "Waiting for your yes",
       yes.length > 3 ? all("#/approve/all", `All ${yes.length}`) : "",
-      yes.slice(0, 3).map((x) => `<li><a href="#/approve/${x.id}"><b>${esc(nameOf(x))}</b><span class="small soft">${isApp(x) && gaps(x).length ? `Needs ${plural(gaps(x).length, "answer")}` : kindName(x)}</span></a></li>`),
+      yes
+        .slice(0, 3)
+        .map(
+          (x) =>
+            `<li><a href="#/approve/${x.id}"><b>${esc(nameOf(x))}</b><span class="small soft">${isApp(x) && gaps(x).length ? `Needs ${plural(gaps(x).length, "answer")}` : kindName(x)}</span></a></li>`,
+        ),
       "Nothing is waiting.",
     )}${tile(
       "Best new jobs",
       found.length > 3 ? all("#/jobs", `All ${found.length}`) : "",
       found
         .slice(0, 3)
-        .map((job) => `<li><a href="#/jobs/${job.id}"><b>${esc(job.title)}</b><span class="small soft">${esc(job.company)}${job.known.length ? `, ${esc(firstOf(job.known[0]))} is there` : ""}</span></a><span class="f" aria-label="Fit ${job.fit}">${job.fit}</span></li>`),
+        .map(
+          (job) =>
+            `<li><a href="#/jobs/${job.id}"><b>${esc(job.title)}</b><span class="small soft">${esc(job.company)}${job.known.length ? `, ${esc(firstOf(job.known[0]))} is there` : ""}</span></a><span class="f" aria-label="Fit ${job.fit}">${job.fit}</span></li>`,
+        ),
       "You've opened every good one. More come every few hours.",
     )}${tile(
       "Write to next",
       write.length > 3 ? all("#/people", "Everyone") : "",
       write
         .slice(0, 3)
-        .map((w) => `<li><a href="#/people"><b>${esc(w.name)}</b><span class="small soft">${esc(w.kind === "referral_ask" ? `${w.job_company} is hiring` : w.company || w.title || "")}</span></a><button class="btn" data-do="write" data-n="${Net.data.write_to.indexOf(w)}">${w.connected === "yes" ? "Write" : "Connect"}</button></li>`),
+        .map(
+          (w) =>
+            `<li><a href="#/people"><b>${esc(w.name)}</b><span class="small soft">${esc(w.kind === "referral_ask" ? `${w.job_company} is hiring` : w.company || w.title || "")}</span></a><button class="btn" data-do="write" data-n="${Net.data.write_to.indexOf(w)}">${w.connected === "yes" ? "Write" : "Connect"}</button></li>`,
+        ),
       Net.data || Net.failed ? "Nobody to write to right now." : "Going through everyone you know",
     )}${tile("On the move", moving.length > 3 ? all("#/sent", "Everything") : "", moving.slice(0, 3), "Nothing is on its way.")}</div></div>`;
 }
@@ -168,8 +287,8 @@ function convoHtml(chat, where) {
     );
   const head =
     where === "page"
-      ? `<header class="chead"><a class="btn bare only-p" href="#/chat">${icon("back")}Chats</a><h1>${esc(name)}</h1>
-        ${tg ? `<button class="btn" data-talk="goon">Go on in a new chat</button>` : ""}<a class="btn bare" href="#/browser" title="See your browser beside the chat">Browser</a>${CHAT_ID.test(chat) || tg || chat === MAIN ? `<button class="btn bare" data-talk="menu" data-chat="${chat}" aria-label="More for this chat">${icon("more")}</button>` : ""}</header>`
+      ? `<header class="chead"><a class="btn bare only-p" href="#/chat">${icon("back")}Chats</a><button class="btn bare not-p" data-talk="side" aria-expanded="${!!load("listed", false)}" aria-label="All chats" title="All chats">${icon("side")}</button><h1>${esc(name)}</h1>
+        ${tg ? `<button class="btn" data-talk="goon">Go on in a new chat</button>` : ""}<a class="btn bare not-p" href="#/chat/new" aria-label="New chat" title="New chat">${icon("plus")}</a><button class="btn not-p" data-talk="canvas" title="Open the canvas beside this chat: your browser, applications, documents, jobs">Canvas</button>${CHAT_ID.test(chat) || tg || chat === MAIN ? `<button class="btn bare" data-talk="menu" data-chat="${chat}" aria-label="More for this chat">${icon("more")}</button>` : ""}</header>`
       : "";
   return `<div class="convo" data-chat="${chat}">${head}<div class="thread" tabindex="-1"><div class="lines ${linesOf(chat) ? "" : "fresh"}">${threadHtml(chat)}</div></div>
     <p class="status small" role="status">${status(chat)}</p>${composer(chat)}</div>`;
@@ -217,7 +336,8 @@ function chatPage(id) {
   else if (!SMALL()) Talk.at = Talk.at && Talk.at !== Ask.fresh ? Talk.at : shown()[0]?.id || (Ask.fresh ||= newChat());
   if (id !== "new" && !Ask.carry?.keep) Ask.carry = null;
   const one = !!id || !SMALL();
-  $("#main").innerHTML = `<div class="wrap chats ${id ? "has-one" : ""}"><section class="clist card" aria-label="Chats">${listHtml(false)}</section>
+  $("#main").innerHTML =
+    `<div class="wrap chats ${id ? "has-one" : ""} ${load("listed", false) ? "listed" : ""}"><section class="clist card" aria-label="Chats">${listHtml(false)}</section>
     ${one ? `<section class="cmain card" aria-label="Conversation">${convoHtml(Talk.at, "page")}</section>` : ""}</div>`;
   if (one) opened(Talk.at);
 }
@@ -234,7 +354,8 @@ async function opened(chat) {
 function toBottom(always) {
   const thread = $(".convo .thread");
   if (!thread) return;
-  if ($(".fresh", thread)) thread.scrollTop = 0; // a new chat is read from its top
+  if ($(".fresh", thread))
+    thread.scrollTop = 0; // a new chat is read from its top
   else if (always || thread.scrollHeight - thread.scrollTop - thread.clientHeight < 120) thread.scrollTop = thread.scrollHeight;
 }
 
@@ -245,6 +366,7 @@ function recentChat() {
 }
 function openAsk(chat, focus = !matchMedia("(pointer: coarse)").matches) {
   if (onChatPage()) return $("#t")?.focus();
+  if (!Ask.open) setCanvas(false); // Ask on a page: the page stays where it is, the chat comes at its right
   Ask.open = true;
   Ask.list = false;
   Ask.min = false;
@@ -255,6 +377,7 @@ function openAsk(chat, focus = !matchMedia("(pointer: coarse)").matches) {
   listen();
 }
 function closeAsk() {
+  if (inCanvas()) return closeCanvas();
   Ask.open = false;
   sessionStorage.setItem("kb.ask", "0");
   paintPanel();
@@ -264,6 +387,8 @@ function paintPanel(again) {
   const panel = $("#panel"),
     show = Ask.open && !onChatPage() && KB.me.state === "ready";
   document.body.classList.toggle("asking", show);
+  paintCanvas();
+  $("#grip").hidden = !show || !WIDE();
   document.body.classList.toggle("ask-min", show && !!Ask.min && !WIDE());
   panel.hidden = !show;
   $$(".ask-open").forEach((b) => b.setAttribute("aria-expanded", show));
@@ -274,8 +399,8 @@ function paintPanel(again) {
       chatList().find((c) => c.id === chat),
     ),
     late = shown().filter((c) => c.id !== chat && unread(c)).length;
-  const head = `<header class="phead"><button class="ptitle" data-talk="${Ask.min && !WIDE() ? "grow" : "list"}" aria-expanded="${Ask.list}">${icon("chat")}<b>${esc(Ask.list ? "All chats" : name)}</b>${late && !Ask.list ? `<span class="count num" aria-label="${late} with news">${late}</span>` : ""}</button>
-    <button data-talk="new" aria-label="New chat" title="New chat">${icon("plus")}</button><a href="#/chat/${chat === Ask.fresh ? "new" : chat}" aria-label="Open as a full page" title="Full page">${icon("full")}</a><button data-talk="close" aria-label="Close the chat" title="Close (Esc)">${icon("x")}</button></header>`;
+  const head = `<header class="phead"><button class="ptitle" data-talk="${Ask.min && !WIDE() ? "grow" : "list"}" aria-expanded="${Ask.list}" title="All chats">${icon("side")}<b>${esc(Ask.list ? "All chats" : name)}</b>${late && !Ask.list ? `<span class="count num" aria-label="${late} with news">${late}</span>` : ""}</button>
+    <button data-talk="new" aria-label="New chat" title="New chat">${icon("plus")}</button>${inCanvas() ? "" : `<a href="#/chat/${chat === Ask.fresh ? "new" : chat}" aria-label="Open as a full page" title="Full page">${icon("full")}</a><button data-talk="close" aria-label="Close the chat" title="Close (Esc)">${icon("x")}</button>`}</header>`;
   if (again || !$(".phead", panel) || Ask.list || !$(`.convo[data-chat="${chat}"]`, panel)) {
     panel.innerHTML = head + (Ask.list ? `<div class="plist">${listHtml(true)}</div>` : convoHtml(chat, "panel"));
     if (!Ask.list) opened(chat);
@@ -345,8 +470,8 @@ function openBeside() {
   const hash = line && placesIn(line.t).find((h) => placeOf(h) && !h.startsWith("#/chat"));
   if (!hash || !WIDE() || !chatting() || typing() || location.hash === hash) return;
   if (hash === "#/browser" && $("#driver")) return; // it is on screen already, beside the application
-  if (onChatPage()) Ask.open = true;
-  go(hash);
+  if (onChatPage() || Ask.canvas) openCanvas(hash);
+  else go(hash);
 }
 
 /* ---------- what a tap does ---------- */
@@ -362,6 +487,21 @@ const TALK = {
   pick: (d) => ((Ask.list = false), useChat(d.chat)),
   new: () => ((Ask.list = false), (Ask.carry = null), (Ask.fresh = newChat()), useChat(Ask.fresh)),
   close: closeAsk,
+  canvas: () => openCanvas(),
+  uncanvas: closeCanvas,
+  side(d, b) {
+    const on = $(".chats").classList.toggle("listed");
+    b.setAttribute("aria-expanded", on);
+    save("listed", on);
+  },
+  whole: () => (setCanvas(false), route()),
+  shut(d) {
+    const here = d.tab === tabKey(location.hash);
+    Ask.tabs = Ask.tabs.filter((tab) => tabKey(tab) !== d.tab);
+    sessionStorage.setItem("kb.tabs", JSON.stringify(Ask.tabs));
+    if (here) go(Ask.tabs.at(-1) || "#/canvas");
+    else paintCanvas();
+  },
   grow: () => ((Ask.min = false), paintPanel(), $("#panel #t")?.focus()),
   unlook: () => ((Ask.unlook = lookAt()?.hash || ""), paintComposer()),
   unfile: (d, b) => (Talk.files[chatOf(b)].splice(+d.n, 1), paintComposer()),
@@ -431,7 +571,11 @@ document.addEventListener("click", (e) => {
     return TALK[b.dataset.talk](b.dataset, b);
   }
   const link = e.target.closest("a[href^='#/']");
-  if (link && onChatPage() && link.closest(".convo") && WIDE() && !link.getAttribute("href").startsWith("#/chat")) Ask.open = true; // opens beside the chat
+  if (link && link.closest(".convo") && onChatPage() && WIDE() && !link.getAttribute("href").startsWith("#/chat")) setCanvas(true); // opens beside the chat
+  if (link && link.closest("#nav") && inCanvas()) {
+    setCanvas(false); // the bar at the top leaves the canvas
+    if (link.getAttribute("href") === location.hash) route();
+  }
   if (link && link.closest("#panel") && !WIDE() && !link.getAttribute("href").startsWith("#/chat")) {
     Ask.min = true; // a drawer or a sheet would cover it: it folds down to its bar
     paintPanel();
@@ -515,3 +659,34 @@ function askFollows() {
   if (Ask.unlook && Ask.unlook !== lookAt()?.hash) Ask.unlook = "";
   paintPanel();
 }
+
+/* ---------- the edge between the chat and what is beside it: drag it, or use the arrow keys; a double click puts it back ---------- */
+const grip = $("#grip");
+function chatWidth(px) {
+  if (px) px = Math.round(Math.max(340, Math.min(px, innerWidth - 760)));
+  document.body.style.setProperty("--chatw", px ? `${px}px` : "");
+  if (!px) document.body.style.removeProperty("--chatw");
+  return px;
+}
+chatWidth(load("chatw", 0));
+grip.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  grip.setPointerCapture(e.pointerId);
+  const start = e.clientX,
+    width = $("#panel").offsetWidth,
+    way = inCanvas() ? 1 : -1; // the chat is at the left of the canvas, at the right of a page
+  let now = 0;
+  document.body.classList.add("gripped");
+  grip.onpointermove = (move) => (now = chatWidth(width + way * (move.clientX - start)));
+  grip.onlostpointercapture = () => {
+    grip.onpointermove = null;
+    document.body.classList.remove("gripped");
+    if (now) save("chatw", now);
+  };
+});
+grip.addEventListener("dblclick", () => save("chatw", chatWidth(0)));
+grip.addEventListener("keydown", (e) => {
+  const step = { ArrowLeft: -24, ArrowRight: 24 }[e.key];
+  if (step) save("chatw", chatWidth($("#panel").offsetWidth + step * (inCanvas() ? 1 : -1)));
+});
+addEventListener("resize", () => chatWidth(load("chatw", 0)));

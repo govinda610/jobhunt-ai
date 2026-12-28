@@ -78,7 +78,8 @@ const I = {
   approve: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
   docs: '<path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
   chat: '<path d="M4 5h16v11H9l-5 4z"/>',
-  people: '<circle cx="9" cy="8" r="3.5"/><path d="M2.500 20c.7-4 3-6 6.500-6s5.800 2 6.500 6M15.500 4.800a3.500 3.500 0 0 1 0 6.400M17.500 14.400c2.200.8 3.500 2.600 4 5.600"/>',
+  people:
+    '<circle cx="9" cy="8" r="3.5"/><path d="M2.500 20c.7-4 3-6 6.500-6s5.800 2 6.500 6M15.500 4.800a3.500 3.500 0 0 1 0 6.400M17.500 14.400c2.200.8 3.500 2.600 4 5.600"/>',
   look: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/>',
   back: '<path d="m14 6-6 6 6 6"/>',
   me: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>',
@@ -94,6 +95,7 @@ Object.assign(I, {
   tick: '<path d="m5 13 4 4L19 7"/>',
   clip: '<path d="m20 11-8.500 8.500a5 5 0 0 1-7-7L13 4a3.300 3.300 0 0 1 4.700 4.700l-8.500 8.500a1.700 1.700 0 0 1-2.400-2.400L14 7.500"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  side: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/>',
   full: '<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>',
   x: '<path d="m6 6 12 12M18 6 6 18"/>',
   keep: '<path d="M6 4h12v17l-6-4.500L6 21z"/>',

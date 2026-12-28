@@ -1,36 +1,34 @@
 /* The working pages use the whole window, and their panels are glass: the painted city shows through, softly, behind them.
    Reading lines stay about 75 characters long; extra width becomes more columns. Today keeps its open street. */
-/* A panel is calm where the words are (a strong tint over a deep blur, so no shop sign can be read through it) and clear at
-   its rim, where the blurred city shows its colours. */
+/* The city stays recognisable through a panel: a light tint over a light blur. What must be read easily on it (a message, a box to
+   write in, a tile) is a firmer sheet, and the softer words are a shade stronger than on paper. */
 :root {
   --gut: 14px;
-  --rim: 6px;
-  --glass: color-mix(in oklab, var(--page) 88%, transparent);
-  --glass-rim: color-mix(in oklab, var(--page) 38%, transparent);
-  --glass-open: color-mix(in oklab, var(--page) 58%, transparent); /* where no words stand on it */
-  --glass-firm: var(--page);
-  --blur: blur(26px) saturate(1.25);
+  --glass: color-mix(in oklab, var(--page) 60%, transparent);
+  --glass-open: color-mix(in oklab, var(--page) 24%, transparent); /* where only firmer sheets stand on it */
+  --glass-firm: color-mix(in oklab, var(--page) 78%, transparent);
+  --blur: blur(7px) saturate(1.15);
 }
 :root[data-dark] {
-  --glass: color-mix(in oklab, var(--page) 86%, transparent);
-  --glass-rim: color-mix(in oklab, var(--page) 42%, transparent);
-  --glass-open: color-mix(in oklab, var(--page) 60%, transparent);
+  --glass: color-mix(in oklab, var(--page) 44%, transparent);
+  --glass-firm: color-mix(in oklab, var(--page) 70%, transparent);
+  --blur: blur(5px) saturate(1.15);
 }
 @media (max-width: 720px) {
   :root,
   :root[data-dark] {
     --gut: 8px;
-    --rim: 4px;
-    --glass: color-mix(in oklab, var(--page) 95%, transparent);
-    --blur: blur(10px);
+    --glass: color-mix(in oklab, var(--page) 68%, transparent);
+    --glass-firm: color-mix(in oklab, var(--page) 86%, transparent);
+    --blur: blur(5px);
   }
 }
 @media (prefers-reduced-transparency: reduce) {
   :root,
   :root[data-dark] {
     --glass: var(--page);
-    --glass-rim: var(--page);
     --glass-open: var(--page);
+    --glass-firm: var(--page);
     --blur: none;
   }
 }
@@ -38,31 +36,81 @@
   :root,
   :root[data-dark] {
     --glass: var(--page);
-    --glass-rim: var(--page);
     --glass-open: var(--page);
+    --glass-firm: var(--page);
   }
 }
 .card {
-  border: var(--rim) solid var(--glass-rim);
-  outline: 2px solid var(--edge);
-  outline-offset: -1px;
+  border: 2px solid var(--edge);
   background: var(--glass) padding-box;
   -webkit-backdrop-filter: var(--blur);
   backdrop-filter: var(--blur);
 }
-/* no glass inside glass: what sits on a panel is paper */
+:is(.card, #panel) {
+  --soft: #2e3d58;
+  --rose: #86124f;
+  --leaf: #00553a;
+  --bad: #861a0b;
+}
+[data-dark] :is(.card, #panel) {
+  --soft: #c6d2ea;
+  --rose: #ffb0da;
+  --leaf: #6fe3b1;
+  --bad: #ffc0b4;
+}
+/* what sits on a panel */
 .card .card,
 #sheet .card {
   border: 2px solid var(--edge);
-  outline: 0;
-  background: var(--page);
+  background: var(--glass-firm);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-.side header,
-.detail .dock,
-.lhead {
+:is(.msg.bot .words, .composer, .asks .btn:not(.go), .tile, .tally button:not([aria-selected="true"]), .sums button:not([aria-selected="true"])) {
   background: var(--glass-firm);
+}
+.composer textarea {
+  background: none;
+}
+.cmain,
+#panel {
+  --blur: blur(3px);
+}
+.cmain {
+  background: var(--glass-open) padding-box;
+}
+.chead,
+.phead {
+  background: var(--glass);
+}
+.plist {
+  background: var(--glass-firm);
+}
+/* words that stand on the open glass by themselves */
+.thread :is(.dayline, .msgacts:not(:empty), .earlier, .brief > p),
+.convo > .status:not(:empty) {
+  background: var(--glass-firm);
+  border-radius: 8px;
+}
+.thread .dayline {
+  padding: 2px 10px;
+}
+.thread :is(.msgacts, .brief > p) {
+  width: fit-content;
+}
+.thread .brief > p {
+  padding: 3px 10px;
+  margin-left: -10px;
+}
+.convo > .status:not(:empty) {
+  padding: 4px 12px;
+}
+/* rows scroll under these */
+.side header,
+.detail .dock {
+  background: var(--glass-firm);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
 }
 
 /* ---------- edge to edge ---------- */

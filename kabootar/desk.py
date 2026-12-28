@@ -29,8 +29,7 @@ HOME = Path(os.environ["JH_HOME"]).resolve()
 BOT_DIR = HOME.parent
 BOT = BOT_DIR.name
 WS = os.environ.get("WS_URL", "http://127.0.0.1:8765")
-SITES = {"linkedin": "https://www.linkedin.com/login", "naukri": "https://www.naukri.com/nlogin/login", "indeed": "https://secure.indeed.com/auth",
-         "glassdoor": "https://www.glassdoor.co.in/profile/login_input.htm"}
+SITES = {"linkedin": "https://www.linkedin.com/login", "naukri": "https://www.naukri.com/nlogin/login"}  # Indeed and Glassdoor turn a server's address away: their sign-in never ends
 PRINTING, SEEN = threading.Lock(), {}
 LARGEST_FILE, LARGEST_ATTACHED = 12_000_000, 10_000_000  # Pots leaves a bigger attachment where it is
 APP = workspace.APP
