@@ -1,9 +1,9 @@
 """Pure scoring: how well a job fits the person (fit), how likely a posting is a ghost or a scam (ghost), and what a job
 still lacks before it may be suggested (missing).
 
-Missing data never excludes a job: an unknown value scores a neutral half. Only a gone posting or a job the agent
-judged irrelevant is excluded; everything else (rating, pay, place, experience, the avoid list, dealbreakers) only
-moves a job down the order.
+Missing data never excludes a job: an unknown value scores a neutral half. Only a gone posting, a job the agent
+judged irrelevant and a company the person never wants to see are excluded; everything else (rating, pay, place,
+experience, the avoid list, dealbreakers) only moves a job down the order.
 The weights, the value of each place and the exchange rates come from preferences.toml ([weights], [places], [fx]);
 the fit is scaled to 100 whatever the weights add up to."""
 
@@ -114,6 +114,8 @@ def exclusion(job):
         return "the posting is closed or gone"
     if job.get("work_fit") == 0:
         return "judged irrelevant (work 0/5)"
+    if job.get("company_never"):
+        return "on the list of companies never to show"
     return None
 
 

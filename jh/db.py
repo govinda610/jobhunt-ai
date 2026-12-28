@@ -298,6 +298,12 @@ CREATE INDEX contacts_updated ON contacts(updated_at);
 ALTER TABLE searches ADD COLUMN days INTEGER;      -- the freshness window the last run used, so doctor compares runs over their own windows
 ALTER TABLE searches ADD COLUMN best_days INTEGER; -- the window the best run was found in: a 4-day look against a 14-day best called healthy weekly boards dry
 """,
+    """
+CREATE INDEX jobs_company ON jobs(company_id);
+CREATE INDEX contacts_company ON contacts(company_id);
+ALTER TABLE applications ADD COLUMN offer TEXT;  -- JSON: the terms of their offer (jh/offers.py)
+ALTER TABLE companies ADD COLUMN never INTEGER NOT NULL DEFAULT 0;  -- the person never wants to see it (tier avoid only ranks its jobs lower)
+""",
 ]
 
 

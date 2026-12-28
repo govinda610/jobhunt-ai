@@ -11,7 +11,7 @@ from jh.timeutil import iso, utc_now
 
 COMPANY_FLAGS = ("tier", "ats", "slug", "careers_url", "employer_type", "notes")
 COMPANY_SETTABLE = ("tier", "ats", "slug", "careers_url", "employer_type", "status", "cooldown_until", "card_path",
-                    "notes", "culture", "outlook", "intel_note")
+                    "notes", "culture", "outlook", "intel_note", "never")
 JUDGED_0_TO_5 = ("culture", "outlook")
 INTEL_FIELDS = ("culture", "outlook", "intel_note")
 JOB_FIELDS = ("location", "country", "remote", "comp_text", "exp_text", "posted_at")
@@ -86,17 +86,19 @@ def company_show(args):
 
 
 def company_set(args):
-    changes = parse_pairs(args.pairs, COMPANY_SETTABLE)
+    return change_company(require_workspace(args), args.name, parse_pairs(args.pairs, COMPANY_SETTABLE))
+
+
+def change_company(home, name, changes):
     if "tier" in changes and changes["tier"] not in store.TIERS:
         raise UsageError(f"tier must be one of {', '.join(store.TIERS)}")
     parse_dates(changes, ("cooldown_until",))
     now = utc_now()
     stamps = {"updated_at": iso(now)}
     stamps.update(check_judgments(changes, now))
-    home = require_workspace(args)
     search, groups = vetting.scoring_inputs(home)
     with open_db(home) as conn:
-        company = store.get_company(conn, args.name)
+        company = store.get_company(conn, name)
         store.update_row(conn, "companies", company["id"], {**changes, **stamps})
         for row in conn.execute("SELECT id FROM jobs WHERE company_id = ?", (company["id"],)).fetchall():
             vetting.score_job(conn, row["id"], search, now, groups)  # a company's facts are part of its jobs' scores

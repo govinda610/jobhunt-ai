@@ -39,7 +39,7 @@ CDP, FAKE_BROWSER = PORT + 1000, PORT + 2000
 os.environ.update(KABOOTAR_HOME=str(TOP / "home"), KABOOTAR_DESKS=str(TOP / "desks"), KABOOTAR_MOST_PEOPLE="50", KB_LINKED=str(TOP / "linked.txt"))
 
 from jh import applications, db, wsparse  # noqa: E402
-from kabootar import ledger, store, web, words  # noqa: E402
+from kabootar import demo_later, ledger, store, web, words  # noqa: E402
 from kabootar.gate import Gate  # noqa: E402
 from kabootar.hub import Hub  # noqa: E402
 from kabootar.workspace import APP  # noqa: E402
@@ -302,6 +302,8 @@ class Bot:
         """(the steps it takes, then what it does and says)."""
         asked = said.split("\n\n(I'm looking at")[0].lower()
         job = re.search(r"\bjob (\d+)", said)
+        if asked.startswith(("yes, do it", "no, leave it")):
+            return [("jh week", 2)], lambda: "Done. I'll go by that from the next round on." if asked.startswith("yes") else "All right, it stays as it is."
         if "stop" in asked:
             return [("jh list", 1)], lambda: "Stopped. I had only read the posting again; nothing went out."
         if "referral" in asked and "prepare" in asked and job:
@@ -383,6 +385,8 @@ class Bot:
 
     def woken(self, wake):
         time.sleep(2)
+        if demo_later.woken(self.workspace, wake, lambda *request: propose(self.person, self.workspace, *request)):
+            return
         done = re.search(r"jh act start (\d+)", wake)
         if done:
             event = int(done[1])
@@ -485,6 +489,8 @@ def fill_found(workspace, many=180, passed=0):
             conn.execute("INSERT OR IGNORE INTO companies (name, rating, culture, outlook, intel_note, intel_at, rated_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                          (firm, round(rng.uniform(3.2, 4.7), 1) if rated else None, 4 if rated else None, 4 if rated else None, "Steady growth; managers rated well; no layoffs in the last year" if rated else None,
                           stamp(days=1) if rated else None, stamp(days=2) if rated else None, stamp(days=9), stamp(days=9)))
+        conn.execute("""INSERT INTO company_ratings (company_id, source, rating, reviews, fetched_at) SELECT id, 'ambitionbox', rating, 60 + id * 7, rated_at FROM companies c
+                        WHERE rating IS NOT NULL AND NOT EXISTS (SELECT 1 FROM company_ratings r WHERE r.company_id = c.id)""")
         ids = {row["name"]: row["id"] for row in conn.execute("SELECT id, name FROM companies")}
         for n in range(many + passed):
             firm, title, place, done = rng.choice(firms), rng.choice(TITLES), rng.choice(PLACES), n < passed
@@ -565,7 +571,7 @@ def application(person, workspace, job_id):
     folder.mkdir(parents=True, exist_ok=True)
     resume = workspace / "profile" / "resume" / "main.json"
     content = json.loads(resume.read_text()) if resume.exists() else json.loads((REPO / "jh" / "resume_templates" / "sample.json").read_text())
-    (folder / "resume.json").write_text(json.dumps(content, indent=1))
+    (folder / "resume.json").write_text(json.dumps(demo_later.tailored(content), indent=1))
     me = content["basics"]
     (folder / "letter.md").write_text(f"Dear hiring team,\n\nI'd like to be your {job['title']}. For the last years I have turned messy exports into numbers people act on.\n\nYour posting asks for clear writing. I explain one finding a week to people who don't like spreadsheets, and they come back for more.\n\nRegards,\n{me['name']}\n")
     form = {"url": job["url"], "template": "modern", "resume": f"out/job-{job_id}/resume.json", "letter": f"out/job-{job_id}/letter.md", "fields": [
@@ -595,6 +601,7 @@ def settle_asha(workspace):
         jobs = [job_card(conn, row["id"]) for row in conn.execute("SELECT id FROM jobs WHERE sources = 'demo' ORDER BY fit DESC").fetchall()]
         people = {row["name"]: dict(row) for row in conn.execute("SELECT c.*, o.name AS company FROM contacts c JOIN companies o ON o.id = c.company_id")}
     apply_as_before(workspace, jobs[6]["id"])
+    demo_later.settle(workspace)
     application("asha", workspace, jobs[0]["id"])
 
     def to(name, job):

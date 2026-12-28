@@ -38,6 +38,7 @@ function tabName(hash) {
   const [, top, id] = hash.split("/");
   if (top === "approve" && itemById(id)) return `${isApp(itemById(id)) ? "Apply: " : ""}${nameOf(itemById(id))}`;
   if (top === "docs" && D.docs[id]) return D.docs[id].name;
+  if (top === "company") return COMPANY.get(id)?.name || "Company";
   return (
     {
       browser: "Browser",
@@ -157,6 +158,14 @@ function lookAt() {
         hash: `#/applied/${a.id}`,
       };
   }
+  if (top === "round" && D.tracked.some((a) => String(a.id) === id)) {
+    const a = D.tracked.find((x) => String(x.id) === id);
+    return { name: `Interview, ${a.company || a.title}`, ref: `the interview of application ${a.id}`, hash: `#/round/${a.id}` };
+  }
+  if (top === "company" && id) {
+    const c = COMPANY.get(id);
+    if (c) return { name: c.name, ref: `company ${c.id}`, hash: `#/company/${c.id}` };
+  }
   if (top === "docs") {
     const doc = D.docs[id] || D.resume;
     if (doc) return { name: doc.name, ref: `document ${doc.id}`, hash: `#/docs/${doc.id}` };
@@ -165,6 +174,8 @@ function lookAt() {
     today: "Today",
     jobs: "the jobs",
     applied: "my applications",
+    offers: "my offers side by side",
+    week: "my week in numbers",
     people: "the people I could write to",
     approve: "what waits for my yes",
     sent: "everything you carried",

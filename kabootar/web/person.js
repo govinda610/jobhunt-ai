@@ -40,11 +40,11 @@ async function personPage(id) {
   }
 }
 function paintPerson(p) {
-  const at = [p.title, p.company].filter(Boolean).join(", "),
+  const at = [esc(p.title), p.company && companyLink(p)].filter(Boolean).join(", "),
     items = p.requests.map(itemOf);
   $("#main").innerHTML =
     `<div class="wrap track one person"><section class="card"><a class="btn bare tojobs" href="#/people">${icon("back")}People</a>
-    <header>${theirFace(p.name)}<div><h1>${esc(p.name)}</h1><p>${esc(at || "I don't know where they work")}</p></div></header>
+    <header>${theirFace(p.name)}<div><h1>${esc(p.name)}</h1><p>${at || "I don't know where they work"}</p></div></header>
     ${p.never ? `<p class="note bad"><b>Never contact.</b> I don't write to ${esc(firstOf(p.name))}, whatever comes up. <button class="link" data-do="allowperson" data-id="${p.id}">Allow it again</button></p>` : ""}
     <div class="row">${writeButton(p)}${p.url ? `<a class="btn" href="${webLink(p.url)}" target="_blank" rel="noreferrer">Open their profile</a>` : ""}${p.never ? "" : `<button class="btn bare" data-do="neverperson" data-id="${p.id}">Never contact them</button>`}</div>
     <dl class="facts"><div><dt>On LinkedIn</dt><dd>${tieWords(p)}</dd></div>

@@ -94,9 +94,14 @@ class CompTests(unittest.TestCase):
         self.assertFalse(data["written"])
 
     def test_other_country_is_not_computed(self):
-        result = run_jh("comp", "--fixed", "1000", "--country", "us", home=self.home)
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("net pay not computed for us yet", result.stderr)
+        result = run_jh("comp", "--fixed", "1000", "--country", "france", home=self.home)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("france", result.stderr)
+
+    def test_just_above_the_rebate_limit_the_tax_is_never_more_than_what_is_above_it(self):
+        code, data = self.comp("--fixed", "1370000", "--basic-pct", "0.4", "--epf", "full")
+        self.assertEqual(code, 0, data)
+        self.assertEqual(data["tax_before_cess"], round(data["taxable"] - 1200000, 2))
 
     def test_fixed_is_required_to_compute(self):
         result = run_jh("comp", home=self.home)

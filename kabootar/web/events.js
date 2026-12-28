@@ -212,6 +212,11 @@ const appOf = (d) => itemById(d.app || d.id);
 const DO = {
   ...APP_DO,
   ...PERSON_DO,
+  ...COMPANY_DO,
+  ...INTERVIEW_DO,
+  ...OFFERS_DO,
+  ...WEEK_DO,
+  ...CHANGES_DO,
   night: () => (City.sky(City.dark ? "day" : "night"), nav()),
   places,
   find,
@@ -617,7 +622,7 @@ document.addEventListener("input", (e) => {
     const n = gaps(app).length;
     if (!old(app)) {
       $('[data-do="yes"]').disabled = !!n;
-      $("#gap").innerHTML = gapWords(app) + oddOf(app);
+      $("#gap").innerHTML = gapWords(app) + oddOf(app) + changedWords(app);
     }
     box.classList.toggle("need", !t.value.trim() && !field.optional);
     $(".from", box).innerHTML = fromLine(app, field);
@@ -742,6 +747,10 @@ const NAMES = {
   site: "Sign in",
   browser: "Your browser",
   canvas: "Canvas",
+  company: "Company",
+  round: "Interview",
+  offers: "Your offers",
+  week: "Your week",
 };
 function draw() {
   flushTyping();
@@ -765,6 +774,10 @@ function draw() {
     people: () => (id ? personPage(id) : (people(), putBack())),
     approve: () => approve(id),
     applied: () => (id ? application(id) : applied_()),
+    company: () => companyPage(id),
+    round: () => roundPage(id),
+    offers: offersPage,
+    week: weekPage,
     docs: () => docsPage(id),
     chat: () => chatPage(id),
     browser: browserPage,

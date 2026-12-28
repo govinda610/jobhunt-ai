@@ -123,7 +123,7 @@ const NAV = [
   ["docs", "Documents"],
   ["chat", "Chat"],
 ];
-const UNDER = { add: "jobs", sent: "today", me: "", site: "" };
+const UNDER = { add: "jobs", sent: "today", me: "", site: "", company: "jobs", round: "applied", offers: "applied", week: "applied" };
 function nav() {
   const page = location.hash.split("/")[1] || "today",
     on = inCanvas() ? "chat" : SMALL() && page === "applied" ? "today" : (UNDER[page] ?? page), // on a phone Today leads there
@@ -189,7 +189,7 @@ function today() {
 }
 const restOfToday = () => {
   if (!Net.data && !Net.failed) network().then(() => $("#next-people") && ($("#next-people").outerHTML = nextPeople()));
-  return `${comingUp()}${bestJob()}<div class="two">${otherJobs()}${nextPeople()}</div>${delivered()}`;
+  return `${weekCard()}${comingUp()}${bestJob()}<div class="two">${otherJobs()}${nextPeople()}</div>${delivered()}`;
 };
 /* the first three people worth a note */
 function nextPeople() {
@@ -629,7 +629,7 @@ function appView(app) {
       <div><dt>Until</dt><dd>${old(app) ? `It fell asleep on ${day(app.expires)}.` : `${day(app.expires)}. Then it falls asleep and nothing is sent.`}</dd></div></dl>
       <ol class="steps" aria-label="Progress">${STEPS.map((s, i) => `<li class="${i < 3 ? "done" : i === 3 ? "now" : ""}" ${i === 3 ? 'aria-current="step"' : ""}>${s}</li>`).join("")}</ol>${small ? "" : formView(app)}</section>
     <section class="card ${tab === "form" ? "" : "proof"} ${tab === "browser" ? "live" : ""}" data-keep="${tab}-${app.id}"><div class="chips" role="tablist">${tabs.map(([k, t]) => `<button class="chip" role="tab" data-tab="${k}" aria-selected="${tab === k}">${t}</button>`).join("")}</div>${beside}</section>
-    <div class="dock card">${yesButton(app, "Approve and apply", missing)}<button class="btn" data-do="no" data-id="${app.id}">Skip</button><button class="btn bare" data-do="byhand" data-id="${app.id}">I sent it myself</button><span class="grow" id="gap">${old(app) ? "" : gapWords(app) + oddOf(app)}</span>${perch(app)}${old(app) ? "" : signLine(app)}</div></div>`;
+    <div class="dock card">${yesButton(app, "Approve and apply", missing)}<button class="btn" data-do="no" data-id="${app.id}">Skip</button><button class="btn bare" data-do="byhand" data-id="${app.id}">I sent it myself</button><span class="grow" id="gap">${old(app) ? "" : gapWords(app) + oddOf(app) + changedWords(app)}</span>${perch(app)}${old(app) ? "" : signLine(app)}</div></div>`;
 }
 const emptyApp = (
   app,

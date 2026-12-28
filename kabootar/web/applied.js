@@ -135,7 +135,11 @@ function nextWords(a) {
   }[n.what];
 }
 const sentWords = (a) => (a.sentAt ? `Sent ${a.by === "person" ? "by you" : "by me"} ${longAgo(a.sentAt)}` : "Not sent yet");
-const happened = (item) => HAPPENED[item.stage] || HAPPENED[item.kind] || cap(item.kind.replace(/_/g, " "));
+const happened = (item) =>
+  (item.talk ? `Round ${item.talk.round}: ${WENT[item.talk.went].toLowerCase()}` : "") ||
+  HAPPENED[item.stage] ||
+  HAPPENED[item.kind] ||
+  cap(item.kind.replace(/_/g, " "));
 const lastWords = (a) =>
   a.last && !["applied", "preparing"].includes(a.last.stage) ? `${happened(a.last)}, ${longAgo(a.last.at)}, ${KNOWN_FROM[a.last.from]}` : "";
 /* a stage I read out of a mail or a page is my reading, until the person says otherwise */
@@ -157,7 +161,7 @@ function appRow(a, showStage) {
 }
 function rowButtons(a) {
   const buttons = [];
-  if (a.next?.what === "how_was_it") buttons.push(`<button class="btn" data-do="appstage" data-id="${a.id}">Say how it went</button>`);
+  if (stepButton(a) && needsThem(a)) buttons.push(stepButton(a));
   if (a.quiet === "quiet" && !needsThem(a))
     buttons.push(
       `<button class="btn" data-do="appnudge" data-id="${a.id}">Write to them</button>`,
@@ -198,7 +202,7 @@ function applied_() {
     : "No applications yet. When you say yes to one, or tell me about one you sent yourself, it shows here with everything that happens to it.";
   $("#main").innerHTML =
     `<div class="wrap track"><section class="card"><div class="between"><h1>Applications</h1><button class="btn" data-do="appadd">I applied elsewhere</button></div>
-    ${every.length ? `<p class="month">${monthWords(every)}</p>` : ""}
+    ${every.length ? `<p class="month">${monthWords(every)} <a href="#/week">Your week in numbers</a></p>` : ""}
     ${every.length > 12 ? `<input type="search" id="aq" aria-label="Search your applications" placeholder="A company or a job" value="${esc(A.q)}">` : ""}
     ${grouped(all).map(group).join("") || (over.length ? "" : `<p class="empty">${nothing}</p>`)}
     ${over.length ? `<details class="over" ${A.past || words.length ? "open" : ""}><summary><h2>Over <span class="num soft">${over.length}</span></h2><span class="small soft">${overWords(over)}</span></summary><ul class="rows">${over.map((a) => appRow(a, true)).join("")}</ul></details>` : ""}</section></div>`;
@@ -241,17 +245,18 @@ function paintApplication(a, more) {
   const next = nextWords(a);
   $("#main").innerHTML =
     `<div class="wrap track one"><section class="card"><a class="btn bare tojobs" href="#/applied">${icon("back")}Applications</a>
-    <p class="soft">${esc(a.company || "Company not known yet")}${a.where ? `, ${esc(a.where)}` : ""}</p><h1>${esc(a.title)}</h1>
+    <p class="soft">${a.company ? companyLink(a) : "Company not known yet"}${a.where ? `, ${esc(a.where)}` : ""}</p><h1>${esc(a.title)}</h1>
     <p class="now">${stageMark(a, next)}${next ? `<b class="${needsThem(a) ? "due" : ""}">${next}</b>` : ""}</p>
     ${isGuess(a) ? `<p class="note">My guess from ${a.last.from === "mail" ? `their email${a.last.mail?.subject ? `, "${esc(a.last.mail.subject)}"` : ""}` : "their site"}. <button class="link" data-do="appundo" data-event="${a.undo}">That's wrong, put it back</button></p>` : ""}
-    <div class="row"><button class="btn go" data-do="appstage" data-id="${a.id}">Something happened</button><button class="btn" data-do="appnote" data-id="${a.id}">Add a note</button>${isOver(a) ? "" : `<button class="btn" data-do="appnudge" data-id="${a.id}">Write to them</button>`}<a class="btn bare" href="#/jobs/${a.job}">See the job</a></div>
+    <div class="row">${stepButton(a).replace('"btn"', '"btn go"')}<button class="btn ${stepButton(a) ? "" : "go"}" data-do="appstage" data-id="${a.id}">Something happened</button><button class="btn" data-do="appnote" data-id="${a.id}">Add a note</button>${isOver(a) ? "" : `<button class="btn" data-do="appnudge" data-id="${a.id}">Write to them</button>`}<a class="btn bare" href="#/jobs/${a.job}">See the job</a></div>
     ${more ? restOfApplication(a, more) : `<p class="fetching soft">Fetching the rest</p>`}</section></div>`;
 }
 function restOfApplication(a, more) {
   const items = more.requests.map(itemOf),
     form = items.find((x) => isApp(x) && x.state === "done") || items.find(isApp),
-    letters = items.filter((x) => !isApp(x));
-  return `<section><h2>What happened</h2><ul class="rows">${more.history.map(eventRow).join("")}${more.history.some((item) => item.stage === "applied") || !a.sentAt ? "" : `<li class="it"><div><b>${sentWords(a)}</b></div></li>`}</ul></section>
+    letters = items.filter((x) => !isApp(x)),
+    newest = more.history.filter((item) => item.kind !== "app_note").sort((x, y) => y.id - x.id)[0];
+  return `<section><h2>What happened</h2><ul class="rows">${more.history.map((item) => eventRow(item, item === newest)).join("")}${more.history.some((item) => item.stage === "applied") || !a.sentAt ? "" : `<li class="it"><div><b>${sentWords(a)}</b></div></li>`}</ul></section>
     <section><h2>What was sent</h2>${sentParts(a, form)}</section>
     ${letters.length ? `<section><h2>Notes and emails about it</h2><ul class="rows">${letters.map((x) => `<li class="it"><div><b><a href="#/approve/${x.id}">${esc(nameOf(x))}</a></b><p class="small soft">${kindName(x)}, ${standsAt(x)}</p></div></li>`).join("")}</ul></section>` : ""}
     <section><h2>People there</h2>${more.people.length ? `<ul class="rows">${more.people.map(personThere).join("")}</ul>` : `<p class="soft">I don't know anyone there yet. <button class="link" data-do="findref" data-id="${a.job}">Find someone</button></p>`}</section>`;
@@ -261,11 +266,11 @@ const personThere = (p) =>
 /* the thread in Gmail, in the account I read */
 const mailLink = (mail) =>
   `https://mail.google.com/mail/?authuser=${encodeURIComponent(KB.state.google?.email || "")}#all/${encodeURIComponent(mail.thread)}`;
-function eventRow(item) {
+function eventRow(item, newest) {
   const isNote = item.kind === "app_note",
     title = isNote ? esc(item.note) : `${esc(happened(item))}${item.when ? `, ${dayName(item.when)}` : ""}`;
   const said = [longAgo(item.at), isNote && item.from === "person" ? "your note" : KNOWN_FROM[item.from]].filter(Boolean).join(", ");
-  return `<li class="it"><div><b>${title}</b>${!isNote && item.note ? `<p>${esc(item.note)}</p>` : ""}<p class="small soft">${said}${item.mail ? `. <a href="${esc(mailLink(item.mail))}" target="_blank" rel="noreferrer">Read the email</a>` : ""}</p></div>${isNote ? `<button class="btn bare" data-do="appundo" data-event="${item.id}">Remove</button>` : ""}</li>`;
+  return `<li class="it"><div><b>${title}</b>${!isNote && item.note ? `<p>${esc(item.note)}</p>` : ""}<p class="small soft">${said}${item.mail ? `. <a href="${esc(mailLink(item.mail))}" target="_blank" rel="noreferrer">Read the email</a>` : ""}</p></div>${isNote ? `<button class="btn bare" data-do="appundo" data-event="${item.id}">Remove</button>` : newest && item.talk && item.can_undo ? `<button class="btn bare" data-do="appundo" data-event="${item.id}">Take it back</button>` : ""}</li>`;
 }
 function sentParts(a, x) {
   if (!x)
@@ -282,7 +287,7 @@ function comingUp() {
       .sort((a, b) => urgency(a) - urgency(b)),
     open_ = all.filter((a) => !isOver(a) && !["yes", "preparing"].includes(a.stage)).length;
   const row = (a) =>
-    `<li class="it"><div><b class="due">${nextWords(a)}</b><br><a href="${wayTo(a)}">${esc(a.title)}${a.company ? `, ${esc(a.company)}` : ""}</a></div>${a.next?.what === "how_was_it" ? `<button class="btn" data-do="appstage" data-id="${a.id}">Say how it went</button>` : ""}</li>`;
+    `<li class="it"><div><b class="due">${nextWords(a)}</b><br><a href="${wayTo(a)}">${esc(a.title)}${a.company ? `, ${esc(a.company)}` : ""}</a></div>${stepButton(a)}</li>`;
   return `<section class="card coming"><div class="between"><h2>${soon.length ? "Coming up" : "Your applications"}</h2><a href="#/applied">${soon.length ? "All applications" : "See them all"}</a></div>
     ${soon.length ? `<ul class="rows">${soon.slice(0, 5).map(row).join("")}</ul>` : ""}<p class="soft">${open_ ? `${plural(open_, "application")} still open.` : "None is open right now."} <button class="link" data-do="appadd">I applied elsewhere</button></p></section>`;
 }

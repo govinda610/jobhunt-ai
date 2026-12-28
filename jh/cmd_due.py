@@ -5,11 +5,13 @@ import shlex
 import subprocess
 from datetime import timedelta
 
-from jh import remote
+from jh import applications, remote, rounds
+from jh import jobs_store as store
 from jh.applications import CLOSED, until
 from jh.shared import UsageError, open_db, require_workspace
 from jh.timeutil import iso, utc_now
 
+BRIEF_HOURS = 36  # looked at every evening: the talks of the next day, and a day more for one early the morning after
 DEFAULT_WAKE_COMMAND = "pots wake --from jh-due --note"
 SUMMARY_WORDS = {
     "follow_ups": ("follow-up", "follow-ups"),
@@ -79,9 +81,23 @@ def run_wake(summary):
         raise UsageError(f"wake command exited {completed.returncode}: {completed.stderr.strip()}")
 
 
+def briefs(home, now):
+    """Talks in the next hours that have no page to read before them yet (interview-offer skill, section A)."""
+    with open_db(home) as conn:
+        soon = [row for row in application_rows(conn, "interview_at", iso(now + timedelta(hours=BRIEF_HOURS))) if until(row["due_at"]) >= iso(now)]
+        rows = [{**row, "round": rounds.current(home, store.get_row(conn, "applications", row["application_id"], "application"), applications.history(conn, row["application_id"]), now)} for row in soon]
+    return [row for row in rows if not row["round"]["brief"]]
+
+
 def cmd_due(args):
     home = require_workspace(args)
     now = utc_now()
+    if args.briefs:
+        rows = briefs(home, now)
+        if args.wake and rows:
+            which = "; ".join(f"application {row['application_id']}, {row['title']} at {row['company']}, {row['due_at']}" for row in rows)
+            run_wake(f"No brief yet for {which}. Load the interview-offer skill and do its section A for each now")
+        return {"briefs": rows, "count": len(rows)}
     with open_db(home) as conn:
         result = {
             "follow_ups": application_rows(conn, "next_action_at", iso(now)),
@@ -105,4 +121,5 @@ def cmd_due(args):
 def register(commands, common):
     due = commands.add_parser("due", parents=[common], help="follow-ups, assessments, interviews, offers, proposals, people, invoices")
     due.add_argument("--wake", action="store_true", help="wake the bot once if anything is due")
+    due.add_argument("--briefs", action="store_true", help="only the interviews of the next day that have no brief yet")
     due.set_defaults(handler=cmd_due)

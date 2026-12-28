@@ -66,8 +66,11 @@ def per_lane(items):
 
 
 def whole_plan(home, search):
-    """The searches for this person: their target companies, then the ones they watch and the employers ws can read whole."""
-    return searches.plan(search, companies_of(home, "target"), [*companies_of(home, "watching"), *searches.known_boards()])
+    """The searches for this person: their target companies, then the ones they watch and the employers ws can read whole.
+    A company they never want to see is not read."""
+    with open_db(home) as conn:
+        never = {store.name_key(row["name"]) for row in conn.execute("SELECT name FROM companies WHERE never")}
+    return searches.plan(search, [name for name in companies_of(home, "target") if store.name_key(name) not in never], [name for name in (*companies_of(home, "watching"), *searches.known_boards()) if store.name_key(name) not in never])
 
 
 def companies_of(home, tier):

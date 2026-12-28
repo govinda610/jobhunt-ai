@@ -44,13 +44,14 @@ def points(reasons, part):
 
 
 class ExclusionTests(unittest.TestCase):
-    """Only a gone posting or a job judged irrelevant is excluded; everything else only moves a job down."""
+    """Only a gone posting, a job judged irrelevant and a company never to show are excluded; everything else only moves a job down."""
     CASES = [
         ("the posting is closed", job(freshness="closed"), search(), True),
         ("the posting is probably gone", job(freshness="likely_closed"), search(), True),
         ("judged irrelevant: work 0/5", job(work_fit=0, goal_fit=3), search(), True),
         ("work 1/5 is weak, not irrelevant", job(work_fit=1, goal_fit=1), search(), False),
         ("a dealbreaker word", job(title="Night shift analyst"), search(dealbreakers=["night shift"]), False),
+        ("a company they never want to see", job(company_never=1), search(), True),
         ("company on the avoid list", job(company_tier="avoid"), search(), False),
         ("country outside the list, not remote", job(country="USA"), search(remote_ok=False), False),
         ("pay below the floor", job(comp_max=1200000, comp_currency="INR"), search(comp_floor=1500000), False),

@@ -184,6 +184,20 @@ class SweepTests(SweepCase):
         self.assertEqual(set(jobs[0]["sources"].split(",")), {"linkedin_guest", "naukri"})
         self.assertIsNotNone(jobs[0]["fit"])
 
+    def test_a_company_they_never_want_to_see_is_not_read_and_its_jobs_never_show(self):
+        (self.fake / "boards.txt").write_text("Acme\nGlobex\n")
+        self.jh("company", "add", "Acme", "--tier", "target")
+        self.jh("company", "set", "Acme", "never=1")
+        self.board("linkedin_guest", ["AI Engineer"], company="Acme Pvt Ltd")
+        with mock.patch.dict(os.environ, {"JH_KNOWN_BOARDS": str(self.fake / "boards.txt")}):
+            plan = [item.company for item in cmd_sweep.whole_plan(self.home, prefs.scoring(prefs.load(self.home))) if item.company]
+        self.assertEqual(plan, ["Globex"])
+        self.jh("sweep", "--lane", "linkedin")
+        self.assertEqual([job["fit"] for job in self.sql("SELECT fit FROM jobs")], [0])
+        self.jh("company", "set", "Acme", "never=0")
+        self.assertGreater(self.sql("SELECT fit FROM jobs")[0]["fit"], 0)
+        self.assertIn("company: Acme", [item.name for item in cmd_sweep.whole_plan(self.home, prefs.scoring(prefs.load(self.home)))])
+
     def test_a_full_page_is_followed_by_the_next(self):
         self.board("naukri", [f"AI Engineer {n}" for n in range(20)])  # Naukri shows 20 a page
         (self.fake / "naukri.2").write_text(rows("naukri", ["Lead AI Engineer"]).replace("naukri.test/0", "naukri.test/behind"))

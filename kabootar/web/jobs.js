@@ -525,7 +525,7 @@ function jobView(job) {
     job.rating ||
     (unchecked(job) ? "Not looked up yet" : "No rating found");
   return `<header class="label ${colour(job.company)}"><a class="btn bare only-p tojobs" href="#/jobs">${icon("back")}Jobs</a>
-      <div class="head"><div class="names"><h1>${esc(job.title)}</h1><p>${esc(job.company)}, ${esc(job.where)}${job.also?.length ? `, also ${esc(job.also.join(", "))}` : ""}${job.remote && !AT_HOME.test(job.where) ? ". Remote is fine" : ""}</p></div><p class="big" aria-label="Fit ${job.fit} out of 100">${job.fit}<small>fit of 100</small></p></div>
+      <div class="head"><div class="names"><h1>${esc(job.title)}</h1><p>${companyLink(job)}, ${esc(job.where)}${job.also?.length ? `, also ${esc(job.also.join(", "))}` : ""}${job.remote && !AT_HOME.test(job.where) ? ". Remote is fine" : ""}</p></div><p class="big" aria-label="Fit ${job.fit} out of 100">${job.fit}<small>fit of 100</small></p></div>
       <div class="acts not-p">${jobButtons(job)}</div></header>
     <div class="body">
     ${job.problem ? `<p class="note">I couldn't read its page: ${esc(job.problem)}.</p>` : ""}

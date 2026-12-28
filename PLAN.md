@@ -244,10 +244,14 @@ jh app new|add|stage|note|undo|show|list  the applications: each stage with its 
                                          `add` is one the person sent elsewhere; `undo` takes a wrong reading back
 jh mail --wake                           records the plain mails of boards and application systems ("we got it", "it was viewed") without a model
                                          (jh/mailstatus.py), and wakes the bot for the other mails about work
-jh due [--wake]                          follow-ups, assessments, interviews, offer deadlines, people to get back to, nudges due today
+jh app debrief ID --went --next          how a round went: debrief-round-N.md, and the application moved on (jh/rounds.py)
+jh due [--wake | --briefs --wake]                          follow-ups, assessments, interviews, offer deadlines, people to get back to, nudges due today
 jh contact add|import|find|path JOB      people; import = LinkedIn export + Google contacts; path = best people for a job
 jh gig ...                               freelance pipeline incl. invoice fields and payment status
-jh comp FILE|ARGS [--country X]          CTC -> year-1 cash, steady cash, in-hand monthly (India new regime; abroad: net)
+jh comp ARGS [--country X --state S --status married]   pay -> in hand a year and a month (jh/netpay.py): India's new regime; abroad only the
+                                         countries in jh/net_pay_rules.toml, each read on the authority's page and tested against its own examples
+jh week                                  the last seven days in numbers: what came back, where jobs came from, the review's proposals
+jh offer set|present|list                each offer's terms and the present pay, side by side (jh/offers.py); the person's corrections stay
 jh claims FILE                           every number, date, title, employer, degree, cert in a draft must exist in the
                                          master CV; prints the ones that don't
 jh pdfcheck PDF                          text layer extracts, page count, contact details present
@@ -280,7 +284,7 @@ in the weekly-review skill.
   employee rating, the agent's culture and outlook judgments (`jh company set culture= outlook=`), x0.6 for agencies.
   Places are valued by `[places]` (country code -> 0-1); a remote job open only to one country counts as that
   country (`remote_scope`). Since 21 Dec: nothing is excluded but a closed/gone posting or a job judged irrelevant
-  (work 0); the avoid list and dealbreakers halve the fit, pay under the floor earns no pay points. Employee ratings:
+  (work 0); a company they never want to see (tier avoid) has fit 0 everywhere and its site is not read; dealbreakers halve the fit; pay under the floor earns no pay points. Employee ratings:
   one row per review source (`company_ratings`), combined 1:1, each a Bayesian average toward `rating_prior` with
   `rating_strength`, narrowed to reviewers in the job's country, city, role and recent months (`jh/ratings.py`);
   the agent marks a source that describes another company `--wrong`. Any change to preferences or synonyms rescores every job (`meta.scored_with`).
@@ -297,7 +301,8 @@ in the weekly-review skill.
 - **CTC (India):** fixed, variable with payout likelihood, joining bonus, ESOP discounted, retention, EPF (wage
   ceiling), gratuity (4.81% of basic), notice buyout, bond. Tax slabs, standard deduction and the EPF ceiling live
   in a yearly rules file checked against official sources each April, never hard-coded. Abroad:
-  gross -> net with that country's tax and cost-of-living notes (UAE, Singapore, UK, US first).
+  gross -> net with that country's tax (`jh/net_pay_rules.toml`, each tested against its own tax authority: UAE, Singapore, UK, Germany,
+  Japan (Tokyo), Zurich, US federal with Texas, Washington, California, New York and New York City) and cost-of-living notes. A place nobody checked is refused.
 
 
 ## 6. Skills (14 playbooks, no overlaps)
@@ -343,6 +348,7 @@ cheap model (`--model`), the main bot on a strong one. Times are converted to th
 | network | 09:30, 16:30 | `--child` (people skill, network routine) | something needs the person beyond their yes |
 | recheck | daily 05:00 | `--run "jh verify --due"` | a shortlisted or applied job closed since it was found |
 | due | daily 09:30 | `--run "jh due --wake"` | follow-ups, assessments, offer deadlines |
+| interview-brief | 07:00, 18:00 | `--run "jh due --briefs --wake"` | an interview in the next 36 hours has no brief yet |
 | morning-brief | daily 08:30 | `--note` | always: 5 jobs worth acting on (each with its people path; count set in preferences), people actions, approvals, today's interviews |
 | digest | daily 19:00 | `--note` | always: 5-line summary + approvals waiting |
 | gigs | 09:00, 18:00 | `--child` (freelance skill, steps 1 and 2) | a gig worth a proposal; stops at once without a freelance appetite |
@@ -686,7 +692,7 @@ plus custom pages the agent writes for one-off needs (a relocation comparison, a
 (approve, choose, comment) wake the bot immediately.
 
 **Now also: the app, Kabootar** (`kabootar/`, 2026-12-27). A pigeon carries your letters, and nothing flies without your yes. Installable
-on phone, tablet and laptop. Pages: Today, Jobs, Applied (every application: what needs the person first, then by stage; on a phone it opens from Today), People (each with a page of their own), Approve, Documents, Chat (the same conversation as Telegram), settings. Everything the bot
+on phone, tablet and laptop. Pages: Today, Jobs, Applied (every application: what needs the person first, then by stage; on a phone it opens from Today), People (each with a page of their own), a page for each company (`company.py`: the card, ratings, pay, people, jobs; Follow and Never show me set its tier), a page for each interview (`interview.py`: the brief, then "How did it go?"), the offers side by side with present pay (`offers.js`), the week in numbers (`week.js`; from Today on Sundays, from Applications always) with the weekly review's one or two proposals, Approve (an application says beside the button when a fact in its resume isn't in the usual one, and shows old and new: `changes.js`), Documents, Chat (the same conversation as Telegram), settings. Everything the bot
 wrote can be corrected where it is shown. Sign-in: email and password, Google, Telegram; people come in by invite, and their account, browser
 and bot are made by `deploy/person.sh` in under a minute. The first visit is six questions, saved as they are answered.
 - `kabootar/` runs as its own Unix user: `web.py` (pages, API), `ledger.py` (approvals), `gate.py` (the bots' socket), `telegram.py`,

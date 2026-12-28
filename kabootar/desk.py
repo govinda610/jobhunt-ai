@@ -20,10 +20,10 @@ import uuid
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
-from jh import add_link, remote, vetting, wsparse
-from jh.shared import UsageError
+from jh import add_link, cmd_app, offers, remote, vetting, week, wsparse
+from jh.shared import UsageError, open_db
 from jh.timeutil import iso, utc_now
-from kabootar import words, workspace
+from kabootar import asks, company, interview, words, workspace
 from kabootar.gate import peer_user
 
 HOME = Path(os.environ["JH_HOME"]).resolve()
@@ -63,6 +63,8 @@ def bot_status():
 
 def change_application(asked):
     changed = workspace.change_application(HOME, asked)
+    if asked["act"] == "went" and asked["next"] not in ("no", "out"):
+        wake({"id": f"debrief-{changed['event']}", "note": asks.note(HOME, "debrief", int(asked["id"]))})
     if changed.get("unnamed"):  # they gave only the link: the bot reads the rest
         wake({"id": f"applied-{changed['id']}", "note": (
             f"[Kabootar app] The person applied to job {changed['job']} themselves and gave only its link (application {changed['id']}). Open the posting, then "
@@ -332,6 +334,35 @@ def wake(asked):
     return {}
 
 
+def ask_bot(asked):
+    """A button that gives the bot one piece of work (asks.py); pressed twice in an hour it is still one."""
+    what, number = str(asked["what"]), int(asked["id"])
+    return wake({"id": f"{what}-{number}-{int(time.time() // 3600)}", "note": asks.note(HOME, what, number, " ".join(str(asked.get("said") or "").split())[:300])})
+
+
+def change_offer(asked):
+    """What the person corrects in the figures of an offer, or of what they earn now."""
+    until = str(asked.get("until") or "")
+    with open_db(HOME) as conn:
+        if asked["id"] == "present":
+            offers.change_present(HOME, asked["changes"], "person")
+        else:
+            offers.change(conn, int(asked["id"]), asked["changes"], "person", cmd_app.moment(until) if until else None)
+        return offers.overview(conn, HOME)
+
+
+def last_week(asked):
+    found = week.week(HOME)
+    for source in found["sources"]:
+        source["name"] = workspace.SOURCE_NAMES.get(source["source"], workspace.cap(source["source"]))
+    return found
+
+
+def all_offers(asked):
+    with open_db(HOME) as conn:
+        return offers.overview(conn, HOME)
+
+
 def google(asked):
     """Keep the permission Google gave, where gws reads it."""
     folder = Path.home() / ".config" / "gws"
@@ -381,6 +412,9 @@ ROUTES = {
     "roles": lambda asked: {"roles": words.suggest_roles(str(asked.get("want") or "")[:1000], str(asked.get("now") or "")[:400], cv_text())},
     "application": lambda asked: workspace.application(HOME, int(asked["id"])), "app": change_application,
     "person": lambda asked: workspace.person(HOME, int(asked["id"])), "contact": lambda asked: workspace.change_contact(HOME, int(asked["id"]), asked),
+    "company": lambda asked: company.company(HOME, int(asked["id"])), "company/change": lambda asked: company.change(HOME, int(asked["id"]), asked["act"]), "askbot": ask_bot,
+    "week": last_week, "offers": all_offers, "offer/change": change_offer,
+    "round": lambda asked: interview.interview(HOME, int(asked["id"])),
     "network": lambda asked: workspace.network(HOME), "more": lambda asked: workspace.more(HOME, int(asked["id"])), "rest": lambda asked: workspace.rest(HOME, asked["pile"], asked.get("after")), "find": lambda asked: workspace.find(HOME, asked["words"], asked.get("filter")),
     "filter": lambda asked: workspace.filtered(HOME, asked["filter"], asked.get("skip") or {}),
     "job": lambda asked: workspace.mark_job(HOME, int(asked["id"]), asked["act"], str(asked.get("why") or "")[:200]),

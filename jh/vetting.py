@@ -39,7 +39,7 @@ def jobs_with_company(conn, where, params=(), brief=False):
     """Jobs as dicts, each with its company's columns as company_* and every review source's rating. `brief`: without the ratings,
     and with no more than a list shows (BRIEF)."""
     rows = conn.execute(
-        f"""SELECT {BRIEF if brief else "j.*"}, c.name AS company, c.tier AS company_tier, c.employer_type, c.rating AS company_rating,
+        f"""SELECT {BRIEF if brief else "j.*"}, c.name AS company, c.tier AS company_tier, c.never AS company_never, c.employer_type, c.rating AS company_rating,
                   c.rating_reviews AS company_reviews, c.culture AS company_culture, c.outlook AS company_outlook,
                   c.rated_at AS company_rated_at, c.intel_at AS company_intel_at, c.intel_note AS company_intel
            FROM jobs j LEFT JOIN companies c ON c.id = j.company_id WHERE {where}""",

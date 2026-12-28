@@ -46,6 +46,8 @@ asking, and how many a day, only they change, in the app.
    18). Put it in the summary as a proposal.
 8. **Changes are asked in the chat.** For a change to searches or weights: say in one line what it is now, what you would make it and why (the block and its
    numbers), and ask. On a yes, edit `profile/preferences.toml`, read the line back, and say it is done.
+   The person sees the week's numbers (`jh week --json`, the page `#/week`), not your tables. Section 8 of the review is what the page
+   adds: one or two proposals, each `1. QUESTION? Why: NUMBERS` on one line. Their Yes or No comes in the chat; act on it as above.
 9. **Write the review** from `templates/review-outline.md` to `out/weekly/review-DATE.md`, then send the decision-first summary to the person.
 
 ## Approvals

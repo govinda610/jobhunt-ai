@@ -15,7 +15,7 @@ from datetime import timedelta
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from jh import applications, cdp, cmd_app, cmd_network, cmd_people, prefs, remote, resume, score, templating, vetting
+from jh import applications, cdp, cmd_app, cmd_network, cmd_people, prefs, remote, resume, rounds, score, templating, vetting
 from jh import jobs_store as jobs_store
 from jh.shared import UsageError, open_db
 from jh.timeutil import iso, utc_now
@@ -82,7 +82,7 @@ KEPT_SECONDS = 600  # what the rounds change shows after this at the latest, as 
 
 
 def piles(home, now, without=()):
-    """Every open job in its pile, in order. One row for the same title at one company in several cities, except where it passed.
+    """Every open job in its pile, in order; none of a company they never want to see. One row for the same title at one company in several cities, except where it passed.
     Made once for as long as nothing changed (`jobs_stamp`): with 15,000 jobs it takes a second."""
     without = frozenset(without)
     with KEEPING:  # one at a time: whoever comes second finds them made
@@ -94,7 +94,7 @@ def piles(home, now, without=()):
         if without not in KEPT["piles"]:
             every = {"passed": [], "found": [], "out": []}
             for job in KEPT["jobs"]:
-                if job["id"] not in without:
+                if job["id"] not in without and not job["company_never"]:
                     every[pile_of(job)].append(job)
             every["out"].sort(key=place_in("out"))
             if len(KEPT["piles"]) > 1:
@@ -172,6 +172,7 @@ def jobs(home, wanted):
     with open_db(home) as conn:
         ids = ", ".join(str(int(job_id)) for job_id in sorted({*wanted, *own_jobs(conn)}))
         others = [with_gaps(job, now) for job in vetting.jobs_with_company(conn, f"j.id IN ({ids})", brief=True)]
+        others = [job for job in others if not job["company_never"] or job["id"] in wanted]
         every, people = piles(home, now, {job["id"] for job in others}), People(conn, prefs.scoring(prefs.load(home)))
         choices = {name: tops(every, of) for name, of in (("place", towns_of), ("company", lambda job: [job["company"]]), ("source", sources_of))}
         rows = [row for pile in ("passed", "found") for row in (pile_row(conn, people, job, pile) for job in every[pile][:MOST_ROWS])]
@@ -274,7 +275,7 @@ class People:
 
 
 def person_row(row):
-    return {"id": row["id"], "name": row["name"], "title": row["title"] or "", "kind": row["kind"] or "", "company": row["company"],
+    return {"id": row["id"], "name": row["name"], "title": row["title"] or "", "kind": row["kind"] or "", "company": row["company"], "companyId": row["company_id"],
             "connected": row["connected"], "asOf": row["connected_as_of"], "url": row["profile_url"], "never": bool(row["do_not_contact"])}
 
 
@@ -339,7 +340,7 @@ def network(home):
     since = iso(utc_now() - timedelta(days=cmd_network.POST_DAYS))
     with open_db(home) as conn:
         found = conn.execute("""SELECT j.id, j.title, j.fit, j.location, j.description, j.canonical_url, j.first_seen, c.name AS company FROM jobs j LEFT JOIN companies c ON c.id = j.company_id
-                                WHERE j.sources LIKE '%linkedin-post%' AND j.first_seen > ? AND j.label IS NOT -1 ORDER BY j.first_seen DESC LIMIT 80""", (since,)).fetchall()
+                                WHERE j.sources LIKE '%linkedin-post%' AND j.first_seen > ? AND j.label IS NOT -1 AND c.never IS NOT 1 ORDER BY j.first_seen DESC LIMIT 80""", (since,)).fetchall()
         posts = []
         for job in found:
             text, _, writer = (job["description"] or "").partition("\n\nPosted by ")
@@ -399,7 +400,7 @@ def job_row(conn, people, job, ready):
     text, years = asked_years(job)
     application = people.applications.get(job["id"])
     return {
-        "id": job["id"], "title": job["title"], "company": job["company"] or "Unknown company", "where": job["location"] or "Place not stated", "pay": job["comp_text"], "fit": job["fit"] or 0,
+        "id": job["id"], "title": job["title"], "company": job["company"] or "Unknown company", "companyId": job["company_id"], "where": job["location"] or "Place not stated", "pay": job["comp_text"], "fit": job["fit"] or 0,
         "asks": text, "asksN": years, "url": job["employer_url"] or job["canonical_url"], "checked": job["verified_at"] if job["freshness"] == "verified_open" else None, "sources": sources_of(job),
         "postedAt": job["posted_at"], "remote": is_remote(job), "towns": towns_of(job), "payTop": score.pay_in_floor_currency(job, people.search), "rating": job["company_rating"], "ready": ready, "left": still_left(job["missing"]), "seenAt": job["first_seen"], "passedAt": job["judged_at"] if ready else None,
         "saved": job["status"] == "shortlisted", "no": job["label"] == -1, "stage": application and application["stage"], "stageAt": application and application["updated_at"],
@@ -440,7 +441,9 @@ def change_application(home, asked):
         elif act == "note" and note:
             changed = applications.note(conn, app_id, note)
         elif act == "undo":
-            changed = applications.undo(conn, int(asked["event"]))
+            changed = rounds.take_back(home, applications.undo(conn, int(asked["event"])))
+        elif act == "went":
+            changed = rounds.debrief(conn, home, app_id, asked["went"], asked["next"], when=when, said=str(asked.get("said") or "")[:8000])
         elif act == "sent":
             changed = applications.sent(conn, int(asked["job"]), "person")
         elif act == "add":

@@ -15,4 +15,4 @@ jh = "jh.cli:main"
 packages = ["jh"]
 
 [tool.setuptools.package-data]
-jh = ["known_boards.txt", "resume_templates/*", "resume_templates/*/*"]
+jh = ["known_boards.txt", "net_pay_rules.toml", "zurich_tax_2026.txt", "resume_templates/*", "resume_templates/*/*"]
