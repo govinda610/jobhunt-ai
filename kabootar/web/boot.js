@@ -2,7 +2,7 @@
 /* The city first, then everything the app shows, then the app. Nothing personal is in the files themselves. */
 window.KB = { state: {} };
 const CITY_FILES = ["base", "art", "city", "birds", "intro"],
-  APP_FILES = ["data", "docs", "pages", "jobs", "people", "person", "applied", "company", "interview", "offers", "week", "talk", "ask", "browse", "me", "setup", "events"];
+  APP_FILES = ["data", "docs", "pages", "jobs", "people", "person", "applied", "company", "interview", "offers", "week", "changes", "talk", "ask", "browse", "me", "setup", "events"];
 
 function load_(names) {
   const last = names.map((name) => {

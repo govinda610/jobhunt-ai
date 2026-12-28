@@ -212,6 +212,7 @@ const DO = {
   ...INTERVIEW_DO,
   ...OFFERS_DO,
   ...WEEK_DO,
+  ...CHANGES_DO,
   night: () => (City.sky(City.dark ? "day" : "night"), nav()),
   places,
   find,
@@ -597,7 +598,7 @@ document.addEventListener("input", (e) => {
     const n = gaps(app).length;
     if (!old(app)) {
       $('[data-do="yes"]').disabled = !!n;
-      $("#gap").innerHTML = gapWords(n) + oddOf(app);
+      $("#gap").innerHTML = gapWords(n) + oddOf(app) + changedWords(app);
     }
     box.classList.toggle("need", !t.value.trim() && !field.optional);
     $(".from", box).innerHTML = fromLine(app, field);

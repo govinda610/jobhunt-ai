@@ -147,6 +147,20 @@ REVIEW = """# Weekly review
 """
 
 
+def tailored(content):
+    """The resume as the bot fits it to a logistics job: other words, one line left out, and one figure nobody ever gave it, to be caught."""
+    content = json.loads(json.dumps(content))
+    if len(content.get("work", [])) < 3:
+        return content
+    content["basics"]["summary"] = "Machine learning engineer with 7 years building **forecasting and reporting systems** for logistics, retail and payments, from data pipelines to monitored services."
+    newest, middle, first = (job["highlights"] for job in content["work"][:3])
+    newest[3] = "Led a team of **six engineers** that moved 12 models to a shared feature store."
+    middle.pop(2)
+    first.insert(0, first.pop(1))
+    content["skills"][2]["keywords"].append("Tableau")
+    return content
+
+
 def settle(workspace):
     (workspace / "out" / "weekly").mkdir(parents=True, exist_ok=True)
     (workspace / "out" / "weekly" / f"review-{day(days=1)}.md").write_text(REVIEW)

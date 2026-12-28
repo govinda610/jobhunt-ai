@@ -566,7 +566,7 @@ def application(person, workspace, job_id):
     folder.mkdir(parents=True, exist_ok=True)
     resume = workspace / "profile" / "resume" / "main.json"
     content = json.loads(resume.read_text()) if resume.exists() else json.loads((REPO / "jh" / "resume_templates" / "sample.json").read_text())
-    (folder / "resume.json").write_text(json.dumps(content, indent=1))
+    (folder / "resume.json").write_text(json.dumps(demo_later.tailored(content), indent=1))
     me = content["basics"]
     (folder / "letter.md").write_text(f"Dear hiring team,\n\nI'd like to be your {job['title']}. For the last years I have turned messy exports into numbers people act on.\n\nYour posting asks for clear writing. I explain one finding a week to people who don't like spreadsheets, and they come back for more.\n\nRegards,\n{me['name']}\n")
     form = {"url": job["url"], "template": "modern", "resume": f"out/job-{job_id}/resume.json", "letter": f"out/job-{job_id}/letter.md", "fields": [
