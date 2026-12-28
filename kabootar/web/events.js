@@ -390,7 +390,7 @@ const DO = {
     send(chat, `Sign me in to ${SITES[site]}, please.`);
     go(`#/chat/${chat}`);
   },
-  signout: () => api("signout", {}).then(() => location.replace("/in")),
+  signout: () => api("signout", {}).then(async () => (await Last.forget(), location.replace("/in"))),
   "signout-others": () =>
     api("signout/others", {}).then(
       () => toast("Every other device is signed out."),

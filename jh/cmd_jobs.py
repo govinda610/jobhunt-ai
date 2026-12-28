@@ -3,7 +3,7 @@
 from datetime import timedelta
 from pathlib import Path
 
-from jh import act, vetting
+from jh import act, vetting, wsparse
 from jh.add_link import add_link, job_link
 from jh import jobs_store as store
 from jh import prefs as preferences
@@ -191,6 +191,7 @@ def job_add(args):
     fields = parse_dates(chosen(args, JOB_FIELDS), ("posted_at",))
     if args.description_file:
         fields["description"] = read_description(args.description_file)
+        fields.setdefault("exp_text", wsparse.years_asked(fields["description"]))
     home = require_workspace(args)
     if not args.title and job_link(args.url):  # only a link: a job that isn't here yet is read from its page
         found = add_link(home, args.url, utc_now(), source=args.source)

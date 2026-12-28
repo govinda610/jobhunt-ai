@@ -131,8 +131,9 @@ function take(all) {
 }
 
 /* Fetch it all again: something changed on the server, or an answer said so. */
-async function refresh() {
-  const all = await api("all");
+async function refresh(all) {
+  all ??= await api("all");
+  Last.keep({ ...all, state: KB.state });
   take(all);
   if (typeof relink === "function") relink();
 }

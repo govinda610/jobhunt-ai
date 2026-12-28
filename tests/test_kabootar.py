@@ -687,6 +687,13 @@ class DeskTests(Base):
         self.assertEqual((found["id"], found["known"]), (job, True))
         self.assertIn("whole link", self.post("add", {"url": "moths"}, who)[1]["error"])
 
+    def test_each_version_of_the_files_has_its_own_address(self):
+        who = self.signed_in()
+        version = web.build()
+        self.assertEqual(self.http("GET", "/api/all", cookies=who[0])[1]["build"], version)
+        for asked, kept in ((f"/base.js?v={version}", "immutable"), ("/base.js?v=older", "no-cache"), ("/base.js", "no-cache")):
+            self.assertIn(kept, self.http("GET", asked)[1].headers["Cache-Control"])
+
     def test_a_job_shared_from_another_app(self):
         for cookies, start in ((self.signed_in()[0], "/#/add/"), ({}, "/in#/add/")):
             status, answer = self.http("GET", "/share?text=Look+https%3A%2F%2Fa.example%2F1", cookies=cookies)

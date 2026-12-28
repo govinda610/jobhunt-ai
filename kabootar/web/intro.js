@@ -63,5 +63,5 @@ const Intro = (() => {
     $("#opening")?.remove();
     City.el.style.removeProperty("--pace");
   }
-  return { play, end, done };
+  return { play, end, done, skip: () => over() };
 })();

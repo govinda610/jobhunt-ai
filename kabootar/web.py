@@ -35,6 +35,11 @@ mimetypes.add_type("font/woff2", ".woff2")
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 
+def build():
+    """Which version of the app's files is on the disk."""
+    return signin.digest("".join(f"{file.name}{file.stat().st_mtime_ns}" for file in sorted(PAGES.iterdir()) if file.suffix in (".js", ".css", ".html")))[:10]
+
+
 class Refuse(Exception):
     def __init__(self, status, text):
         super().__init__(text)
@@ -165,18 +170,24 @@ class Web(BaseHTTPRequestHandler):
             return self.from_google(query)
         if path.startswith("/api/"):
             return self.api_get(path[5:], query)
-        return self.file(path)
+        return self.file(path, query.get("v"))
 
     def page(self, name):
-        self.reply(200, (PAGES / name).read_bytes(), "text/html; charset=utf-8", "no-cache")
+        text = (PAGES / name).read_text(encoding="utf-8")
+        if name == "app.html":  # each version of the app's files has its own address, so a device can keep them (web/worker.js)
+            version = build()
+            text = re.sub(r'(?<=="/)([\w-]+\.(?:css|js))(?=")', rf"\1?v={version}", text).replace("<html ", f'<html data-build="{version}" ', 1)
+        self.reply(200, text.encode(), "text/html; charset=utf-8", "no-cache")
 
-    def file(self, path):
+    def file(self, path, version=None):
         full = (PAGES / path.lstrip("/")).resolve()
         if not re.fullmatch(r"/[\w./-]+\.\w+", path) or path.endswith(".html") or not full.is_relative_to(PAGES.resolve()) or not full.is_file():
             return self.reply(404, b"Not found", "text/plain")
         stat = full.stat()
         tag = f'"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
         cache = "public, max-age=604800" if path.startswith(("/img/", "/fonts/")) else "no-cache"
+        if version and version == build():
+            cache = "public, max-age=31536000, immutable"
         if self.headers.get("If-None-Match") == tag:
             return self.reply(304, b"", "text/plain", cache, ETag=tag)
         self.reply(200, full.read_bytes(), mimetypes.guess_type(full.name)[0] or "application/octet-stream", cache, ETag=tag)
@@ -319,7 +330,7 @@ class Web(BaseHTTPRequestHandler):
         mine = {"me": {"id": person, "name": row["name"], "owner": bool(row["owner"]), "state": row["state"], "problem": row["problem"], "csrf": session["csrf"],
                        "logins": [{"kind": login["kind"], "label": login["label"]} for login in store.every("SELECT kind, label FROM logins WHERE person = ?", person)],
                        "telegram": bool(store.one("SELECT 1 FROM telegram_links WHERE person = ? AND chat IS NOT NULL", person)), "policy": ledger.policy(person)},
-                "state": store.get_state(person), "push": push.public_key(), "ways": {"google": bool(signin.google_client()), "telegram": self.hub.telegram.name if self.hub.telegram else None}}
+                "build": build(), "state": store.get_state(person), "push": push.public_key(), "ways": {"google": bool(signin.google_client()), "telegram": self.hub.telegram.name if self.hub.telegram else None}}
         if row["owner"]:
             mine["people"] = [{"id": other["id"], "name": other["name"], "state": other["state"]} for other in store.people() if other["id"] != person]
         if row["state"] == "new":

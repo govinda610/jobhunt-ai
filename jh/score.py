@@ -70,7 +70,8 @@ def missing(job, now):
     company's rated_at, culture and outlook as company_rated_at, company_culture, company_outlook."""
     gaps = []
     enough = POST_DESCRIPTION if job.get("verified_where") == "post" else READY_DESCRIPTION
-    if not job.get("vetted_at") or len(job.get("description") or "") < enough:
+    length = job["words"] if "words" in job else len(job.get("description") or "")  # a list has the length alone (vetting.BRIEF)
+    if not job.get("vetted_at") or length < enough:
         gaps.append("the full posting read (jh vet)")
     checked = job.get("verified_at")
     if job.get("freshness") != "verified_open" or not checked or now - parse(checked) > timedelta(hours=READY_HOURS):

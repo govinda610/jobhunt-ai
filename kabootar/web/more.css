@@ -146,3 +146,20 @@ main:focus { outline: none; } .two > :only-child { grid-column: 1 / -1; } .bye p
   padding: 12px 0 calc(14px + env(safe-area-inset-bottom));
   background: var(--page);
 }
+
+/* without a line, or before the newest is here: from when this is, in one more line of the bar */
+#strip {
+  position: fixed;
+  z-index: 25;
+  top: calc(var(--bar) - 27px);
+  left: 50%;
+  translate: -50% 0;
+  margin: 0;
+  color: var(--on-sky);
+  font-size: 0.875rem;
+  line-height: 22px;
+  white-space: nowrap;
+}
+html.stale #nav .wrap {
+  padding-bottom: 26px;
+}

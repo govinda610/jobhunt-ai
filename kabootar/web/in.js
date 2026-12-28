@@ -80,6 +80,7 @@ document.addEventListener("click", (e) => {
   box.type = box.type === "password" ? "text" : "password";
   e.target.textContent = box.type === "password" ? "Show" : "Hide";
 });
+window.caches?.delete("kb-last").catch(() => {}); // nobody is signed in: nothing of theirs stays on this device
 if (location.hash.startsWith("#/add/")) sessionStorage.setItem("kb.add", location.hash); // a job was shared before they signed in: opened once they are
 City.start();
 City.go("today", true);
