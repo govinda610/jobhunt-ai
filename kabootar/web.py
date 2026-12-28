@@ -421,7 +421,7 @@ class Web(BaseHTTPRequestHandler):
             return store.set_person(person, state="ready")
         if path == "say" and asked.get("chat") == "telegram":
             return hub.say_in_telegram(person, str(asked.get("text") or "").strip()[:3500])
-        if path in ("say", "attach", "history", "found", "title", "more", "rest", "find", "network", "site", "upload", "ask", "roles", "job", "app", "settings", "company", "company/change", "askbot", "round", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/show", "doc/word"):
+        if path in ("say", "attach", "history", "found", "title", "more", "rest", "find", "network", "site", "upload", "ask", "roles", "job", "app", "settings", "company", "company/change", "askbot", "round", "offers", "offer/change", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/show", "doc/word"):
             return hub.desk(person, path, asked)
         raise Refuse(404, "no such thing")
 

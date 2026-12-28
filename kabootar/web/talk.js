@@ -224,6 +224,7 @@ function placeOf(hash) {
     return a ? [top === "round" ? "Interview" : "Application", `${a.title}, ${a.company || "company not known"}`, nextWords(a) || STAGE[a.stage]] : null;
   }
   if (top === "company" && id) return ["Company", D.jobs.find((job) => String(job.companyId) === id)?.company || COMPANY.get(id)?.name || "What I know about them", ""];
+  if (top === "offers") return ["Offers", "Side by side", "In hand a month, and the days that matter"];
   if (top === "people") return ["People", "Who to write to next", "And who posted an opening"];
   if (top === "browser") return ["Browser", "Your browser", "See it live, click and type in it"];
   return null;

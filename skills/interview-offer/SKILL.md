@@ -47,10 +47,13 @@ steps 9 and 10 are left.
 ### C. Offer: record, compare, verify the band
 11. Record the offer: `jh app stage APP_ID offer --when YYYY-MM-DD --note "fixed X, variable Y, joining Z"` (`--when`: the day it ends;
     `--mail MSG_ID` when it came by mail).
-12. Compare in-hand pay (India only; `jh comp` refuses other countries):
-    `jh comp --fixed FIXED --variable VARIABLE --payout PAYOUT --joining-bonus JB --esop-value V --esop-years Y --esop-discount D --json`.
-    Read `year1_cash`, `steady_cash` and `in_hand_monthly`. Add `--show-rules` to see the tax rules in use.
-    For an offer outside India, say that the in-hand figure is not computed; do not estimate it.
+12. Write its terms down, every one the letter or mail states, as yearly numbers in full:
+    `jh offer set APP_ID country=india currency=INR fixed=2400000 variable=200000 joining_bonus=150000 stock=600000 stock_years=4 start=YYYY-MM-DD notice_days=90 buyout=100000 [--until DAY] [--mail MSG_ID]`
+    (`payout=0.8` is the share of the variable that is usually paid, `stock_discount=0.5` how much of the stock to count; in the US also
+    `state=texas status=single|married`). Leave out what nobody said. What the person corrected in the app is refused, unless `--mail` names a newer mail.
+    What they earn now, in the same terms: `jh offer present fixed=... variable=... notice_days=...`.
+    `jh offer list --json` has all of them side by side, `net.in_hand_monthly` included; the person sees them at `[Your offers](#/offers)`.
+    Net pay is worked out for India and the countries in `jh comp --help`. `why_not` says when it isn't: then do not estimate it.
 13. Check the band: `ws jobs "ROLE" --company "NAME" --salary` (levels.fyi, AmbitionBox) and `pay/observations.jsonl`.
     Append every figure you see as one JSON line with its source, basis (`ctc`, `in_hand` or `net`) and date:
     `{"date": "YYYY-MM-DD", "role_family": "...", "company": "...", "city": "...", "figure": 0, "currency": "INR", "basis": "ctc", "source": "..."}`.
@@ -59,13 +62,14 @@ steps 9 and 10 are left.
 
 ### D. Negotiation
 15. Follow `templates/negotiation-script-outline.md`. Draft in voice, send to a reviewer child, run `jh claims`.
+    A button in the app (Ask for more, Ask for time) may have asked for it, with the person's own words: go by them, and say nothing in the chat.
 16. Propose: `jh act propose --kind negotiate --target app:APP_ID --summary "Counter on ROLE: ask X fixed, Y joining" --payload out/<application>/negotiation.txt --json`.
     Follow the approval flow in AGENTS.md. `negotiate` is never auto.
 17. On a yes (AGENTS rule 2): re-check the thread for a reply from the company, `jh act start EVENT_ID`, send the same file on
     the recruiter's thread (`gws gmail +reply --message-id MSG_ID --body "$(cat FILE)"`), then `jh act done EVENT_ID`.
 
 ### E. Pacing parallel processes and deadlines
-18. `jh app list --stage interview --json` and `jh app list --stage offer --json` show every live process. When one offer
+18. The person sees this in `#/offers` too, with a "Write to them" button for each. `jh app list --stage interview --json` and `jh app list --stage offer --json` show every live process. When one offer
     is in hand and others are pending, propose a request for each pending company's decision date (`email_send`,
     logistics only). Ask an extension only from the slow processes that the person still wants. Never reveal another
     company's figures without the person's approval.
@@ -96,7 +100,7 @@ steps 9 and 10 are left.
 ## Output
 Decision first, short:
 `Round 2 at ACME, Tue 22 Dec 15:00 IST (2 interviewers). [Your brief](#/round/12) is ready.`
-`Offer from ACME: fixed 24,00,000, in hand about 1,42,000/month (jh comp). Expires 5 Jan. Counter draft ready (2 asks), approve?`
+`Offer from ACME: fixed 24,00,000, in hand about 1,42,000/month (jh comp). Expires 5 Jan. [Side by side](#/offers).`
 Never say a message was sent before `jh act done`.
 
 ## Pitfalls

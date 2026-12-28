@@ -380,7 +380,7 @@ class Bot:
 
     def woken(self, wake):
         time.sleep(2)
-        if demo_later.woken(self.workspace, wake):
+        if demo_later.woken(self.workspace, wake, lambda *request: propose(self.person, self.workspace, *request)):
             return
         done = re.search(r"jh act start (\d+)", wake)
         if done:

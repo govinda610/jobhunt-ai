@@ -19,8 +19,8 @@ import uuid
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
-from jh import remote
-from jh.shared import UsageError
+from jh import cmd_app, offers, remote
+from jh.shared import UsageError, open_db
 from jh.timeutil import iso, utc_now
 from kabootar import asks, company, interview, words, workspace
 from kabootar.gate import peer_user
@@ -266,7 +266,23 @@ def wake(asked):
 def ask_bot(asked):
     """A button that gives the bot one piece of work (asks.py); pressed twice in an hour it is still one."""
     what, number = str(asked["what"]), int(asked["id"])
-    return wake({"id": f"{what}-{number}-{int(time.time() // 3600)}", "note": asks.note(HOME, what, number)})
+    return wake({"id": f"{what}-{number}-{int(time.time() // 3600)}", "note": asks.note(HOME, what, number, " ".join(str(asked.get("said") or "").split())[:300])})
+
+
+def change_offer(asked):
+    """What the person corrects in the figures of an offer, or of what they earn now."""
+    until = str(asked.get("until") or "")
+    with open_db(HOME) as conn:
+        if asked["id"] == "present":
+            offers.change_present(HOME, asked["changes"], "person")
+        else:
+            offers.change(conn, int(asked["id"]), asked["changes"], "person", cmd_app.moment(until) if until else None)
+        return offers.overview(conn, HOME)
+
+
+def all_offers(asked):
+    with open_db(HOME) as conn:
+        return offers.overview(conn, HOME)
 
 
 def google(asked):
@@ -318,6 +334,7 @@ ROUTES = {
     "application": lambda asked: workspace.application(HOME, int(asked["id"])), "app": change_application,
     "person": lambda asked: workspace.person(HOME, int(asked["id"])), "contact": lambda asked: workspace.change_contact(HOME, int(asked["id"]), asked),
     "company": lambda asked: company.company(HOME, int(asked["id"])), "company/change": lambda asked: company.change(HOME, int(asked["id"]), asked["act"]), "askbot": ask_bot,
+    "offers": all_offers, "offer/change": change_offer,
     "round": lambda asked: interview.interview(HOME, int(asked["id"])),
     "network": lambda asked: workspace.network(HOME), "more": lambda asked: workspace.more(HOME, int(asked["id"])), "rest": lambda asked: workspace.rest(HOME, asked["pile"], asked.get("after")), "find": lambda asked: workspace.find(HOME, asked["words"]),
     "job": lambda asked: workspace.mark_job(HOME, int(asked["id"]), asked["act"], str(asked.get("why") or "")[:200]),

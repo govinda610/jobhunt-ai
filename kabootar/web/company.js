@@ -37,8 +37,8 @@ async function fetchedPage(hash, known, fetch_, paint, gone) {
 /* ---------- work the bot was given with a button: it says so until the result is there ---------- */
 const askedAt = (what, id) => load("asked", {})[`${what}:${id}`] || 0;
 const isAsked = (what, id, madeAt = 0) => Date.now() - askedAt(what, id) < 6 * 36e5 && askedAt(what, id) > madeAt;
-async function askBot(what, id) {
-  await api("askbot", { what, id: +id });
+async function askBot(what, id, said = "") {
+  await api("askbot", { what, id: +id, said });
   save("asked", { ...load("asked", {}), [`${what}:${id}`]: Date.now() });
 }
 /* looks again every 20 seconds while something was asked for on this page */
@@ -49,19 +49,16 @@ function watchFor(hash, look) {
 }
 
 /* ---------- money ---------- */
-const CURRENCY = { INR: "en-IN", USD: "en-US", GBP: "en-GB", EUR: "de-DE", CHF: "de-CH", SGD: "en-SG", AED: "en-AE", JPY: "ja-JP" };
+/* "SGD 84,000", never "$84,000": there are many dollars */
+const inFull = (amount, currency) =>
+  new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en-GB", { style: "currency", currency, maximumFractionDigits: 0 }).format(amount);
 function money(amount, currency = "INR") {
   if (currency === "INR" && Math.abs(amount) >= 1e5) {
     const [by, word] = Math.abs(amount) >= 1e7 ? [1e7, "crore"] : [1e5, "lakh"];
     return `₹${+(amount / by).toFixed(2)} ${word}`;
   }
   try {
-    return new Intl.NumberFormat(CURRENCY[currency] ? "en-GB" : "en", {
-      style: "currency",
-      currency,
-      currencyDisplay: "narrowSymbol",
-      maximumFractionDigits: 0,
-    }).format(amount);
+    return inFull(amount, currency);
   } catch {
     return `${Math.round(amount).toLocaleString("en-IN")} ${currency || ""}`.trim(); // a currency nobody knows
   }

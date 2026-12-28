@@ -6,7 +6,7 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 
-from jh import db
+from jh import applications, db, offers
 
 NOW = datetime.now(timezone.utc)
 CARD = """# {name}
@@ -125,7 +125,19 @@ def app_at(workspace, company):
         return conn.execute("SELECT a.id FROM applications a JOIN jobs j ON j.id = a.job_id JOIN companies c ON c.id = j.company_id WHERE c.name = ? ORDER BY a.interview_at IS NULL", (company,)).fetchone()[0]
 
 
+def two_offers(workspace):
+    ends = (NOW + timedelta(days=11)).strftime("%Y-%m-%dT00:00:00Z")
+    with db.connect(workspace / "jh.db") as conn:
+        far = applications.add(conn, "Orchid Freight", "Senior Data Analyst", "agent", at=day(days=30) + "T09:00:00Z", by="agent")["id"]
+        applications.record(conn, far, "offer", "agent", at=day(days=1) + "T09:00:00Z", when=ends, note="SGD 7,000 a month", mail={"id": "demo21", "thread": "demo21", "subject": "Offer: Senior Data Analyst, Singapore", "from": "people@orchidfreight.example"})
+        offers.change(conn, far, {"country": "singapore", "currency": "SGD", "fixed": 84000, "variable": 8400, "stock": 0, "start": (NOW + timedelta(days=45)).strftime("%Y-%m-%d"), "notice_days": 60})
+        near = app_at(workspace, "Teak Insurance")
+        offers.change(conn, near, {"country": "india", "currency": "INR", "fixed": 2400000, "variable": 200000, "joining_bonus": 150000, "stock": 600000, "start": (NOW + timedelta(days=75)).strftime("%Y-%m-%d"), "notice_days": 90, "buyout": 100000})
+    offers.change_present(workspace, {"country": "india", "currency": "INR", "fixed": 1650000, "variable": 150000, "notice_days": 60}, "person")
+
+
 def settle(workspace):
+    two_offers(workspace)
     write_brief(workspace, app_at(workspace, "Marigold Foods"))
     for name in CARDS:
         write_card(workspace, name, days=9)
@@ -138,7 +150,7 @@ def settle(workspace):
         conn.execute("UPDATE company_ratings SET breakdown = ? WHERE source = 'ambitionbox' AND company_id = (SELECT id FROM companies WHERE name = 'Lotus Logistics')", (breakdown,))
 
 
-def woken(workspace, wake):
+def woken(workspace, wake, propose):
     """What the bot does for a button of these pages. Returns whether it was one of them."""
     company = re.search(r"about the company (.+?) \(jh company", wake)
     if company:
@@ -150,4 +162,23 @@ def woken(workspace, wake):
         time.sleep(6)
         write_brief(workspace, int(brief[1]))
         return True
-    return "how their interview went" in wake
+    app = re.search(r"application (\d+)", wake)
+    if app and any(words in wake for words in ("to ask", "wants more time", "wants the answer of")):
+        time.sleep(5)
+        write_to_them(workspace, int(app[1]), wake, propose)
+        return True
+    return "how their interview went" in wake or "figures of their offer" in wake
+
+
+def write_to_them(workspace, app_id, wake, propose):
+    with db.connect(workspace / "jh.db") as conn:
+        title, company = conn.execute("SELECT j.title, c.name FROM applications a JOIN jobs j ON j.id = a.job_id JOIN companies c ON c.id = j.company_id WHERE a.id = ?", (app_id,)).fetchone()
+    card = {"to": f"people@{re.sub(r'[^a-z]', '', company.lower())}.example", "who": "Kavya Menon", "title": "Talent Partner", "company": company, "subject": f"{title}: my offer"}
+    if "wants the answer of" in wake:
+        propose("email_send", f"app:{app_id}", f"Ask {company} when they decide", f"Hi Kavya,\n\nI enjoyed talking to your team about the {title} role. I have an offer elsewhere that I need to answer soon, and I'd rather decide with yours on the table. Could you tell me when you expect to decide?\n\nThank you,\nAsha",
+                "Your first offer runs out soon, and you like this role.", {**card, "subject": f"{title}: when do you decide?"})
+    elif "wants more time" in wake:
+        propose("negotiate", f"app:{app_id}", f"Ask {company} for a week more", "Hi Kavya,\n\nThank you for the offer. I'm keen, and I want to give you a yes I'm sure of. Could I answer a week later than the letter says?\n\nRegards,\nAsha", "Two other companies answer next week.", card)
+    else:
+        propose("negotiate", f"app:{app_id}", f"Ask {company} for a higher fixed", "Hi Kavya,\n\nThank you for the offer, I'd like to make this work. For this role in Pune I see 24 to 29 lakh fixed. With four years of the same work behind me, I'd ask for 27 lakh fixed. The rest of the offer is good as it is.\n\nRegards,\nAsha",
+                "Four people in this role in Pune told levels.fyi they earn 24 to 29 lakh fixed. 27 is inside that.", card)

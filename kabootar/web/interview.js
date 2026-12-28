@@ -1,19 +1,19 @@
 "use strict";
 /* The next round of an interview, to read on the way there; and afterwards how it went, in three taps or by talking. */
 const ROUND = new Map(); // application id -> what the server said
-const isTalk = (a) => ["interview", "how_was_it"].includes(a.next?.what);
-const talkName = (a) => (a.stage === "screening" ? "call" : "interview");
 const theirZone = (at) =>
   asDate(at)
     .toLocaleTimeString("en-IN", { timeZoneName: "long" })
     .replace(/^[\d:]+\s*(am|pm)?\s*/i, "");
-/* the button beside an interview, wherever it is shown */
-const talkButton = (a) =>
+/* the button for the next step of an interview or an offer, wherever the application is shown */
+const stepButton = (a) =>
   a.next?.what === "how_was_it"
     ? `<button class="btn" data-do="wentsheet" data-id="${a.id}">Say how it went</button>`
     : a.next?.what === "interview"
       ? `<a class="btn" href="#/round/${a.id}">Get ready</a>`
-      : "";
+      : a.stage === "offer"
+        ? `<a class="btn" href="#/offers">Look at the offer</a>`
+        : "";
 
 function roundPage(id) {
   const a = applications().find((x) => String(x.id) === id);
