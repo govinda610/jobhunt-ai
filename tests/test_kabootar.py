@@ -28,7 +28,7 @@ os.environ.update(KABOOTAR_HOME=str(TOP / "home"), KABOOTAR_DESKS=str(TOP / "des
 
 from jh import act, remote  # noqa: E402
 from kabootar import hub as hubs  # noqa: E402
-from kabootar import desk, ledger, push, signin, store, telegram, web, words, workspace  # noqa: E402
+from kabootar import ledger, push, signin, store, telegram, web, words, workspace  # noqa: E402
 from kabootar.gate import Gate  # noqa: E402
 
 ME = getpass.getuser()
@@ -436,7 +436,8 @@ class GateTests(Base):
         self.assertIn(f"jh app set {added['id']}", json.loads(said)["text"])
 
     def test_the_way_out_is_told_as_it_is(self):
-        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {"JH_WAY_OUT_NOTE": f"{folder}/note"}):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {"JH_WAY_OUT_NOTE": f"{folder}/note", "JH_HOME": folder}):
+            from kabootar import desk  # it runs as one person: it wants to know whose workspace when it starts
             self.assertIsNone(desk.way_out())  # a server without one: the app doesn't mention it
             (Path(folder) / "note").write_text('{"using": "", "join": "https://login.tailscale.com/a/x"}')
             self.assertEqual(desk.way_out(), {"name": "", "join": "https://login.tailscale.com/a/x"})
