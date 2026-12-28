@@ -15,7 +15,7 @@ COUNTRY_NAMES = {"IN": "India", "US": "United States", "GB": "United Kingdom", "
                  "SE": "Sweden", "DK": "Denmark", "FI": "Finland", "ES": "Spain", "PT": "Portugal", "PL": "Poland", "CH": "Switzerland",
                  "AE": "United Arab Emirates", "SG": "Singapore", "JP": "Japan", "CA": "Canada", "AU": "Australia"}
 LINKEDIN = "linkedin_guest"  # signed out: never the person's account
-CITY_BOARDS = {"IN": [Board(LINKEDIN, 6, 3), Board("indeed", 6), Board("foundit", 8), Board("instahyre", 12), Board("hirist", 12)]}  # one search a city
+CITY_BOARDS = {"IN": [Board(LINKEDIN, 6, 3), Board("indeed", 6, 4), Board("foundit", 8), Board("instahyre", 12), Board("hirist", 12)]}  # one search a city; indeed serves only ~50 a page since 2026-12-28, so take 4 pages
 COUNTRY_BOARDS = {"IN": [Board("naukri", 6, 3), Board("iimjobs", 24), Board("shine", 24), Board("freehire", 12)], "AE": [Board("bayt", 24)],
                   "CH": [Board("jobup", 24)], "US": [Board("dice", 24)], "SG": [Board("jobstreet", 24)], "GB": [Board("reed", 24)], "AU": [Board("seek", 24)],
                   "FR": [Board("hellowork", 24)]}

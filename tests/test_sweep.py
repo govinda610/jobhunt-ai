@@ -83,6 +83,14 @@ class PlanTests(unittest.TestCase):
                      "linkedin_guest: AI Engineer remote in India", "linkedin_guest: AI Engineer in Singapore", "remotive: AI Engineer", "company: OpenAI"):
             self.assertIn(name, names)
 
+    def test_indeed_takes_four_pages_in_india(self):
+        """Indeed serves only ~50 jobs a page to anonymous readers (2026-12-28), so the sweep must page."""
+        plan = searches.plan(self.search, [])
+        indeed = [item for item in plan if item.lane == "indeed"]
+        self.assertTrue(indeed)
+        for item in indeed:
+            self.assertEqual(item.pages, 4, item.name)
+
     def test_titles_that_fit(self):
         for title in ("Senior AI/ML Developer", "GenAI Engineer - RAG", "Applied Scientist II", "Lead PyTorch Developer", "AIML Cloud Developer"):
             self.assertTrue(searches.fits_a_role(title, self.search), title)
