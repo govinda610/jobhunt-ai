@@ -1,9 +1,9 @@
 """Pure scoring: how well a job fits the person (fit), how likely a posting is a ghost or a scam (ghost), and what a job
 still lacks before it may be suggested (missing).
 
-Missing data never excludes a job: an unknown value scores a neutral half. Only a gone posting or a job the agent
-judged irrelevant is excluded; everything else (rating, pay, place, experience, the avoid list, dealbreakers) only
-moves a job down the order.
+Missing data never excludes a job: an unknown value scores a neutral half. Only a gone posting, a job the agent
+judged irrelevant and a company the person never wants to see (tier avoid) are excluded; everything else (rating, pay,
+place, experience, dealbreakers) only moves a job down the order.
 The weights, the value of each place and the exchange rates come from preferences.toml ([weights], [places], [fx]);
 the fit is scaled to 100 whatever the weights add up to."""
 
@@ -21,7 +21,7 @@ SKILLS_ENOUGH = 5         # this many of your skills in a posting is a full skil
 WORK_ENOUGH = 3           # this many of your wanted kinds of work in a posting is a full work match (before judgment)
 RATING_LOW = 2.0          # a combined employee rating at or below this earns none of the rating's share
 RATING_GOOD = 4.3         # at or above this, the rating's full share
-PENALTY = 0.5             # the company is on the avoid list, or the posting names a dealbreaker: the fit counts this much
+PENALTY = 0.5             # the posting names a dealbreaker: the fit counts this much
 GONE = ("closed", "likely_closed")
 AGENCY_FACTOR = 0.6       # an agency hides the employer: its company part counts this much
 REMOTE_UNSTATED = 0.8     # a remote job that does not say where it can be done from
@@ -113,16 +113,15 @@ def exclusion(job):
         return "the posting is closed or gone"
     if job.get("work_fit") == 0:
         return "judged irrelevant (work 0/5)"
+    if job.get("company_tier") == "avoid":
+        return "the person never wants to see this company"
     return None
 
 
 def penalties(job, search):
-    """What halves the fit: each dealbreaker the posting names, and the avoid list."""
+    """What halves the fit: each dealbreaker the posting names."""
     text = f"{job.get('title') or ''} {job.get('description') or ''}"
-    found = [f'dealbreaker "{word}"' for word in search["dealbreakers"] if mentions(text, word)]
-    if job.get("company_tier") == "avoid":
-        found.append("company on the avoid list")
-    return found
+    return [f'dealbreaker "{word}"' for word in search["dealbreakers"] if mentions(text, word)]
 
 
 def pay_in_floor_currency(job, search):

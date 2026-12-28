@@ -44,14 +44,14 @@ def points(reasons, part):
 
 
 class ExclusionTests(unittest.TestCase):
-    """Only a gone posting or a job judged irrelevant is excluded; everything else only moves a job down."""
+    """Only a gone posting, a job judged irrelevant and a company never to show are excluded; everything else only moves a job down."""
     CASES = [
         ("the posting is closed", job(freshness="closed"), search(), True),
         ("the posting is probably gone", job(freshness="likely_closed"), search(), True),
         ("judged irrelevant: work 0/5", job(work_fit=0, goal_fit=3), search(), True),
         ("work 1/5 is weak, not irrelevant", job(work_fit=1, goal_fit=1), search(), False),
         ("a dealbreaker word", job(title="Night shift analyst"), search(dealbreakers=["night shift"]), False),
-        ("company on the avoid list", job(company_tier="avoid"), search(), False),
+        ("a company they never want to see", job(company_tier="avoid"), search(), True),
         ("country outside the list, not remote", job(country="USA"), search(remote_ok=False), False),
         ("pay below the floor", job(comp_max=1200000, comp_currency="INR"), search(comp_floor=1500000), False),
         ("rated very low", job(company_ratings=[rating_row(1.2, 900)]), search(), False),
@@ -78,9 +78,6 @@ class PenaltyTests(unittest.TestCase):
     def test_a_dealbreaker_word_halves_the_fit(self):
         candidate = job(title="Night shift analyst")
         self.assert_halved(candidate, search(dealbreakers=["night shift"]), search(), "dealbreaker")
-
-    def test_the_avoid_list_halves_the_fit(self):
-        self.assert_halved(job(company_tier="avoid"), search(), search(), "company on the avoid list")
 
 
 class PartTests(unittest.TestCase):
