@@ -19,7 +19,7 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const open = async () => {
     const [page] = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    if (!page) return self.clients.openWindow("/#/today");
+    if (!page) return self.clients.openWindow("/#/approve/all");
     await page.focus();
   };
   event.waitUntil(open());

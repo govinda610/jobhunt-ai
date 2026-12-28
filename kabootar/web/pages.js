@@ -46,7 +46,7 @@ const OTHER = {
 };
 const KINDS = { connection: "Connection request", message: "Message", email: "Email", application: "Job application", other: "Something to do" };
 const SHORT = { connection: "Connect", message: "Message", email: "Email", other: "To do" };
-const CONNECT_LIMIT = 300;
+const CONNECT_LIMIT = 200; // without Premium
 
 const kindName = (x) => (x.kind === "other" && OTHER[x.what]) || KINDS[x.kind];
 const isApp = (x) => x.kind === "application";
@@ -408,6 +408,7 @@ function approve(id) {
   if (!m)
     return ($("#main").innerHTML =
       `<div class="wrap all"><section class="card"><h1>Nothing is waiting for you</h1>${inTheWorks() || "<p>When I have something to send, it waits here until you've read it and said yes.</p>"}<div class="row after"><a class="btn go" href="#/jobs">Look at the jobs</a><a class="btn" href="#/sent">Everything I carried</a></div></section></div>`);
+  if (!id) history.replaceState(null, "", `#/approve/${m.id}`); // what is typed here belongs to this one
   if (!line.includes(m)) line.unshift(m);
   const n = line.length;
   $("#main").innerHTML =
@@ -476,7 +477,7 @@ function msgView(m) {
   return `<div class="wrap desk"><section class="card letter"><p class="what">${kindName(m)}</p><h1>${esc(nameOf(m))}</h1><p class="because">${esc(m.reason || m.about)}</p>
       ${old(m) ? `<p class="note">This one fell asleep on ${day(m.expires)}. If you still want it, I check that it makes sense and bring it back.</p>` : ""}${letter}</section>
     ${whyView(m, first)}
-    <div class="dock card">${yesButton(m, verb(m), blocker(m, text))}<button class="btn" data-do="no" data-id="${m.id}">Skip</button><span class="grow">${old(m) ? "" : blocker(m, text)}</span>${perch(m)}</div></div>`;
+    <div class="dock card">${yesButton(m, verb(m), blocker(m, text))}<button class="btn" data-do="no" data-id="${m.id}">Skip</button><span class="grow">${old(m) ? "" : esc(blocker(m, text)) || oddLine(oddFigures(m, text))}</span>${perch(m)}</div></div>`;
 }
 const emailHead = (
   m,
@@ -529,6 +530,16 @@ function fromLine(app, field) {
 const oddIn = (text) => {
   const odd = newFigures(text || "", JSON.stringify(D.resume?.data || {}) + JSON.stringify(D.settings));
   return odd.length ? `<p class="small warn">${esc(odd.join(", "))} ${odd.length > 1 ? "aren't" : "isn't"} in your resume. Is it right?</p>` : "";
+};
+/* a figure that isn't in the resume is said beside the button: under the text it can be off the screen */
+const oddLine = (words) => (words ? `<b class="warn">${words}</b>` : "");
+const oddOf = (app) => {
+  const mine = app.form.filter((field) => /^I wrote/i.test(field.from || "")).map((field) => String(answer(app, field))),
+    odd = newFigures(
+      [...mine, ...(D.docs[`letter-${app.id}`]?.data.p || [])].join(" "),
+      JSON.stringify(D.resume?.data || {}) + JSON.stringify(D.settings),
+    );
+  return odd.length ? ` ${oddLine(`${esc(odd.join(", "))} ${odd.length > 1 ? "aren't" : "isn't"} in your resume. Is it right?`)}` : "";
 };
 const CHECK_ME = "I wrote this from your resume and the posting. Check that every sentence is true of you.";
 function formView(app) {
@@ -588,7 +599,7 @@ function appView(app) {
       <div><dt>Until</dt><dd>${old(app) ? `It fell asleep on ${day(app.expires)}.` : `${day(app.expires)}. Then it falls asleep and nothing is sent.`}</dd></div></dl>
       <ol class="steps" aria-label="Progress">${STEPS.map((s, i) => `<li class="${i < 3 ? "done" : i === 3 ? "now" : ""}" ${i === 3 ? 'aria-current="step"' : ""}>${s}</li>`).join("")}</ol>${small ? "" : formView(app)}</section>
     <section class="card ${tab === "form" ? "" : "proof"} ${tab === "browser" ? "live" : ""}" data-keep="${tab}-${app.id}"><div class="chips" role="tablist">${tabs.map(([k, t]) => `<button class="chip" role="tab" data-tab="${k}" aria-selected="${tab === k}">${t}</button>`).join("")}</div>${beside}</section>
-    <div class="dock card">${yesButton(app, "Approve and apply", missing)}<button class="btn" data-do="no" data-id="${app.id}">Skip</button><span class="grow" id="gap">${old(app) ? "" : gapWords(missing)}</span>${perch(app)}</div></div>`;
+    <div class="dock card">${yesButton(app, "Approve and apply", missing)}<button class="btn" data-do="no" data-id="${app.id}">Skip</button><button class="btn bare" data-do="byhand" data-id="${app.id}">I sent it myself</button><span class="grow" id="gap">${old(app) ? "" : gapWords(missing) + oddOf(app)}</span>${perch(app)}</div></div>`;
 }
 const emptyApp = (
   app,
@@ -688,6 +699,16 @@ function replaceItem(event) {
   else D.items[at] = itemOf(event);
   countApps();
   relink();
+}
+async function byHand(id) {
+  const x = itemById(id);
+  try {
+    replaceItem((await api("byhand", { id: +id })).event);
+    toast(`Good. ${nameOf(x)} is in Sent, and I won't send it again.`, null, "", true);
+    go("#/sent");
+  } catch (error) {
+    toast(error.message);
+  }
 }
 async function undecide(id) {
   try {

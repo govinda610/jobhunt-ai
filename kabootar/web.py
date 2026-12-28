@@ -358,6 +358,8 @@ class Web(BaseHTTPRequestHandler):
         hub = self.hub
         if path == "decide":
             return {"event": hub.decide(person, int(asked["id"]), bool(asked["yes"]), "app", asked.get("body"), asked.get("subject"), asked.get("seen"))}
+        if path == "byhand":
+            return {"event": hub.by_hand(person, int(asked["id"]))}
         if path == "undecide":
             return {"event": hub.undecide(person, int(asked["id"]))}
         if path == "own":

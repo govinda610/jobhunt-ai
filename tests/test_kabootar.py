@@ -360,6 +360,22 @@ class GateTests(Base):
                 workspace.finish_application(self.workspace, 1, seen)
         printed.assert_not_called()
 
+    def test_what_they_sent_by_hand_is_done_and_never_goes_again(self):
+        card = json.dumps({"job": {"id": 7, "title": "Engineer"}})
+        event = ledger.propose("asker", "apply", "job:7", "Apply", None, json.dumps({"fields": [{"q": "Name", "a": "A"}]}), "It fits.", card)["id"]
+        with mock.patch.object(self.hub, "desk", return_value={}) as desk:
+            self.assertEqual(self.post("byhand", {"id": event})[1]["event"]["state"], "done")
+            self.assertEqual(self.post("decide", {"id": event, "yes": True})[0], 400)
+        self.assertIn("Never submit it again", desk.call_args_list[0][0][2]["note"])
+        self.assertEqual(self.jh("act", "start", str(event), expect=2)["ok"], False)
+        self.assertEqual(ledger.propose("asker", "apply", "job:7", "Apply", None, json.dumps({"fields": [{"q": "Name", "a": "B"}]}), "Again.", card)["state"], "done")
+        self.assertEqual(self.post("byhand", {"id": self.ask()})[0], 400)
+
+    def test_a_year_in_a_cv_stays_a_year(self):
+        cv = "Acme, 2019 - 2022\nLotus, Mar 2022 to 05/2024"
+        for stamp, wanted in (("2019-01", "2019"), ("2022-01", "2022"), ("2022-03", "2022-03"), ("2024-05", "2024-05"), ("2020", "2020"), ("", "")):
+            self.assertEqual(words.as_written(stamp, cv), wanted)
+
     def test_something_left_empty_is_asked_even_when_that_kind_goes_by_itself(self):
         store.set_person("asker", policy=json.dumps({"modes": {"apply": "auto"}}))
         card = json.dumps({"job": {"id": 1, "title": "Engineer"}})
@@ -550,7 +566,7 @@ class SignInTests(Base):
     def test_a_new_password_needs_the_old_one_and_signs_out_everywhere_else(self):
         signin.set_password("asker", "a@b.test", PASSWORD)
         here, elsewhere = self.signed_in(), self.signed_in()
-        new = {"email": "evil@b.test", "password": "another good sentence"}
+        new = {"email": "evil@b.test", "password": PASSWORD + " again"}
         self.assertEqual(self.post("password", new, here)[0], 400)
         self.assertEqual(self.post("password", {**new, "old": "wrong wrong"}, here)[0], 400)
         self.assertEqual(self.http("GET", "/api/pulse", cookies=elsewhere[0])[0], 200)

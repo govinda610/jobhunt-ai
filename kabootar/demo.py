@@ -192,7 +192,7 @@ class FakeBrowser(BaseHTTPRequestHandler):
             with (TOP / "people" / self.person() / "signed-in").open("a") as file:
                 file.write(f"chrome:{next(site for site in ('linkedin', 'naukri', 'indeed', 'glassdoor') if site in tab['title'])} ")
         elif tab["kind"] == "form":
-            tab["sent"] = True  # only ever by the person's own click: the bot here never clicks
+            tab["sent"], tab["title"] = True, "Application received"  # only ever by the person's own click: the bot here never clicks
 
     def person(self):
         return self.headers["Authorization"].removeprefix("Bearer ")

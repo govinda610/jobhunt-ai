@@ -16,7 +16,7 @@ from jh.timeutil import iso, parse, utc_now
 from kabootar import store
 
 HOLD_SECONDS = 30  # how long a yes can be called back before the bot hears of it
-CONNECT_LIMIT = 300  # LinkedIn's limit for the note of a connection request
+CONNECT_LIMIT = 200  # LinkedIn's limit for the note of a connection request, without Premium
 OWN_KINDS = ("message", "first_message_known", "referral_ask", "connect", "email_send")
 ASKED_BY_BOT = ("propose", "get", "check", "start", "done", "withdraw", "list", "count")
 LOCK = threading.RLock()  # one decision at a time: a tap in Telegram and a click in the app can come together
@@ -176,6 +176,17 @@ def final_words(row, body, subject):
         if empty:
             raise Refused(f"still empty: {', '.join(empty[:3])}")
     return words, card
+
+
+def by_hand(person, event_id):
+    """The person sent this application themselves, on the site: it is done, and never goes a second time."""
+    now = iso(utc_now())
+    with opened(person) as conn:
+        row = act.get_event(conn, event_id)
+        if row["kind"] != "apply":
+            raise Refused("only an application can be sent by your own hand")
+        act.move(conn, event_id, "proposed", {"state": "done", "approved_by": "app, by hand", "approved_at": now, "done_at": now})
+        return shown(act.get_event(conn, event_id))
 
 
 def undecide(person, event_id):

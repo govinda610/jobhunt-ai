@@ -102,7 +102,7 @@ async function sendCv(name, bytes) {
     const a = Setup.answers;
     a.years ??= Setup.cv.years;
     a.offered = Setup.cv.roles;
-    a.roles ??= [];
+    if (!a.roles?.length) a.roles = a.offered.slice(0, 3); // the closest three, to take away or add to
     a.places ??= [Setup.cv.city || a.home].filter(Boolean);
     keepSetup();
     await refresh();
@@ -174,7 +174,7 @@ function linkStep(said) {
   return card(
     "radio",
     "Shall I use your accounts?",
-    "You sign in yourself, once. I pass your password on and never keep it. Each one is optional, and you can undo it any time.",
+    "Connect Google and I do the other sign-ins for you: I read the code a site emails. Each one is optional, and you can undo it any time. LinkedIn may limit accounts it finds too busy, so I go slowly there.",
     `${note}<ul class="rows" id="slinks"></ul>`,
     next(),
   );
@@ -266,3 +266,11 @@ function setAnswer(input) {
           : text;
   keepSetup();
 }
+
+/* the CV can be dropped anywhere on its step */
+document.addEventListener("dragover", (e) => $(".drop-here") && e.preventDefault());
+document.addEventListener("drop", (e) => {
+  if (!$(".drop-here")) return;
+  e.preventDefault();
+  if (e.dataTransfer.files[0]) addCv(e.dataTransfer.files[0]);
+});

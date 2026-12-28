@@ -155,19 +155,19 @@ async function waitForTelegram() {
 /* ---------- notifications ---------- */
 const Push = {
   on: false,
-  possible: () => "serviceWorker" in navigator && "PushManager" in window && Notification.permission !== "denied",
+  possible: () => !!("serviceWorker" in navigator && "PushManager" in window && window.Notification && Notification.permission !== "denied"),
   why() {
     if (this.possible()) return "I ring when something needs you";
-    if (/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone)
-      return "On an iPhone, first add me to your Home Screen: tap Share, then Add to Home Screen";
-    return Notification?.permission === "denied"
+    const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1); // an iPad says it is a Mac
+    if (apple && !navigator.standalone) return "On an iPhone or iPad, first add me to your Home Screen: tap Share, then Add to Home Screen";
+    return window.Notification?.permission === "denied"
       ? "Your browser blocks them. You can allow them from the lock icon next to the address"
       : "This browser can't ring";
   },
   async look() {
     if (!("serviceWorker" in navigator)) return;
     const worker = await navigator.serviceWorker.register("/worker.js");
-    if (Notification.permission === "granted") this.on = !!(await worker.pushManager.getSubscription());
+    if (window.Notification?.permission === "granted") this.on = !!(await worker.pushManager.getSubscription());
   },
   async turn() {
     const worker = await navigator.serviceWorker.ready,
@@ -213,7 +213,7 @@ const Site = { name: "", timer: 0, info: null, big: 0, text: "", wheel: 0 };
 function siteView(name) {
   if (!SITES[name]) return go("#/me");
   const back = KB.me.state === "setup" ? "#/setup" : "#/me";
-  Object.assign(Site, { name, info: null, big: SMALL() });
+  Object.assign(Site, { name, info: null, big: SMALL() ? 1 : 0 });
   $("#main").innerHTML =
     `<div class="wrap site"><section class="card"><div class="between"><h1>Sign in to ${SITES[name]}</h1><a class="btn" href="${back}">Cancel</a></div>
       ${KB.status?.google ? `<p class="note">I can do this for you: I read the code they email. <button class="btn" data-do="signmein" data-site="${name}">Sign me in</button></p>` : ""}<p class="note">Pick email and a code, or your password. "Continue with Google" and passkeys belong to your own phone and don't work in here.</p><p class="soft">Below is a browser that belongs only to you. Tap a box in the picture, type here below, then tap the next box, as you always do. Enter works too. Your password goes to ${SITES[name]}, and I don't keep it. To end it, sign out here the same way.</p>

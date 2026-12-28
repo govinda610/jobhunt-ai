@@ -302,6 +302,7 @@ const DO = {
     }
   },
   further: (d, b) => moreOfPile(b),
+  byhand: (d) => byHand(d.id),
   openform: (d) => siteAct({ act: "open", url: d.url }),
   filters: filterSheet,
   coverage: coverageSheet,
@@ -577,7 +578,7 @@ document.addEventListener("input", (e) => {
       become($("#perch"), poseOf(m));
     }
     if (!old(m)) {
-      $(".dock .grow").textContent = why;
+      $(".dock .grow").innerHTML = esc(why) || oddLine(oddFigures(m, textOf(m)));
       $('[data-do="yes"]').disabled = !!why;
     }
   }
@@ -590,7 +591,7 @@ document.addEventListener("input", (e) => {
     const n = gaps(app).length;
     if (!old(app)) {
       $('[data-do="yes"]').disabled = !!n;
-      $("#gap").textContent = gapWords(n);
+      $("#gap").innerHTML = gapWords(n) + oddOf(app);
     }
     box.classList.toggle("need", !t.value.trim() && !field.optional);
     $(".from", box).innerHTML = fromLine(app, field);

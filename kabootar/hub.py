@@ -132,6 +132,14 @@ class Hub:
         event = ledger.send_own(person, "app", kind, f"contact:{int(contact)}", body, reason, card, subject)
         return event
 
+    def by_hand(self, person, event_id):
+        event = ledger.by_hand(person, event_id)
+        self.in_telegram("settle", person, event_id, f"✅ You sent this one yourself, {clock()}")
+        self.desk(person, "wake", {"id": f"by-hand-{event_id}", "note": (
+            f"[Kabootar app] The person submitted application {event_id} ({event['target']}) themselves on the site. Never submit it again. Record it: the application's stage is applied, today, "
+            "and set the follow-up. Say nothing about it unless something is missing.")})
+        return event
+
     def undecide(self, person, event_id):
         ledger.undecide(person, event_id)
         event = ledger.get(person, event_id)

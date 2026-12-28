@@ -3,7 +3,9 @@
    in a form there; the last Submit is always the person's: their yes (Approve and apply), or their own click.
    One row on top, the picture takes the rest. On a laptop you click in the picture and type, as in any browser; on a phone a
    box under the picture brings up the keyboard. */
-const Browse = { url: "", bot: "", follow: true, mine: false, went: "", offered: false, opened: new Set() }; // bot: the tab it works in; mine: the person took over
+const Browse = { url: "", bot: "", follow: true, mine: false, went: "", offered: false, opened: new Set(), thanked: new Set() }; // bot: the tab it works in; mine: the person took over
+const LOOKS_SENT =
+  /thank[- _]?you|application[- _](?:received|submitted|sent|complete)|successfully[- _](?:applied|submitted)|\/(?:confirmation|success|submitted)\b/i;
 const bareUrl = (url) => url.replace(/^https:\/\//, ""); // the row is short
 function browserPane(form, ask) {
   Site.big = SMALL() ? 1 : 0; // on a phone the page is shown large, and scrolls
@@ -83,6 +85,11 @@ function paintBrowser(shot) {
         ? `<select id="btab" aria-label="Tab">${tabs.map((tab) => `<option value="${esc(tab.id)}" ${tab.id === shot.tab ? "selected" : ""}>${esc(cut(tab.title || "Tab", 40))}</option>`).join("")}</select>`
         : "";
   if ($("#btabs")._html !== html && document.activeElement?.id !== "btab") $("#btabs").innerHTML = $("#btabs")._html = html;
+  const app = location.hash.startsWith("#/approve/") && itemById(location.hash.split("/")[2]);
+  if (app && isApp(app) && app.state === "proposed" && !Browse.thanked.has(app.id) && LOOKS_SENT.test(`${shot.title} ${shot.url}`)) {
+    Browse.thanked.add(app.id);
+    toast("That page says it was received. Did you send it?", () => byHand(app.id), "Yes, I sent it", true, 60000);
+  }
   const form = $(".bbar [data-do=openform]");
   if (form) {
     const there = (shot.url || "").startsWith(form.dataset.url);

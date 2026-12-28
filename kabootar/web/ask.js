@@ -31,7 +31,7 @@ function openCanvas(hash) {
   if (WIDE()) setCanvas(true);
   go(hash || Ask.tabs.at(-1) || "#/canvas");
 }
-const closeCanvas = () => (setCanvas(false), go(`#/chat/${Talk.at === Ask.fresh ? "new" : Talk.at}`));
+const closeCanvas = () => (setCanvas(false), go(`#/chat/${!Talk.at || Talk.at === Ask.fresh ? "new" : Talk.at}`));
 /* one tab for each application, message and document; the lists and the browser have one each, wherever they stand */
 const tabKey = (hash) => (/^#\/(approve|docs)\/./.test(hash) ? hash : hash.split("/")[1]);
 function tabName(hash) {
@@ -355,6 +355,7 @@ function chatPage(id) {
 }
 /* a conversation came on screen: its older lines if missing, the last line in view, read */
 async function opened(chat) {
+  sessionStorage.setItem("kb.at", chat);
   toBottom(true);
   markRead(chat);
   if (!Talk.lines[chat]?.length || Talk.lines[chat].length < 20) {
@@ -405,7 +406,7 @@ function paintPanel(again) {
   panel.hidden = !show;
   $$(".ask-open").forEach((b) => b.setAttribute("aria-expanded", show));
   if (!show) return void (panel.innerHTML = "");
-  const chat = Talk.at,
+  const chat = (Talk.at ||= shown().find((c) => c.id === sessionStorage.getItem("kb.at"))?.id || recentChat() || (Ask.fresh ||= newChat())), // after a reload: where they were
     name = chatName(
       chat,
       chatList().find((c) => c.id === chat),
