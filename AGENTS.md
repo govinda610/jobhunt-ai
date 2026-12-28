@@ -32,6 +32,8 @@ A durable career agent per person, hosted on Pots (pi-durable-bot). This repo ho
 - The bot edits and commits in its own clone (`/home/govind/jobhuntai`, no push rights; bot rule 18). Before
   deploying, run `git log origin/main..` there: review its commits (tests pass, no personal data), bring the good ones
   here and push, then `git pull --rebase` on the server.
+- Tables (`MIGRATIONS` in `jh/db.py`) change only here, never in the bot's clone: a step's place in the list is its number. Before a deploy with a new
+  step, run it on a copy of a real database, back the live one up, and look whether the bot's clone has commits of its own (never reset it over them).
 - Resume rendering needs, on the host: Chrome with DevTools (`JH_CHROME_CDP`, server 127.0.0.1:9333), poppler-utils,
   and for some templates `tectonic` and `rendercv` (a venv in `~/.local/share/rendercv-venv`); jh itself stays
   stdlib-only and calls them as programs. Chrome embeds CFF (.otf) fonts as Type 3, which the ATS check fails: give
