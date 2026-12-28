@@ -646,10 +646,10 @@ const SUBMIT = {
   async password() {
     $("#pwsay").textContent = "";
     try {
-      await api("password", { email: $("#pw-mail").value, password: $("#pw-new").value });
+      await api("password", { email: $("#pw-mail").value, old: $("#pw-old")?.value, password: $("#pw-new").value });
       await refresh();
       route();
-      toast("Saved. You can sign in with that now.");
+      toast("Saved. Your other devices are signed out.");
     } catch (error) {
       $("#pwsay").textContent = error.message;
     }

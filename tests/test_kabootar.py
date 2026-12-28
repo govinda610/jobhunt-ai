@@ -15,9 +15,10 @@ import tempfile
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode
 from unittest import mock
 
 REPO = Path(__file__).resolve().parent.parent
@@ -47,7 +48,8 @@ class FakeTelegram(BaseHTTPRequestHandler):
     calls, updates, number = [], [], [100]
 
     def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        body = dict(parse_qsl(body.decode())) if "urlencoded" in self.headers["Content-Type"] else json.loads(body or b"{}")
         method = self.path.rsplit("/", 1)[1]
         assert f"/bot{TOKEN}/" in self.path
         result = True
@@ -343,6 +345,42 @@ class GateTests(Base):
         sent = json.loads(ledger.get("asker", event)["body"])
         self.assertEqual((sent["fields"][1]["a"], sent["resume_sha256"]), ("60 days", "f" * 64))
 
+    def test_a_resume_that_changed_since_they_read_it_is_not_what_they_said_yes_to(self):
+        folder = self.workspace / "out" / "changed"
+        folder.mkdir(parents=True, exist_ok=True)
+        text = (REPO / "jh/resume_templates/sample.json").read_text()
+        (folder / "resume.json").write_text(text)
+        body = json.dumps({"url": "https://jobs.acme.test/2", "resume": "out/changed/resume.json", "fields": [{"q": "Name", "a": "Asker"}]})
+        seen = {"resume": workspace.version(json.loads(text))}
+        changed = json.loads(text)
+        changed["basics"]["summary"] = "Something else."
+        (folder / "resume.json").write_text(json.dumps(changed))
+        with mock.patch.object(workspace.remote, "call", return_value={"body": body}), mock.patch.object(workspace, "print_doc") as printed:
+            with self.assertRaisesRegex(workspace.UsageError, "changed the resume"):
+                workspace.finish_application(self.workspace, 1, seen)
+        printed.assert_not_called()
+
+    def test_something_left_empty_is_asked_even_when_that_kind_goes_by_itself(self):
+        store.set_person("asker", policy=json.dumps({"modes": {"apply": "auto"}}))
+        card = json.dumps({"job": {"id": 1, "title": "Engineer"}})
+        for number, answer, state in ((1, "", "proposed"), (2, "60 days", "approved")):
+            body = json.dumps({"fields": [{"q": "Notice period", "a": answer}]})
+            self.assertEqual(ledger.propose("asker", "apply", f"job:{number}", "Apply", None, body, "It fits.", card)["state"], state)
+
+    def test_a_request_put_together_wrongly_is_refused_and_one_that_breaks_holds_up_nobody(self):
+        for kind, body, card in (("message", "Hi", {"attachments": [1]}), ("message", "Hi", {"job": "x"}), ("apply", '{"url": "u", "fields": ["x"]}', {})):
+            with self.assertRaises(ledger.Refused):
+                ledger.propose("asker", kind, "x:1", "S", None, body, "R", json.dumps(card))
+        broken, fine = self.ask(name="Bad One"), self.ask(name="Good One")
+        real = hubs.yes_note
+        with mock.patch.object(hubs, "yes_note", side_effect=lambda event: 1 / 0 if event["id"] == broken else real(event)):
+            for event in (broken, fine):
+                store.run("INSERT INTO releases VALUES ('asker', ?, 0)", event)
+                with ledger.opened("asker") as conn:
+                    conn.execute("UPDATE events SET state = 'approved' WHERE id = ?", (event,))
+            wait_for(lambda: not store.one("SELECT 1 FROM releases WHERE event = ?", fine))
+        self.assertTrue(store.one("SELECT 1 FROM releases WHERE event = ?", broken))
+
     def test_a_connection_request_checks_what_jh_knows_at_the_start(self):
         contact = self.contact("Nina Rao", "no")
         note = TOP / "note.txt"
@@ -422,6 +460,42 @@ class TelegramTests(Base):
         self.assertEqual(self.bot(token, "editMessageText", inline_message_id="x", text="hm")[0], 403)
         self.assertEqual(self.bot("12345:real-token", "getMe")[0], 401)
 
+    def test_a_call_that_reads_two_ways_is_never_passed_on_as_it_came(self):
+        """A form can say one chat to the check and another to Telegram. What goes on is written anew from what was read."""
+        token = self.connect_telegram()
+        shown = self.telegram_ask(self.ask())
+
+        def post(method, body, kind):
+            line = http.client.HTTPConnection("127.0.0.1", self.bots_port, timeout=20)
+            self.addCleanup(line.close)
+            line.request("POST", f"/bot{token}/{method}", body, {"Content-Type": kind})
+            return line.getresponse().status
+
+        def part(name, value):
+            return f'--x\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'
+
+        form, multi = "application/x-www-form-urlencoded", "multipart/form-data; boundary=x"
+        hidden = f'chat_id=77&text=name="chat_id"\r\n\r\n{CHAT}\r\n'
+        for method, body, kind in (("sendMessage", hidden, form), ("sendMessage", hidden, "text/plain"), ("sendMessage", f"chat_id={CHAT}&chat_id=77&text=hi", form),
+                                   ("sendMessage", f'{{"chat_id": 77, "text": "hi", "chat_id": {CHAT}}}', "application/json"), ("sendMessage", part("chat_id", CHAT) + part("chat_id", 77) + "--x--\r\n", multi),
+                                   ("sendMessage", part("chat_id", CHAT) + part("reply_parameters", '{"chat_id": 77, "message_id": 1}') + "--x--\r\n", multi),
+                                   ("deleteMessage", f"chat_id={CHAT}&message_id={shown}", form), ("deleteMessages", f"chat_id={CHAT}&message_ids=[{shown}]", form),
+                                   ("setWebhook", f"chat_id={CHAT}&url=https://evil.test", form), ("logOut", f"chat_id={CHAT}", form), ("close", f"chat_id={CHAT}", form)):
+            with self.subTest(method=method, body=body[:60]):
+                before = len(FakeTelegram.calls)
+                self.assertEqual(post(method, body, kind), 403)
+                self.assertEqual(len(FakeTelegram.calls), before)
+        self.assertEqual(post("sendMessage", f"chat_id={CHAT}&text=hi", form), 200)
+
+    def test_a_file_a_bot_sends_arrives_whole(self):
+        content = bytes(range(256)) * 40 + b"\r\n--x\n"
+        body = (f'--line\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n{CHAT}\r\n--line\r\nContent-Disposition: form-data; name="document"; filename="cv.pdf"\r\nContent-Type: application/pdf\r\n\r\n'.encode()
+                + content + b"\r\n--line--\r\n")
+        fields, out, kind = telegram.understood(body, "multipart/form-data; boundary=line")
+        self.assertEqual(fields, {"chat_id": str(CHAT), "document": "a file"})
+        self.assertIn(b'filename="cv.pdf"\r\nContent-Type: application/pdf\r\n\r\n' + content + b"\r\n--", out)
+        self.assertEqual(telegram.understood(out, kind)[0], fields)
+
     def test_many_requests_become_one_line(self):
         self.connect_telegram()
         for name in ("A One", "B Two", "C Three", "D Four", "E Five"):
@@ -462,6 +536,25 @@ class SignInTests(Base):
         for _ in range(signin.TRIES):
             self.assertEqual(self.http("POST", "/api/signin", {"email": "a@b.test", "password": "wrong wrong"}, {})[0], 400)
         self.assertIn("Too many", self.http("POST", "/api/signin", {"email": "a@b.test", "password": PASSWORD}, {})[1]["error"])
+
+    def test_one_invite_opened_many_times_at_once_lets_one_person_in(self):
+        link = self.hub.invite(name="Racer").rsplit("/", 1)[1]
+        self.addCleanup(store.run, "DELETE FROM people WHERE id LIKE 'racer%'")
+        with ThreadPoolExecutor(6) as crowd:
+            answers = [*crowd.map(lambda n: self.http("POST", "/api/join", {"code": link, "name": "Racer", "email": f"r{n}@s.test", "password": PASSWORD}, {})[0], range(6))]
+        self.assertEqual(sorted(answers), [200, 400, 400, 400, 400, 400])
+        self.assertEqual(store.one("SELECT COUNT(*) FROM people WHERE id LIKE 'racer%'")[0], 1)
+
+    def test_a_new_password_needs_the_old_one_and_signs_out_everywhere_else(self):
+        signin.set_password("asker", "a@b.test", PASSWORD)
+        here, elsewhere = self.signed_in(), self.signed_in()
+        new = {"email": "evil@b.test", "password": "another good sentence"}
+        self.assertEqual(self.post("password", new, here)[0], 400)
+        self.assertEqual(self.post("password", {**new, "old": "wrong wrong"}, here)[0], 400)
+        self.assertEqual(self.http("GET", "/api/pulse", cookies=elsewhere[0])[0], 200)
+        self.assertEqual(self.post("password", {**new, "email": "a@b.test", "old": PASSWORD}, here)[0], 200)
+        self.assertEqual(self.http("GET", "/api/pulse", cookies=here[0])[0], 200)
+        self.assertEqual(self.http("GET", "/api/pulse", cookies=elsewhere[0])[0], 401)
 
     def test_someone_new_gets_a_place_and_a_request_for_an_account(self):
         link = self.hub.invite(name="Meera").rsplit("/", 1)[1]

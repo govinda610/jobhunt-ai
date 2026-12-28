@@ -56,13 +56,13 @@ class Hub:
             line.request("GET" if body is None else "POST", f"/{path}", None if body is None else json.dumps(body).encode())
             answer = line.getresponse()
             content = answer.read()
-        except OSError as error:
+            if body is None and answer.status == 200:
+                return content
+            result = json.loads(content)
+        except (OSError, http.client.HTTPException, ValueError) as error:
             raise DeskError("I can't reach your files right now. Try again in a minute.", 503) from error
         finally:
             line.close()
-        if body is None and answer.status == 200:
-            return content
-        result = json.loads(content)
         if answer.status != 200:
             raise DeskError(result.get("error", "something went wrong"), answer.status)
         return result
@@ -112,11 +112,11 @@ class Hub:
 
     # ------------------------------------------------------------ the person's side
 
-    def decide(self, person, event_id, yes, by, body=None, subject=None):
+    def decide(self, person, event_id, yes, by, body=None, subject=None, seen=None):
         event = ledger.get(person, event_id)
         if yes and event["kind"] == "apply" and event["state"] == "proposed":
             form = json.loads(body or event["body"] or "{}")
-            made = self.desk(person, "doc/finish", {"id": event_id})
+            made = self.desk(person, "doc/finish", {"id": event_id, "seen": seen})
             body = json.dumps({**form, **{key: value for key, value in made.items() if key != "fields"}}, ensure_ascii=False)
         event = ledger.decide(person, event_id, yes, by, body, subject)
         self.tell_decided(person, event, yes)
@@ -206,7 +206,7 @@ class Hub:
                         self.desk(row["person"], "wake", {"id": f"yes-{row['event']}-{event['approved_at']}", "note": yes_note(event)})
                     store.run("DELETE FROM releases WHERE person = ? AND event = ?", row["person"], row["event"])
                     self.in_telegram("settle", row["person"], row["event"], f"✅ You said yes, {clock()}. I'm on it.", final=False)
-                except (DeskError, LookupError) as error:
+                except Exception as error:  # noqa: BLE001 - one request that can't be told must not keep everyone else's waiting
                     print(f"release {row['person']} {row['event']}: {error}", flush=True)
                     store.run("UPDATE releases SET at = ? WHERE person = ? AND event = ?", time.time() + 60, row["person"], row["event"])
             time.sleep(1)

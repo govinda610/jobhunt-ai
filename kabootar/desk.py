@@ -307,7 +307,7 @@ ROUTES = {
     "doc/look": lambda asked: workspace.set_look(HOME, asked["id"], asked["template"]),
     "doc/show": locked(lambda asked: workspace.show_doc(HOME, asked["id"])),
     "doc/word": lambda asked: workspace.word_doc(HOME, asked["id"]),
-    "doc/finish": locked(lambda asked: workspace.finish_application(HOME, int(asked["id"]))),
+    "doc/finish": locked(lambda asked: workspace.finish_application(HOME, int(asked["id"]), asked.get("seen"))),
 }
 
 

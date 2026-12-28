@@ -29,6 +29,7 @@ REMEMBERED = ("text", "form", "subject", "was", "asks", "seen", "tab", "city", "
 LARGEST_STATE = 400_000
 PAST_DAYS = 45
 DECISIONS = ("approved", "done", "rejected")
+JOINING = threading.Lock()
 SENTENCES = (signin.SignInError, ledger.Refused, ledger.act.remote.GateError, DeskError, LookupError, ValueError, KeyError, TypeError)
 mimetypes.add_type("font/woff2", ".woff2")
 mimetypes.add_type("application/manifest+json", ".webmanifest")
@@ -226,13 +227,19 @@ class Web(BaseHTTPRequestHandler):
         self.go(f"{home}/google-{'part' if who['missing'] else 'yes'}")
 
     def use_invite(self, code, name, add_login):
-        """The person an invite is for: made now when they are new. The invite is used up only when the login worked."""
+        """The person an invite is for: made now when they are new. The invite is used up only when the login worked. One at a
+        time, or a link opened several times at once would let several people in."""
+        with JOINING:
+            return self.join(code, name, add_login)
+
+    def join(self, code, name, add_login):
         found = self.hub.codes.look(code, ("invite",))
         if not found:
             raise signin.SignInError("This invite has been used or has run out. Ask for a new one.")
         person = found[1]["person"]
         if person:
             add_login(person)
+            signin.end_sessions(person)  # a new way in is asked for when the old one is lost, or in someone else's hands
         else:
             person = self.hub.new_person(name or found[1]["name"] or "Friend")
             try:
@@ -350,7 +357,7 @@ class Web(BaseHTTPRequestHandler):
     def api_post(self, path, asked, person):
         hub = self.hub
         if path == "decide":
-            return {"event": hub.decide(person, int(asked["id"]), bool(asked["yes"]), "app", asked.get("body"), asked.get("subject"))}
+            return {"event": hub.decide(person, int(asked["id"]), bool(asked["yes"]), "app", asked.get("body"), asked.get("subject"), asked.get("seen"))}
         if path == "undecide":
             return {"event": hub.undecide(person, int(asked["id"]))}
         if path == "own":
@@ -382,12 +389,14 @@ class Web(BaseHTTPRequestHandler):
             hub.telegram_link(person)
             return {"link": f"https://t.me/{hub.telegram.name}?start={hub.codes.put(None, 'telegram-link', {'person': person}, 1800)}"}
         if path == "password":
-            return signin.set_password(person, str(asked["email"]), str(asked["password"]))
+            signin.confirm(person, str(asked.get("old") or ""), self.address())
+            signin.set_password(person, str(asked["email"]), str(asked["password"]))
+            return signin.end_sessions(person, but=self.cookie("kb"))
         if path == "signout":
             signin.end_session(self.cookie("kb"))
             return self.give_cookie("kb", "", 0)
         if path == "signout/others":
-            return store.run("DELETE FROM sessions WHERE person = ? AND token_hash != ?", person, signin.digest(self.cookie("kb"))) and {}
+            return signin.end_sessions(person, but=self.cookie("kb"))
         if path == "invite":
             if not store.person(person)["owner"]:
                 raise Refuse(403, "Only the owner can invite people.")

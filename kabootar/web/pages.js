@@ -651,13 +651,29 @@ async function decide(id, yes, stay) {
   const send = async () => {
     await saving;
     if (isOwn(x)) await sendOwn(x, yes);
-    else replaceItem((await api("decide", { id: +id, yes, ...(yes ? { body, subject: x.kind === "email" ? subjectOf(x) : undefined } : {}) })).event);
+    else
+      replaceItem(
+        (
+          await api("decide", {
+            id: +id,
+            yes,
+            ...(yes
+              ? {
+                  seen: { resume: D.docs[`app-${id}`]?.rev, letter: D.docs[`letter-${id}`]?.rev },
+                  body,
+                  subject: x.kind === "email" ? subjectOf(x) : undefined,
+                }
+              : {}),
+          })
+        ).event,
+      );
   };
   try {
     await (DECIDING[id] = send());
   } catch (error) {
     Object.assign(x, { state: "proposed", hold: 0 });
     toast(`${nameOf(x)} is back: ${error.message}`, null, "", true);
+    await refresh().catch(() => {}); // what they said yes to may have changed
     if (yes) takeOff($("#nav"), true);
     route();
   }

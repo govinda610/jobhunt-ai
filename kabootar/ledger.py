@@ -3,6 +3,7 @@
 Asked by the bot through the socket (kabootar/gate.py): propose, check, start, done, withdraw.
 Asked by the person, from the app or a tap in Telegram: decide, undecide, send_own. Only these make a yes."""
 
+import builtins
 import json
 import re
 import threading
@@ -64,7 +65,13 @@ def propose(person, kind, target, summary=None, payload_path=None, body=None, re
         raise act.Refused("the person can't decide on this: say what it is (--summary) and why it is worth doing (--why)")
     if kind == "apply" and not json.loads(card or "{}").get("job") and not json.loads(body or "{}").get("url"):
         raise act.Refused("an application needs its job (a job jh knows, or --job ID) or the address of the form (url in the payload)")
+    check_shape(kind, body, json.loads(card or "{}"))
     rules = policy(person)
+    if rules["modes"].get(kind) == "auto":
+        try:
+            final_words({"kind": kind, "body": body, "card": card}, None, None)
+        except Refused:
+            rules["modes"][kind] = "ask"  # something is missing that only they can fill in or judge
     with opened(person) as conn:
         spoken = conn.execute("SELECT 1 FROM events WHERE target = ? AND state = 'done'", (target,)).fetchone()
         if kind in act.WORDED and not spoken:
@@ -78,6 +85,17 @@ def propose(person, kind, target, summary=None, payload_path=None, body=None, re
                       "the person is asked in the app and in Telegram; you are woken when they say yes" if result["needs_approval"]
                       else "allowed by their settings: jh act start, do it, jh act done")
     return result
+
+
+def check_shape(kind, body, card):
+    """The bot writes the card and the form: one that is put together wrongly is refused here, before anything has to show it."""
+    files, job = card.get("attachments") or [], card.get("job") or {}
+    if not isinstance(files, builtins.list) or not all(isinstance(file, str) for file in files) or not isinstance(job, dict):
+        raise Refused("the attachments must be a list of file names, and the job an object")
+    if kind == "apply":
+        fields = (json.loads(body or "{}") or {}).get("fields", [])
+        if not isinstance(fields, builtins.list) or not all(isinstance(field, dict) and isinstance(field.get("q"), str) and field["q"] for field in fields):
+            raise Refused('the form needs "fields": [{"q": "Question", "a": "Answer"}]')
 
 
 def get(person, id):

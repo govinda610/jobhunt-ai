@@ -529,15 +529,18 @@ def sent_file(home, name):
     return inside(home, form.get(f"{match[2]}_pdf") or "nothing").read_bytes()
 
 
-def finish_application(home, event_id):
+def finish_application(home, event_id, seen=None):
     """Right before the yes: the PDFs that will be uploaded, made from the text as it is now. Returns the form with their
-    paths and fingerprints, so what is sent can be held against what was approved."""
+    paths and fingerprints, so what is sent can be held against what was approved. `seen`: the version of each document
+    that was on the person's screen; a yes to one that changed since is refused."""
     form = json.loads(remote.call("get", id=event_id)["body"] or "{}")
     for kind, key in (("app", "resume"), ("letter", "letter")):
         if form.get(key):
             path = inside(home, form[key])
-            pdf = path.with_suffix(".pdf")
-            print_doc(home, f"{kind}-{event_id}", read_content(path), pdf)
+            pdf, data = path.with_suffix(".pdf"), read_content(path)
+            if seen and seen.get(key) and seen[key] != version(data):
+                raise UsageError(f"I changed the {key} while you were reading. Have a look at the new one first")
+            print_doc(home, f"{kind}-{event_id}", data, pdf)
             form[f"{key}_pdf"] = str(pdf.relative_to(home.resolve()))
             form[f"{key}_sha256"] = hashlib.sha256(pdf.read_bytes()).hexdigest()
     return form

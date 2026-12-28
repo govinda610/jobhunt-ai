@@ -104,6 +104,13 @@ def with_password(email, password, address):
     return row["person"]
 
 
+def confirm(person, password, address):
+    """Whoever changes the way in proves the old one first: a phone left open on a table is not proof."""
+    row = store.one("SELECT subject FROM logins WHERE kind = 'password' AND person = ?", person)
+    if row:
+        with_password(row["subject"], password, address)
+
+
 def slow_down(who, most):
     store.run("DELETE FROM tries WHERE at < ?", time.time() - TRIES_WINDOW)
     if store.one("SELECT COUNT(*) FROM tries WHERE who = ?", who)[0] >= most:
@@ -130,6 +137,12 @@ def session(token):
 
 def end_session(token):
     store.run("DELETE FROM sessions WHERE token_hash = ?", digest(token or ""))
+
+
+def end_sessions(person, but=""):
+    """Sign this person out everywhere, except where they are now."""
+    store.run("DELETE FROM sessions WHERE person = ? AND token_hash != ?", person, digest(but or ""))
+    return {}
 
 
 # ---------------------------------------------------------------- Google

@@ -9,13 +9,14 @@ import hmac
 import html
 import json
 import re
+import secrets
 import threading
 import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, urlencode
 
 from kabootar import ledger, store
 
@@ -25,7 +26,9 @@ MOST_ASKS = 3  # more open requests than this become one line with a count
 MINE = re.compile(r"jh:(\d+):([aru])")
 UPDATES = ["message", "edited_message", "message_reaction", "my_chat_member", "callback_query"]
 WITHOUT_CHAT = ("getMe", "getFile", "answerCallbackQuery")
-FORM_FIELD = re.compile(rb'name="(chat_id|from_chat_id|message_id)"\r\n(?:[^\r\n]+\r\n)*\r\n([^\r\n]*)')
+IN_THEIR_CHAT = {"sendMessage", "sendRichMessage", "sendPhoto", "sendDocument", "sendVoice", "sendAudio", "sendVideo", "sendAnimation", "sendMediaGroup", "sendChatAction",
+                 "editMessageText", "editMessageCaption", "editMessageReplyMarkup", "editMessageMedia", "deleteMessage", "setMessageReaction", "getChat", "getChatMember"}
+PART_NAME = re.compile(r'name="([^"\r\n]+)"(?:; filename="([^"\r\n]*)")?')
 NAMES = {"connect": "Connection request", "email_send": "Email", "apply": "Job application", "referral_ask": "Referral ask"}
 IST = timezone(timedelta(hours=5, minutes=30))
 ARRIVED = threading.Condition()
@@ -254,7 +257,7 @@ def describe(event):
         if card.get("subject"):
             lines = f"Subject: {card['subject']}\n\n{lines}"
         if card.get("attachments"):
-            lines += f"\n\nAttached: {', '.join(path.rsplit('/', 1)[-1] for path in card['attachments'])}"
+            lines += f"\n\nAttached: {', '.join(str(path).rsplit('/', 1)[-1] for path in card['attachments'])}"
     if len(lines) > LONGEST_ASK:
         lines, whole = lines[:LONGEST_ASK].rsplit(" ", 1)[0] + "...", False
     reason = event["reason"] or (event["summary"] if event["kind"] != "apply" else "") or ""
@@ -278,12 +281,11 @@ class ForBots(BaseHTTPRequestHandler):
             return self.reply(200, {"ok": True, "result": self.updates(link["person"], json.loads(body or b"{}"))})
         if method in ("deleteWebhook", "setMyCommands"):
             return self.reply(200, {"ok": True, "result": True})
-        if kind.startswith("application/json"):
-            fields = json.loads(body or b"{}")
-            body = json.dumps(fields).encode()  # what was checked is what is sent
-        else:
-            fields = [(name.decode(), value.decode()) for name, value in FORM_FIELD.findall(body)]
-        problem = not_allowed(link, method, fields)
+        try:
+            fields, body, kind = understood(body, kind)
+            problem = not_allowed(link, method, fields)
+        except ValueError as error:
+            problem = str(error)
         if problem:
             return self.reply(403, {"ok": False, "error_code": 403, "description": f"Forbidden: {problem}"})
         status, answer = raw(self.server.token, method, body, kind)
@@ -324,13 +326,71 @@ class ForBots(BaseHTTPRequestHandler):
         pass
 
 
+def understood(body, kind):
+    """(fields, body, content type) of a call. The body is written anew from the fields that were read, so what Telegram reads
+    is what was checked: the same bytes can mean two things to two readers."""
+    sort = kind.split(";")[0].strip().lower()
+    if sort == "application/json":
+        fields = json.loads(body or b"{}", object_pairs_hook=each_once)
+        if not isinstance(fields, dict):
+            raise ValueError("a call is a JSON object")
+        return fields, json.dumps(fields).encode(), "application/json"
+    if sort == "application/x-www-form-urlencoded":
+        fields = each_once(parse_qsl(body.decode(), keep_blank_values=True))
+        return fields, urlencode(fields).encode(), sort
+    boundary = re.search(r'boundary="?([^";,\s]+)', kind)
+    if sort != "multipart/form-data" or not boundary:
+        raise ValueError("this kind of body is not understood")
+    parts = []
+    for part in (b"\r\n" + body).split(b"\r\n--" + boundary[1].encode())[1:-1]:
+        head, _, content = part.partition(b"\r\n\r\n")
+        name = PART_NAME.search(head.decode())
+        if not name:
+            raise ValueError("a part of the form has no name")
+        type_ = re.search(r"content-type: *([\w.+/-]+)", head.decode(), re.IGNORECASE)
+        parts.append((name[1], name[2], type_ and type_[1], content))
+    fields = each_once((name, "a file" if file is not None else content.decode()) for name, file, _, content in parts)
+    line, out = secrets.token_hex(16), b""
+    for name, file, type_, content in parts:
+        out += f'--{line}\r\nContent-Disposition: form-data; name="{name}"'.encode() + (f'; filename="{file}"'.encode() if file is not None else b"")
+        out += (f"\r\nContent-Type: {type_}".encode() if type_ else b"") + b"\r\n\r\n" + content + b"\r\n"
+    return fields, out + f"--{line}--\r\n".encode(), f"multipart/form-data; boundary={line}"
+
+
+def each_once(pairs):
+    pairs = [*pairs]
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("a field is given twice")
+    return fields
+
+
+def named(value, names):
+    """Every value under one of these names, however deep: a reply can point into another chat from inside its options, which
+    a form carries as JSON text."""
+    if isinstance(value, str) and value.lstrip()[:1] in ("{", "["):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return
+    if isinstance(value, dict):
+        for name, inner in value.items():
+            if name in names:
+                yield inner
+            yield from named(inner, names)
+    elif isinstance(value, list):
+        for inner in value:
+            yield from named(inner, names)
+
+
 def not_allowed(link, method, fields):
     """Why this person's bot may not make this call, or None."""
     if method in WITHOUT_CHAT:
         return None
-    pairs = [*fields.items()] if isinstance(fields, dict) else fields
-    chats = [value for name, value in pairs if name in ("chat_id", "from_chat_id")]
-    messages = [value for name, value in pairs if name == "message_id" and value]
+    if method not in IN_THEIR_CHAT:
+        return f"a bot here can't use {method}"
+    chats = [*named(fields, ("chat_id", "from_chat_id"))]
+    messages = [value for value in named(fields, ("message_id",)) if value] if method.startswith(("edit", "delete")) else []
     if not link["chat"] or not chats or any(str(chat).lstrip("@") != str(link["chat"]) for chat in chats):
         return "this bot writes only to its own person"
     if any(store.one("SELECT 1 FROM telegram_asks WHERE person = ? AND message = ?", link["person"], int(message)) for message in messages):
