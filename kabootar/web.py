@@ -25,7 +25,7 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline';
        "manifest-src 'self'; worker-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 LARGEST = 17_000_000
 SQUEEZED = re.compile(r"text/|application/(json|javascript|manifest)")  # what is sent compressed
-REMEMBERED = ("text", "form", "subject", "was", "asks", "seen", "tab", "city", "sky", "setup", "preparing", "chats", "read", "visit", "later", "listed", "chatw")  # what may be kept in `state`
+REMEMBERED = ("text", "form", "subject", "was", "asks", "seen", "tab", "city", "sky", "setup", "preparing", "chats", "read", "visit", "later", "listed", "chatw", "jobfilter")  # what may be kept in `state`
 LARGEST_STATE = 400_000
 PAST_DAYS = 45
 DECISIONS = ("approved", "done", "rejected")
@@ -414,7 +414,7 @@ class Web(BaseHTTPRequestHandler):
             return store.set_person(person, state="ready")
         if path == "say" and asked.get("chat") == "telegram":
             return hub.say_in_telegram(person, str(asked.get("text") or "").strip()[:3500])
-        if path in ("add", "say", "attach", "history", "found", "title", "more", "rest", "find", "network", "site", "upload", "ask", "roles", "job", "settings", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/show", "doc/word"):
+        if path in ("add", "say", "attach", "history", "found", "title", "more", "rest", "find", "filter", "network", "site", "upload", "ask", "roles", "job", "settings", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/show", "doc/word"):
             return hub.desk(person, path, asked)
         raise Refuse(404, "no such thing")
 

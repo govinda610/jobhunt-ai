@@ -312,7 +312,9 @@ const DO = {
   openform: (d) => siteAct({ act: "open", url: d.url }),
   filters: filterSheet,
   coverage: coverageSheet,
-  nofilters: () => (close(), rearrange({ filter: { source: "", place: "", company: "", posted: 0 }, unseen: false })),
+  nofilters: () => (close(), Object.assign(J, { filter: { ...NO_FILTER }, unseen: false }), filterChanged()),
+  unfilter: (d) => setFilter(d.key, NO_FILTER[d.key] || false),
+  statedonly: () => setFilter("stated", J.filter.statedOnly),
   nothingasked() {
     $("#q").value = J.q = "";
     DO.nofilters();
@@ -451,7 +453,7 @@ document.addEventListener("click", (e) => {
       $$("[data-ptab]").forEach((b) => b.setAttribute("aria-selected", b === button)),
       showPile(d.ptab)
     );
-  if (d.posted !== undefined) return setFilter("posted", +d.posted);
+  if (d.tap) return setFilter(d.tap, +d.value);
   if (d.kind) return ((S.kind = d.kind), approve("all"));
   if (d.tab) {
     const y = scrollY;

@@ -76,7 +76,7 @@ const EXTRA = new Map();
 const FURTHER = new Map();
 /* rows for jobs; a row knows more once the job was opened */
 function addExtra(rows) {
-  const extra = rows.map((row) => (D.byId.get(String(row.id))?.extra ?? true ? { ...row, extra: true } : row));
+  const extra = rows.map((row) => ((D.byId.get(String(row.id))?.extra ?? true) ? { ...row, extra: true } : row));
   for (const row of extra) if (row.extra) EXTRA.set(row.id, row);
   addJobs(extra);
 }
@@ -111,6 +111,7 @@ function take(all) {
     jobs: [],
     byId: new Map(),
     unlisted: { passed: 0, found: 0, out: 0, ...all.unlisted }, // how many jobs each pile has beyond the rows here
+    choices: all.choices || {}, // places, companies and sources to filter by, of every job
     applied: all.applied || [],
     docs: Object.fromEntries((all.docs || []).map((doc) => [doc.id, doc])),
     settings: all.settings || {},

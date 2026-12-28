@@ -38,7 +38,7 @@ CHROME = next((path for path in ("/Applications/Google Chrome.app/Contents/MacOS
 CDP, FAKE_BROWSER = PORT + 1000, PORT + 2000
 os.environ.update(KABOOTAR_HOME=str(TOP / "home"), KABOOTAR_DESKS=str(TOP / "desks"), KABOOTAR_MOST_PEOPLE="50", KB_LINKED=str(TOP / "linked.txt"))
 
-from jh import db  # noqa: E402
+from jh import db, wsparse  # noqa: E402
 from kabootar import ledger, store, web, words  # noqa: E402
 from kabootar.gate import Gate  # noqa: E402
 from kabootar.hub import Hub  # noqa: E402
@@ -576,6 +576,12 @@ def settle_asha(workspace):
     fill(workspace)
     fill_found(workspace, *((6000, 185) if BIG else ()))
     fill_people(workspace, *((1200, 80) if BIG else ()))
+    with db.connect(workspace / "jh.db") as conn:  # as the rounds store it: the pay in figures, the years as a label
+        for row in conn.execute("SELECT DISTINCT comp_text FROM jobs WHERE comp_text IS NOT NULL").fetchall():
+            pay = wsparse.parse_pay(row["comp_text"])
+            conn.execute("UPDATE jobs SET comp_min = ?, comp_max = ?, comp_currency = ? WHERE comp_text = ?", (pay["comp_min"], pay["comp_max"], pay["comp_currency"], row["comp_text"]))
+        for row in conn.execute("SELECT id, description FROM jobs WHERE exp_text IS NULL AND vetted_at IS NOT NULL").fetchall():
+            conn.execute("UPDATE jobs SET exp_text = ? WHERE id = ?", (wsparse.years_asked(row["description"]), row["id"]))
     folder = workspace / "profile" / "resume"
     folder.mkdir(exist_ok=True)
     content = json.loads((REPO / "jh" / "resume_templates" / "sample.json").read_text())

@@ -112,3 +112,37 @@ main:focus { outline: none; } .two > :only-child { grid-column: 1 / -1; } .bye p
   padding-inline: 0;
   width: 44px;
 }
+
+/* the filters: what is on stands under the chips, and the way out of the sheet stays under the thumb */
+.asked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 6px 0 2px;
+}
+.asked > button:not(.link) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 2px 6px 2px 10px;
+  border-radius: 8px;
+  background: var(--wash);
+  font-size: 0.875rem;
+}
+.asked svg {
+  width: 14px;
+  height: 14px;
+}
+.asked p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.filters .row.foot {
+  position: sticky;
+  bottom: -26px;
+  margin: 0 0 -26px;
+  padding: 12px 0 calc(14px + env(safe-area-inset-bottom));
+  background: var(--page);
+}
