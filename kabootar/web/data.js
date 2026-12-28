@@ -31,6 +31,7 @@ function itemOf(event) {
     target: event.target,
     state: event.state,
     who: card.who || card.to || "",
+    contact: card.contact,
     about: event.summary || "",
     reason: event.reason || "",
     text: event.body || "",

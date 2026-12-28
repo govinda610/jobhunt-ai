@@ -192,7 +192,7 @@ function nextPeople() {
   const next = toWrite().filter((w) => !askedOf(w.contact)),
     n = Net.data?.totals?.connections_at_hiring_companies,
     row = (w) =>
-      `<li class="it"><div><b>${esc(w.name)}</b><br><span class="small soft">${esc([w.title, w.company].filter(Boolean).join(", "))}</span></div><button class="btn" data-do="write" data-n="${Net.data.write_to.indexOf(w)}">${w.connected === "yes" ? "Write" : "Connect"}</button></li>`;
+      `<li class="it"><div><b>${personLink(w.contact, w.name)}</b><br><span class="small soft">${esc([w.title, w.company].filter(Boolean).join(", "))}</span></div><button class="btn" data-do="write" data-n="${Net.data.write_to.indexOf(w)}">${w.connected === "yes" ? "Write" : "Connect"}</button></li>`;
   return `<section class="card" id="next-people"><div class="between"><h2>Write to next</h2><a href="#/people">Everyone</a></div>${n ? `<p class="soft">${plural(n, "company").replace("companys", "companies")} with a job for you ${n === 1 ? "has" : "have"} somebody you know.</p>` : ""}
     <ul class="rows">${next.slice(0, 4).map(row).join("") || `<li class="it soft">${Net.data ? "Nobody right now." : "Going through everyone you know"}</li>`}</ul></section>`;
 }
@@ -506,7 +506,7 @@ function whyView(m, first) {
   const nothing = m.expires
     ? `<div><dt>If you do nothing</dt><dd>${old(m) ? "It keeps sleeping. Nothing gets sent." : `It waits until ${day(m.expires)}, then falls asleep.`}</dd></div>`
     : "";
-  return `<aside class="card why"><h2>Why ${esc(p ? first : "this")}</h2><dl>${who}${link}${way}${behind}${nothing}</dl>${m.link ? `<div class="row"><a class="btn" href="${webLink(m.link)}" target="_blank" rel="noreferrer">See their profile</a></div>` : ""}${m.about && m.reason ? `<details><summary>My own note</summary><p class="small">${esc(m.about)}</p></details>` : ""}</aside>`;
+  return `<aside class="card why"><h2>Why ${esc(p ? first : "this")}</h2><dl>${who}${link}${way}${behind}${nothing}</dl>${m.contact || m.link ? `<div class="row">${m.contact ? `<a class="btn" href="#/people/${m.contact}">All about ${esc(first)}</a>` : ""}${m.link ? `<a class="btn ${m.contact ? "bare" : ""}" href="${webLink(m.link)}" target="_blank" rel="noreferrer">Their profile</a>` : ""}</div>` : ""}${m.about && m.reason ? `<details><summary>My own note</summary><p class="small">${esc(m.about)}</p></details>` : ""}</aside>`;
 }
 function oddFigures(m, text) {
   const known = JSON.stringify(D.resume?.data || {}) + (m.job?.title || "") + m.about + m.reason,

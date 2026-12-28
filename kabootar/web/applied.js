@@ -48,6 +48,7 @@ function dayName(at) {
     { "-1": "yesterday", 0: "today", 1: "tomorrow" }[n] || date.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
   return wholeDay(at) ? name : `${name}, ${clock(date)}`;
 }
+const agoIn = (at) => ago(at).replace(/^(Just|Today)/, (word) => word.toLowerCase()); // in the middle of a sentence
 const longAgo = (at) => {
   const date = new Date(at);
   return date.getFullYear() === new Date().getFullYear() || Date.now() - date < 120 * 864e5 ? day(date) : `${day(date)} ${date.getFullYear()}`;
@@ -252,11 +253,11 @@ function restOfApplication(a, more) {
     letters = items.filter((x) => !isApp(x));
   return `<section><h2>What happened</h2><ul class="rows">${more.history.map(eventRow).join("")}${more.history.some((item) => item.stage === "applied") || !a.sentAt ? "" : `<li class="it"><div><b>${sentWords(a)}</b></div></li>`}</ul></section>
     <section><h2>What was sent</h2>${sentParts(a, form)}</section>
-    ${letters.length ? `<section><h2>Notes and emails about it</h2><ul class="rows">${letters.map((x) => `<li class="it"><div><b><a href="#/approve/${x.id}">${esc(nameOf(x))}</a></b><p class="small soft">${kindName(x)}, ${x.state === "proposed" ? "waiting for your yes" : `${stateOf(x).toLowerCase()} ${ago(x.at).toLowerCase()}`}</p></div></li>`).join("")}</ul></section>` : ""}
+    ${letters.length ? `<section><h2>Notes and emails about it</h2><ul class="rows">${letters.map((x) => `<li class="it"><div><b><a href="#/approve/${x.id}">${esc(nameOf(x))}</a></b><p class="small soft">${kindName(x)}, ${standsAt(x)}</p></div></li>`).join("")}</ul></section>` : ""}
     <section><h2>People there</h2>${more.people.length ? `<ul class="rows">${more.people.map(personThere).join("")}</ul>` : `<p class="soft">I don't know anyone there yet. <button class="link" data-do="findref" data-id="${a.job}">Find someone</button></p>`}</section>`;
 }
 const personThere = (p) =>
-  `<li class="it"><div><b>${p.url ? `<a href="${webLink(p.url)}" target="_blank" rel="noreferrer">${esc(p.name)}</a>` : esc(p.name)}</b><p class="small soft">${esc(p.title)}</p></div><span class="small soft">${connected(p) ? "You're connected" : p.connected === "pending" ? "Request sent" : "Not connected"}</span></li>`;
+  `<li class="it"><div><b>${personLink(p.id, p.name)}</b><p class="small soft">${esc(p.title)}</p></div><span class="small soft">${connected(p) ? "You're connected" : p.connected === "pending" ? "Request sent" : "Not connected"}</span></li>`;
 /* the thread in Gmail, in the account I read */
 const mailLink = (mail) =>
   `https://mail.google.com/mail/?authuser=${encodeURIComponent(KB.state.google?.email || "")}#all/${encodeURIComponent(mail.thread)}`;

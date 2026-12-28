@@ -367,6 +367,13 @@ class Web(BaseHTTPRequestHandler):
         if path == "application":
             found = hub.desk(person, path, {"id": int(asked["id"])})
             return {**found, "requests": ledger.about_job(person, found["job"])}
+        if path == "person":
+            found = hub.desk(person, path, {"id": int(asked["id"])})
+            return {**found, "never": found["never"] or str(found["id"]) in ledger.never(person), "requests": ledger.about_contact(person, found["id"], found)}
+        if path == "never":
+            return hub.never(person, int(asked["id"]), bool(asked["on"]))
+        if path == "contact":
+            return hub.desk(person, path, {key: asked[key] for key in ("id", "notes", "rev", "kind", "next_step", "next_at") if key in asked})
         if path == "again":
             return hub.again(person, int(asked["id"]))
         if path == "prepare":

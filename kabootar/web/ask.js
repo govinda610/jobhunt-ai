@@ -136,6 +136,10 @@ function lookAt() {
         unsaved: unsavedOf(x),
       };
   }
+  if (top === "people" && id) {
+    const p = PERSON.get(id);
+    if (p) return { name: p.name, ref: `contact ${p.id}`, hash: `#/people/${p.id}` };
+  }
   if (top === "applied" && id) {
     const a = applications().find((x) => String(x.id) === id);
     if (a)

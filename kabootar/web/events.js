@@ -73,9 +73,9 @@ function find() {
     addExtra(found.jobs);
     more = [
       ...found.people.map((p) => [
-        p.url || "#/people",
+        `#/people/${p.id}`,
         p.name,
-        `${[p.title, p.company].filter(Boolean).join(", ")}${connected(p) ? ". You're connected" : ""}`,
+        `${[p.title, p.company].filter(Boolean).join(", ")}${p.never ? ". Never contact" : connected(p) ? ". You're connected" : ""}`,
       ]),
       ...found.jobs.map((job) => [`#/jobs/${job.id}`, job.title, `${job.company}, ${job.where}, fit ${job.fit}`]),
     ];
@@ -207,6 +207,7 @@ const jobOf = (d) => jobById(d.id);
 const appOf = (d) => itemById(d.app || d.id);
 const DO = {
   ...APP_DO,
+  ...PERSON_DO,
   night: () => (City.sky(City.dark ? "day" : "night"), nav()),
   places,
   find,
@@ -728,7 +729,7 @@ function draw() {
   const pages = {
     today,
     jobs: () => jobs(id),
-    people: () => (people(), putBack()),
+    people: () => (id ? personPage(id) : (people(), putBack())),
     approve: () => approve(id),
     applied: () => (id ? application(id) : applied_()),
     docs: () => docsPage(id),

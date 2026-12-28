@@ -386,6 +386,10 @@ class Bot:
             ledger.start(self.person, event)
             time.sleep(3)
             HUB.act(self.person, "done", {"id": event})
+            job = ledger.get(self.person, event)["target"].partition("job:")[2]
+            if job:  # what `jh act done` records on a server
+                with db.connect(self.workspace / "jh.db") as conn:
+                    applications.sent(conn, int(job), "agent")
         elif "first questions" in wake:
             self.log("Hello. I've read your CV and I know what you're after. I'm out looking now; the first jobs usually take me a few hours. If something is wrong in your resume, fix it in Documents.", True)
             fill(self.workspace, some=4)
@@ -590,6 +594,7 @@ def settle_asha(workspace):
 
     propose("asha", workspace, "referral_ask", f"contact:{people['Leela Rao']['id']}", "Ask Leela for a referral at Paperboat Bank", "Hi Leela, it's been a while since college. I saw that Paperboat is hiring a Business Analyst for Growth, which is the work I do now at my logistics firm. Would you be willing to refer me, or tell me whether the team is a good one? Happy to send my resume.",
             "Leela runs Growth at Paperboat Bank and you studied together. A referral there gets read first.", to("Leela Rao", jobs[1]))
+    know_leela("asha", workspace, people["Leela Rao"])
     propose("asha", workspace, "connect", f"contact:{people['Imran Sheikh']['id']}", "Connect with Imran, Data Lead at Tamarind Health", "Hi Imran, I build reporting for a logistics firm in Pune and saw your Analytics Engineer opening. I'd like to hear how your team works. Glad to connect.",
             "Imran is hiring for the Analytics Engineer role.", to("Imran Sheikh", jobs[2]))
     propose("asha", workspace, "email_send", "email:careers@monsoonretail.example", "Email Monsoon Retail about the Data Analyst role", "Hello, I'm applying for the Data Analyst role in Pune. My resume is attached. I have built daily reporting for retail stock for four years and can start after a 60 day notice period.\n\nRegards,\nAsha",
@@ -628,6 +633,20 @@ def apply_as_before(workspace, sent_by_bot):
             old = add(rng.choice(FIRMS) + rng.choice([" Labs", " Group", " Digital", " India"]), f"{rng.choice(TITLES)}{rng.choice(['', ', Growth', ', Risk', ' II', ', Supply'])}", rng.randint(120, 900))
             if n % 9 == 0:
                 said(old, "rejected", {"source": "person"}, at=stamp(days=100))
+
+
+def know_leela(person, workspace, leela):
+    """What passed between Asha and one friend: a message that went out, the answer, notes, and a next step."""
+    note = propose(person, workspace, "message", f"contact:{leela['id']}", "Say hello to Leela", "Hi Leela, I saw your talk on store dashboards. It made me rethink ours. How is Mumbai treating you?", "You studied together and lost touch.",
+                   {"contact": leela["id"], "who": leela["name"], "title": leela["title"], "company": leela["company"], "url": leela["profile_url"], "connected": "yes", "role": leela["kind"]})
+    with ledger.opened(person) as conn:
+        conn.execute("UPDATE events SET state = 'done', created_at = ?, approved_at = ?, started_at = ?, done_at = ? WHERE id = ?", (*[stamp(days=12)] * 4, note))
+    with db.connect(workspace / "jh.db") as conn:
+        card = json.dumps({"from": "agent", "at": stamp(days=11)})
+        conn.execute("INSERT INTO events (created_at, direction, kind, target, state, summary, card) VALUES (?, 'in', 'reply', ?, 'logged', ?, ?)",
+                     (stamp(days=11), f"contact:{leela['id']}", "Asha! So good to hear from you. Mumbai is loud and I love it. We are growing the team, by the way.", card))
+        conn.execute("UPDATE contacts SET notes_path = 'people/leela-rao.md', last_contact = ?, next_step = 'Ask how the new team is shaping up', next_at = ? WHERE id = ?", (stamp(days=11), later(72)[:10] + "T00:00:00Z", leela["id"]))
+    (workspace / "people" / "leela-rao.md").write_text("Same batch in college, ran the photography club with me.\nPrefers messages to calls. Has a daughter who started school this year.\n")
 
 
 def beside(command, **how):

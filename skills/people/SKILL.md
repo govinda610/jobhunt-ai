@@ -29,6 +29,15 @@ The person's own connections come first; new people come after them. Being conne
 - `jh act propose --kind connect` refuses a connection, a pending request, an unknown person, and a "no" older than three
   days. A refusal is right: do what it says, never work around it.
 
+## Each person has a page in the app
+It shows what jh knows, so keep it filled; the person corrects it there.
+- **They answered** (LinkedIn or mail): at once `jh act log --kind reply --target contact:ID --summary "their words, or the heart of them"` (`--mail MSG_ID` when it came
+  by mail), then `jh contact touch ID`.
+- **What comes next, and when:** `jh contact set ID next_step="Ask how the first round went" next_at=2026-01-05`. `jh due` lists it that day under `people`; when it is done,
+  set both empty (`next_step= next_at=`). The person sets these too: theirs come first.
+- **Notes** (how they met, what was said, what to avoid) go in `people/<slug>.md`, named with `--notes-path` or `jh contact set ID notes_path=people/<slug>.md`. The person
+  writes there too: add lines, never replace theirs. Read the file before you write to anybody.
+
 ## The network routine (twice a day)
 `jh network --json` says who to write to next. Work through `write_to` in order, then `nobody_known`:
 - **`referral_ask`**: a connection at a company with a fitting open job (`job`, `job_title`). Read `jh contact show` and their profile (one page), then
@@ -119,7 +128,8 @@ Keep it under 6 lines. Show at most three people per message. Never report "sent
 
 ## Pitfalls
 - Never invent shared history. The reason in a cold ask must trace to the contact's notes or public profile.
-- Check `jh contact show ID --json` before drafting: `do_not_contact` means no message, ever.
+- `do_not_contact` means no message, ever: `jh act propose` and `jh act start` refuse, by whatever address or link. The person sets it in the app and only
+  they lift it there. When they say it in a chat: `jh contact set ID do_not_contact=1`, and tell them the page (`#/people/ID`) makes it final.
 - LinkedIn's connections export drops company, title and email from 20 Dec 2026. Record company and title on every
   interaction, so the warm map survives.
 - Browser pace: a few seconds between actions, one search per company per day. A checkpoint or "unusual activity"

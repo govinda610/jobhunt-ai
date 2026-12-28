@@ -389,6 +389,46 @@ class GateTests(Base):
         for wrong in ({"act": "add"}, {"act": "add", "url": "javascript:alert(1)"}, {"act": "stage", "id": added["id"], "stage": "famous"}, {"act": "note", "id": added["id"], "note": " "}):
             self.assertEqual(self.post("app", wrong)[0], 400)
 
+    def test_a_person_has_a_page_with_what_passed_and_the_notes_are_theirs_to_edit(self):
+        event = self.ask()
+        contact = self.contact()
+        self.jh("contact", "set", str(contact), "company=Acme", "title=Head of Data", "next_step=Say thanks", "next_at=2027-01-05")
+        self.jh("act", "log", "--kind", "reply", "--target", f"contact:{contact}", "--summary", "Happy to help")
+        page = self.post("person", {"id": contact})[1]
+        self.assertEqual((page["name"], page["company"], page["never"], page["nextStep"], page["nextAt"]), ("Asha Verma", "Acme", False, "Say thanks", "2027-01-05T00:00:00Z"))
+        self.assertEqual(([item["id"] for item in page["requests"]], page["requests"][0]["body"], page["history"][0]["note"]), ([event], NOTE, "Happy to help"))
+        saved = self.post("contact", {"id": contact, "notes": "Met at a meetup", "rev": page["rev"], "never": True})[1]
+        self.assertEqual(self.post("contact", {"id": contact, "notes": "Older words", "rev": page["rev"]})[0], 409)
+        after = self.post("person", {"id": contact})[1]
+        self.assertEqual((after["notes"], after["rev"], after["never"]), ("Met at a meetup", saved["rev"], False))  # `never` only through its own door
+        self.assertEqual(self.post("contact", {"id": contact, "kind": "enemy"})[0], 400)
+        self.assertEqual(self.post("person", {"id": 999})[0], 404)
+
+    def test_never_contact_stops_the_bot_for_good(self):
+        waiting = self.ask()
+        contact = self.contact()
+        self.jh("contact", "set", str(contact), "email=asha@acme.test")
+        going = ledger.propose("asker", "follow_up", f"contact:{contact}", "Again", None, "Hello again", "Why", json.dumps({"contact": contact}))["id"]
+        ledger.decide("asker", going, True, "app")
+        self.assertEqual(self.post("never", {"id": contact, "on": True}), (200, {"never": True}))
+        self.assertEqual((ledger.get("asker", waiting)["state"], ledger.get("asker", going)["state"]), ("rejected", "expired"))
+        self.assertFalse(store.one("SELECT 1 FROM releases WHERE event = ?", going))
+        self.jh("contact", "set", str(contact), "do_not_contact=0")  # the bot can write its own list, and it changes nothing
+        store.set_person("asker", policy=json.dumps({"modes": {"follow_up": "auto", "message": "auto", "email_send": "auto"}}))
+        other = "https://linkedin.com/in/Asha-Verma/?trk=x"
+        for kind, target, card in (("message", f"contact:{contact}", {}), ("follow_up", "somebody", {"contact": contact}), ("connect", other, {}), ("referral_ask", "contact:77", {"url": other}),
+                                   ("email_send", "email:x", {"to": "Asha <ASHA@acme.test>", "subject": "Hi"}), ("email_send", "thread:18c", {"subject": "Hi"}), ("inmail", f"contact:{contact}", {})):
+            with self.subTest(kind, target=target), self.assertRaises(ledger.Refused):
+                ledger.propose("asker", kind, target, "Write", None, "Hello", "Why", json.dumps(card))
+        with self.assertRaises(ledger.Refused):
+            ledger.send_own("asker", "app", "message", f"contact:{contact}", "Hello", "Why", {"contact": contact})
+        self.post("undecide", {"id": waiting})
+        self.assertEqual(self.post("decide", {"id": waiting, "yes": True})[0], 400)
+        self.assertTrue(self.post("person", {"id": contact})[1]["never"])
+        self.assertEqual(self.post("state", {"key": "never", "value": {}})[0], 400)
+        self.post("never", {"id": contact, "on": False})
+        self.assertEqual(self.post("decide", {"id": waiting, "yes": True})[0], 200)
+
     def test_a_bare_link_is_enough_and_the_bot_reads_the_rest(self):
         added = self.post("app", {"act": "add", "url": "https://jobs.acorn.example/apply/77", "company": "", "title": ""})[1]
         self.assertTrue(added["unnamed"])

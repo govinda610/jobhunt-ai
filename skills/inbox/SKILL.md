@@ -48,7 +48,8 @@ to start"), and tell the person.
    - A rejection sets no cooldown: the company stays open, and the next apply shows it in its `history`.
 6. **The rest of the records** (nothing is sent):
    - a reply that changes no stage: `jh act log --kind reply --target app:APP_ID --summary "one line"`. A recruiter with no application:
-     `--kind recruiter_reachout --target contact:ID`.
+     `--kind recruiter_reachout --target contact:ID --mail MSG_ID`. An answer from somebody we wrote to: also `--kind reply --target contact:ID --mail MSG_ID`,
+     with their words in `--summary`: it shows on their page.
    - something worth keeping (a name, the size of the team): `jh app note APP_ID "one line"`.
    - scam: `jh mark JOB_ID archived`, then `jh act log --kind scam_flag --target job:JOB_ID --summary "..."`.
    - a reply is owed: `jh app set APP_ID next_action_at=YYYY-MM-DD`.
@@ -61,7 +62,7 @@ to start"), and tell the person.
    one specific detail. Save it as `out/inbox/YYYY-MM-DD-COMPANY.txt`. Send the draft and the thread to a reviewer child on
    a different model (`task` tool); apply its fixes. Run `jh claims out/inbox/FILE` if the draft has a number, date or title.
    To place the draft in their Gmail without sending: `gws gmail +reply --message-id MSG_ID --body "$(cat FILE)" --draft`.
-9. **Propose.** `jh act propose --kind email_send --target thread:THREAD_ID --summary "Reply to RECRUITER at COMPANY: ONE LINE" --why "REASON" --payload out/inbox/FILE --json`.
+9. **Propose.** `jh act propose --kind email_send --target thread:THREAD_ID --to ADDRESS --summary "Reply to RECRUITER at COMPANY: ONE LINE" --why "REASON" --payload out/inbox/FILE --json`.
    Then stop (AGENTS rule 2): the person sees the exact text and answers.
 10. **On a yes** (AGENTS rule 2): re-check the thread: if the last message is ours, or the
     thread has changed since the draft, stop and tell the person. Otherwise `jh act start EVENT_ID --json`, and send the `body` it returns on the

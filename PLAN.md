@@ -211,7 +211,8 @@ flagged, never guessed. Target: ~1.2-1.7k lines + ~0.8k lines of tests.
 - `contacts` people: name, company + title **as of a date**, kind (ex-colleague, alumni, 1st, 2nd, recruiter-agency,
   recruiter-in-house, hiring manager, leader), relationship strength, profile URL, email, last contact, can refer
   where, reference (yes/no, last asked), do-not-contact, notes file, `connected` on LinkedIn (yes | no | pending) as of a date:
-  separate from the kind, because a hiring manager can be a connection too.
+  separate from the kind, because a hiring manager can be a connection too; the next step with its date. Do-not-contact is refused by `jh act`, and by the
+  approval service, which keeps its own list that only the person can change (kabootar/ledger.py `never`).
 - `gigs` freelance: platform, URL, client, budget, rate, client quality, fit, status (found, proposed, won, active,
   invoiced, paid, closed), proposal path, invoice no, amount, currency, due, paid at, hours.
 - `events` append-only timeline for everything: inbound (reply, rejection, interview invite, offer, recruiter
@@ -243,7 +244,7 @@ jh app new|add|stage|note|undo|show|list  the applications: each stage with its 
                                          `add` is one the person sent elsewhere; `undo` takes a wrong reading back
 jh mail --wake                           records the plain mails of boards and application systems ("we got it", "it was viewed") without a model
                                          (jh/mailstatus.py), and wakes the bot for the other mails about work
-jh due [--wake]                          follow-ups, assessments, interviews, offer deadlines, nudges due today
+jh due [--wake]                          follow-ups, assessments, interviews, offer deadlines, people to get back to, nudges due today
 jh contact add|import|find|path JOB      people; import = LinkedIn export + Google contacts; path = best people for a job
 jh gig ...                               freelance pipeline incl. invoice fields and payment status
 jh comp FILE|ARGS [--country X]          CTC -> year-1 cash, steady cash, in-hand monthly (India new regime; abroad: net)
@@ -681,7 +682,7 @@ plus custom pages the agent writes for one-off needs (a relocation comparison, a
 (approve, choose, comment) wake the bot immediately.
 
 **Now also: the app, Kabootar** (`kabootar/`, 2026-12-27). A pigeon carries your letters, and nothing flies without your yes. Installable
-on phone, tablet and laptop. Pages: Today, Jobs, Applied (every application: what needs the person first, then by stage; on a phone it opens from Today), People, Approve, Documents, Chat (the same conversation as Telegram), settings. Everything the bot
+on phone, tablet and laptop. Pages: Today, Jobs, Applied (every application: what needs the person first, then by stage; on a phone it opens from Today), People (each with a page of their own), Approve, Documents, Chat (the same conversation as Telegram), settings. Everything the bot
 wrote can be corrected where it is shown. Sign-in: email and password, Google, Telegram; people come in by invite, and their account, browser
 and bot are made by `deploy/person.sh` in under a minute. The first visit is six questions, saved as they are answered.
 - `kabootar/` runs as its own Unix user: `web.py` (pages, API), `ledger.py` (approvals), `gate.py` (the bots' socket), `telegram.py`,
