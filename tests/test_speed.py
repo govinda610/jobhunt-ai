@@ -89,6 +89,11 @@ class KeptPilesTests(Workspace):
         self.assertLess(workspace.jobs(self.home, [])["jobs"][0]["fit"], fit)
         self.assertNotEqual(workspace.jobs_stamp(self.home), stamp)
 
+    def test_a_job_that_was_checked_but_has_no_text_is_still_listed(self):
+        with open_db(self.home) as conn:
+            conn.execute("UPDATE jobs SET vetted_at = first_seen, description = NULL WHERE id = ?", (self.job(conn, "Analyst"),))
+        self.assertIn("the full posting read (jh vet)", vetting.jobs_with_gaps(self.home, utc_now(), brief=True)[0]["missing"])
+
     def test_a_list_reads_no_description(self):
         with open_db(self.home) as conn:
             self.job(conn, "One", "words " * 100)

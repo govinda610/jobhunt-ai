@@ -32,7 +32,7 @@ def job_with_company(conn, job_id):
 
 # what a list of jobs needs of each: never its description, only how long it is (`words`; 0 for a posting that was not read)
 BRIEF = ", ".join(f"j.{column}" for column in ("id", "company_id", "canonical_url", "title", "location", "remote", "comp_text", "comp_max", "comp_currency", "exp_text", "posted_at", "first_seen", "sources", "freshness",
-                                               "verified_at", "verified_where", "fit", "ghost", "reasons", "status", "label", "employer_url", "vetted_at", "work_fit", "goal_fit", "judged_at")) + ", IIF(j.vetted_at IS NULL, 0, LENGTH(j.description)) AS words"
+                                               "verified_at", "verified_where", "fit", "ghost", "reasons", "status", "label", "employer_url", "vetted_at", "work_fit", "goal_fit", "judged_at")) + ", IIF(j.vetted_at IS NULL, 0, COALESCE(LENGTH(j.description), 0)) AS words"
 
 
 def jobs_with_company(conn, where, params=(), brief=False):
