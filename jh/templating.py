@@ -122,7 +122,9 @@ def prepare(content):
     if content.get("url") and "network" in content:
         data["display"] = re.sub(r"^(https?://)?(www\.)?", "", content["url"]).rstrip("/")
     if "city" in content or "countryCode" in content:
-        country = places.COUNTRY_WORDS.get(content.get("countryCode") or "", ("",))[0].title()
+        code = content.get("countryCode") or ""
+        country = places.COUNTRY_WORDS.get(code, (code,))[0]
+        country = country.title() if code in places.COUNTRY_WORDS else country  # a country typed by name stays as it is
         data["display"] = ", ".join(part for part in (content.get("city"), content.get("region"), country) if part)
     return data
 

@@ -36,7 +36,10 @@ def text(path, longest):
 def person(home):
     search = prefs.load(home)["search"]
     want = {key: search[key] for key in ("roles", "work", "locations", "countries", "remote_ok", "min_years", "max_years", "comp_floor", "comp_currency", "dealbreakers")}
-    return f"{text(home / 'profile' / 'profile.md', 3000)}\n\n{text(home / 'profile' / 'strategy.md', 3000)}\n\nSearch settings: {json.dumps(want, ensure_ascii=False)}"
+    lessons = text(home / "profile" / "lessons.md", 400_000).splitlines()
+    refused = "\n".join([line for line in lessons if ": turned down job " in line][-25:])
+    no = f"\n\nJobs they turned down lately, and why (a job that fails the same way gets a lower work or goals grade):\n{refused}" if refused else ""
+    return f"{text(home / 'profile' / 'profile.md', 3000)}\n\n{text(home / 'profile' / 'strategy.md', 3000)}\n\nSearch settings: {json.dumps(want, ensure_ascii=False)}{no}"
 
 
 def reviews(job):

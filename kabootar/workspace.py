@@ -373,14 +373,21 @@ def mark_job(home, job_id, act, why=""):
                "no": {"label": -1, "status": "archived"}, "yes": {"label": None, "status": "new"}}[act]
     with open_db(home) as conn:
         job = jobs_store.get_row(conn, "jobs", job_id, "job")
+        company = conn.execute("SELECT name FROM companies WHERE id = ?", (job["company_id"],)).fetchone()
         if job["status"] == "applied":
             changes.pop("status")
         jobs_store.update_row(conn, "jobs", job_id, changes)
         from jh import act as ledger
         ledger.log_event(conn, "job_label", target=f"job:{job_id}", summary=f"in the app: {act}{f' ({why})' if why else ''}")
+    lessons = home / "profile" / "lessons.md"
     if act == "no" and why:
-        with (home / "profile" / "lessons.md").open("a", encoding="utf-8") as file:
-            file.write(f"- {iso(utc_now())[:10]}: turned down job {job_id}, {job['title']}: {why}\n")
+        with lessons.open("a", encoding="utf-8") as file:
+            file.write(f"- {iso(utc_now())[:10]}: turned down job {job_id}, {job['title']} at {company['name'] if company else 'an unnamed company'}: {why}\n")
+    if act in ("yes", "save") and lessons.exists():  # taken back: it teaches nothing any more
+        lines = lessons.read_text(encoding="utf-8").splitlines(keepends=True)
+        left = [line for line in lines if f": turned down job {job_id}, " not in line]
+        if left != lines:
+            lessons.write_text("".join(left), encoding="utf-8")
     return {}
 
 

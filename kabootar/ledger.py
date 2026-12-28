@@ -65,6 +65,16 @@ def shown(row):
     return event
 
 
+def ready(event):
+    """Something they can say yes to: words, or a filled form. The app counts the same way (`ready` in pages.js)."""
+    if event["kind"] == "apply":
+        try:
+            return bool(json.loads(event["body"] or "{}").get("fields"))
+        except (ValueError, AttributeError):
+            return False
+    return event["kind"] not in (*act.TO_PEOPLE, "email_send") or bool((event["body"] or "").strip())
+
+
 def site_of(event):
     """The site a request goes through when it needs them signed in there; None when it needs no account I know of."""
     if event["kind"] in act.TO_PEOPLE and event["kind"] != "email_send":

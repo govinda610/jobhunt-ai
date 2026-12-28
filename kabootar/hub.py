@@ -160,7 +160,7 @@ class Hub:
             "tell them why in one sentence.")})
 
     def waiting(self, person):
-        return sum(not expired(event) for event in ledger.list(person, state="proposed")["events"])
+        return sum(ledger.ready(event) and not expired(event) for event in ledger.list(person, state="proposed")["events"])
 
     # ------------------------------------------------------------ people
 
