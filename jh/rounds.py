@@ -26,7 +26,7 @@ def folder(home, app):
 def talks_held(history, now):
     """How many talks took place: a time that was moved before it came does not count."""
     times = sorted(((item["at"], item["when"]) for item in history if item["kind"] == "app_stage" and item["stage"] in TALKS and item["when"]))
-    held = [when for (_, when), later in zip(times, [*times[1:], None]) if applications.until(when) <= iso(now) and (later is None or later[0] >= when)]
+    held = [when for (_, when), later in zip(times, [*times[1:], None], strict=False) if applications.until(when) <= iso(now) and (later is None or later[0] >= when)]
     return sorted(set(held))
 
 

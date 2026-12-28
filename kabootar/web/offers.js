@@ -173,7 +173,8 @@ const LANDS = {
     germany: "Germany",
     japan: "Japan",
   },
-  MONEY_OF = { india: "INR", uae: "AED", singapore: "SGD", uk: "GBP", usa: "USD", switzerland: "CHF", germany: "EUR", japan: "JPY" };
+  MONEY_OF = { india: "INR", uae: "AED", singapore: "SGD", uk: "GBP", usa: "USD", switzerland: "CHF", germany: "EUR", japan: "JPY" },
+  PLACE_OF = { usa: "State, or New York City", switzerland: "Canton" };
 function offerSheet(id) {
   const o = id === "present" ? OFFERS.present || { terms: {}, country: "india", currency: "INR" } : OFFERS.offers.find((x) => String(x.id) === id),
     t = o.terms,
@@ -194,7 +195,7 @@ function offerSheet(id) {
       .join(
         "",
       )}<option value="other" ${o.country && !LANDS[o.country] ? "selected" : ""}>Somewhere else</option></select></div>${worth("fixed", "Fixed, a year")}</div>
-    <div class="pair" id="of-usa"><div>${box("state", "State", t.state || "").replace(/^<div>|<\/div>$/g, "")}</div><div><label for="of-status"><b>Taxed as</b></label><select id="of-status" name="status"><option value="single">Single</option><option value="married" ${t.status === "married" ? "selected" : ""}>Married, together</option></select></div></div>
+    <div class="pair" id="of-taxes"><div id="of-place">${box("state", "State", t.state || "").replace(/^<div>|<\/div>$/g, "")}</div><div><label for="of-status"><b>Taxed as</b></label><select id="of-status" name="status"><option value="single">Single</option><option value="married" ${t.status === "married" ? "selected" : ""}>Married, on one income</option></select></div></div>
     <div class="pair">${worth("variable", "Variable, a year")}${box("payout", "Share usually paid", `${Math.round((t.payout ?? 0.8) * 100)}%`, 'inputmode="numeric"')}</div>
     ${
       now
@@ -215,7 +216,8 @@ function offerSheet(id) {
       };
       for (const name of ["fixed", "variable", ...(now ? [] : ["joining_bonus", "stock", "buyout"])]) changes[name] = amountOf(said[name]);
       if (!now) changes.start = said.start;
-      if (said.country === "usa") Object.assign(changes, { state: said.state, status: said.status });
+      if (PLACE_OF[said.country]) changes.state = said.state;
+      if (PLACE_OF[said.country] || ["germany", "japan"].includes(said.country)) changes.status = said.status;
       OFFERS = await api("offer/change", { id, changes: changedOf(changes, t), until: said.until || "" });
       await refresh();
       close();
@@ -223,9 +225,14 @@ function offerSheet(id) {
       toast("Saved. I go by your figures now.");
     },
   );
-  const usa = () => ($("#of-usa").hidden = $("#of-country").value !== "usa");
-  $("#of-country").addEventListener("change", usa);
-  usa();
+  const taxes = () => {
+    const land = $("#of-country").value;
+    $("#of-taxes").hidden = !(PLACE_OF[land] || ["germany", "japan"].includes(land));
+    $("#of-place").hidden = !PLACE_OF[land];
+    if (PLACE_OF[land]) $("#of-place b").textContent = PLACE_OF[land];
+  };
+  $("#of-country").addEventListener("change", taxes);
+  taxes();
 }
 /* only what the person really changed is theirs; the rest stays the bot's to keep up to date */
 const changedOf = (changes, before) =>

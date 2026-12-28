@@ -49,8 +49,8 @@ steps 9 and 10 are left.
     `--mail MSG_ID` when it came by mail).
 12. Write its terms down, every one the letter or mail states, as yearly numbers in full:
     `jh offer set APP_ID country=india currency=INR fixed=2400000 variable=200000 joining_bonus=150000 stock=600000 stock_years=4 start=YYYY-MM-DD notice_days=90 buyout=100000 [--until DAY] [--mail MSG_ID]`
-    (`payout=0.8` is the share of the variable that is usually paid, `stock_discount=0.5` how much of the stock to count; in the US also
-    `state=texas status=single|married`). Leave out what nobody said. What the person corrected in the app is refused, unless `--mail` names a newer mail.
+    (`payout=0.8` is the share of the variable that is usually paid, `stock_discount=0.5` how much of the stock to count; also `status=single|married`,
+    in the US `state=texas` (`state="new york city"` when they will live in the city), in Switzerland `state=zurich`). Leave out what nobody said. What the person corrected in the app is refused, unless `--mail` names a newer mail.
     What they earn now, in the same terms: `jh offer present fixed=... variable=... notice_days=...`.
     `jh offer list --json` has all of them side by side, `net.in_hand_monthly` included; the person sees them at `[Your offers](#/offers)`.
     Net pay is worked out for India and the countries in `jh comp --help`. `why_not` says when it isn't: then do not estimate it.

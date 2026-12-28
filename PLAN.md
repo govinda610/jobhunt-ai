@@ -301,7 +301,8 @@ in the weekly-review skill.
 - **CTC (India):** fixed, variable with payout likelihood, joining bonus, ESOP discounted, retention, EPF (wage
   ceiling), gratuity (4.81% of basic), notice buyout, bond. Tax slabs, standard deduction and the EPF ceiling live
   in a yearly rules file checked against official sources each April, never hard-coded. Abroad:
-  gross -> net with that country's tax and cost-of-living notes (UAE, Singapore, UK, US first).
+  gross -> net with that country's tax (`jh/net_pay_rules.toml`, each tested against its own tax authority: UAE, Singapore, UK, Germany,
+  Japan (Tokyo), Zurich, US federal with Texas, Washington, California, New York and New York City) and cost-of-living notes. A place nobody checked is refused.
 
 
 ## 6. Skills (12 playbooks, no overlaps)

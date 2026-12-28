@@ -145,7 +145,7 @@ def register(commands, common):
     comp.add_argument("--basic-pct", type=float, default=0.4, help="basic as a fraction of fixed")
     comp.add_argument("--epf", choices=["capped", "full"], default="full")
     comp.add_argument("--country", default="india", choices=netpay.COUNTRIES)
-    comp.add_argument("--state", help="USA: the state")
+    comp.add_argument("--state", help="USA: the state, or new york city; Switzerland: the canton")
     comp.add_argument("--status", choices=("single", "married"), default="single", help="married: one income, taxed together where the country does so")
     comp.add_argument("--show-rules", action="store_true", help="print the tax rules in use")
     comp.add_argument("--write-rules", action="store_true", help="write the default rules to pay/india_rules.toml")
