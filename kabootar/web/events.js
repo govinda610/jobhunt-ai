@@ -211,6 +211,7 @@ const DO = {
   ...COMPANY_DO,
   ...INTERVIEW_DO,
   ...OFFERS_DO,
+  ...WEEK_DO,
   night: () => (City.sky(City.dark ? "day" : "night"), nav()),
   places,
   find,
@@ -713,7 +714,7 @@ let lastTop = "",
   lastSmall = SMALL();
 const SPOT = {}; // where a long list was left, so coming back lands there
 const LONG = ["#/jobs", "#/people", "#/applied", "#/approve/all", "#/sent"];
-const NAMES = { sent: "Everything I carried", me: "What I go by", setup: "Welcome", site: "Sign in", browser: "Your browser", canvas: "Canvas", company: "Company", round: "Interview", offers: "Your offers" };
+const NAMES = { sent: "Everything I carried", me: "What I go by", setup: "Welcome", site: "Sign in", browser: "Your browser", canvas: "Canvas", company: "Company", round: "Interview", offers: "Your offers", week: "Your week" };
 function draw() {
   flushTyping();
   let [, top = "today", id] = location.hash.split("/");
@@ -738,6 +739,7 @@ function draw() {
     company: () => companyPage(id),
     round: () => roundPage(id),
     offers: offersPage,
+    week: weekPage,
     docs: () => docsPage(id),
     chat: () => chatPage(id),
     browser: browserPage,

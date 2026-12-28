@@ -13,6 +13,7 @@ from jh.timeutil import iso, parse, utc_now
 FORWARD = ("preparing", "applied", "seen", "screening", "assessment", "interview", "offer")
 CLOSED = ("accepted", "rejected", "withdrawn", "ghosted")
 ANSWERS = ("screening", "assessment", "interview", "offer", "accepted", "rejected")
+ELSEWHERE = "applied-elsewhere"  # the source of a job the person applied to themselves
 ANSWER_KINDS = ("reply", "interview_invite", "assessment", "offer", "rejection")  # logged by hand with jh act log
 SOURCES = ("mail", "portal", "person", "agent")
 WHEN = {"screening": "interview_at", "interview": "interview_at", "assessment": "assessment_due", "offer": "offer_expires"}
@@ -48,8 +49,8 @@ def job_for(conn, company, title, url):
             if words_of(row["title"]) == words_of(title) and store.same_company(row["name"], company):
                 return row["id"], False
     if url:
-        return store.upsert_job(conn, url, title=title, company=company, source="applied-elsewhere")
-    return store.insert_job(conn, None, title, company, "applied-elsewhere", None, {}, iso(utc_now())), True
+        return store.upsert_job(conn, url, title=title, company=company, source=ELSEWHERE)
+    return store.insert_job(conn, None, title, company, ELSEWHERE, None, {}, iso(utc_now())), True
 
 
 def add(conn, company, title, source, stage="applied", url=None, by=None, **how):

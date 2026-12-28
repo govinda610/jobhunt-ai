@@ -136,7 +136,20 @@ def two_offers(workspace):
     offers.change_present(workspace, {"country": "india", "currency": "INR", "fixed": 1650000, "variable": 150000, "notice_days": 60}, "person")
 
 
+REVIEW = """# Weekly review
+
+## 8. Proposed changes (one or two, each a question the person can answer with yes or no)
+1. Shall I look for jobs in Hyderabad too? Why: 11 of the 30 best new jobs this week were there, and you said you'd move for the right one.
+2. Shall I stop applying where they ask for more than 8 years? Why: 4 of those went out in 90 days and none got an answer.
+
+## 9. Approvals and freelance
+- Waiting for a tap: 5.
+"""
+
+
 def settle(workspace):
+    (workspace / "out" / "weekly").mkdir(parents=True, exist_ok=True)
+    (workspace / "out" / "weekly" / f"review-{day(days=1)}.md").write_text(REVIEW)
     two_offers(workspace)
     write_brief(workspace, app_at(workspace, "Marigold Foods"))
     for name in CARDS:

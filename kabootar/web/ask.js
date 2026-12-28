@@ -167,6 +167,7 @@ function lookAt() {
     jobs: "the jobs",
     applied: "my applications",
     offers: "my offers side by side",
+    week: "my week in numbers",
     people: "the people I could write to",
     approve: "what waits for my yes",
     sent: "everything you carried",

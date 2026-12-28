@@ -202,7 +202,7 @@ function applied_() {
     : "No applications yet. When you say yes to one, or tell me about one you sent yourself, it shows here with everything that happens to it.";
   $("#main").innerHTML =
     `<div class="wrap track"><section class="card"><div class="between"><h1>Applications</h1><button class="btn" data-do="appadd">I applied elsewhere</button></div>
-    ${every.length ? `<p class="month">${monthWords(every)}</p>` : ""}
+    ${every.length ? `<p class="month">${monthWords(every)} <a href="#/week">Your week in numbers</a></p>` : ""}
     ${every.length > 12 ? `<input type="search" id="aq" aria-label="Search your applications" placeholder="A company or a job" value="${esc(A.q)}">` : ""}
     ${grouped(all).map(group).join("") || (over.length ? "" : `<p class="empty">${nothing}</p>`)}
     ${over.length ? `<details class="over" ${A.past || words.length ? "open" : ""}><summary><h2>Over <span class="num soft">${over.length}</span></h2><span class="small soft">${overWords(over)}</span></summary><ul class="rows">${over.map((a) => appRow(a, true)).join("")}</ul></details>` : ""}</section></div>`;

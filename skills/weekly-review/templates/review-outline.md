@@ -39,8 +39,10 @@ sent applications. The top three lines are what the person reads on the phone.
 - The weakest part of fit across jobs not being pursued: {{part}} ({{avg_points}} of {{max}}).
 - Proposed artifact: {{public_artifact}}. Unlocks: {{target_roles}}. Ask: {{yes_or_no}}.
 
-## 8. Proposed changes (each one an approval)
-1. {{change}} (current: {{current}}; proposed: {{proposed}}; evidence: {{block_and_numbers}}). Approval: {{event_id}}.
+## 8. Proposed changes
+The app shows the first two on the person's week (`#/week`) with Yes and No buttons; the answer comes in the chat. One line each, in plain
+words, a question they can answer with yes or no, then the numbers. None is fine.
+1. {{question_ending_with_a_question_mark}}? Why: {{numbers_in_plain_words}}
 
 ## 9. Approvals and freelance (blocks 10 and 11)
 - Waiting for a tap: {{count}}. Expired without a tap: {{count}}.

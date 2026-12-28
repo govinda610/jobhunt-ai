@@ -116,7 +116,7 @@ const NAV = [
   ["docs", "Documents"],
   ["chat", "Chat"],
 ];
-const UNDER = { sent: "today", me: "", site: "", company: "jobs", round: "applied", offers: "applied" };
+const UNDER = { sent: "today", me: "", site: "", company: "jobs", round: "applied", offers: "applied", week: "applied" };
 function nav() {
   const page = location.hash.split("/")[1] || "today",
     on = inCanvas() ? "chat" : SMALL() && page === "applied" ? "today" : (UNDER[page] ?? page), // on a phone Today leads there
@@ -185,7 +185,7 @@ function today() {
 }
 const restOfToday = () => {
   if (!Net.data && !Net.failed) network().then(() => $("#next-people") && ($("#next-people").outerHTML = nextPeople()));
-  return `${comingUp()}${bestJob()}<div class="two">${otherJobs()}${nextPeople()}</div>${delivered()}`;
+  return `${weekCard()}${comingUp()}${bestJob()}<div class="two">${otherJobs()}${nextPeople()}</div>${delivered()}`;
 };
 /* the first three people worth a note */
 function nextPeople() {

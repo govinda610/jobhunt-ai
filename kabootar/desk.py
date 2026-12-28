@@ -19,7 +19,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
-from jh import cmd_app, offers, remote
+from jh import cmd_app, offers, remote, week
 from jh.shared import UsageError, open_db
 from jh.timeutil import iso, utc_now
 from kabootar import asks, company, interview, words, workspace
@@ -280,6 +280,13 @@ def change_offer(asked):
         return offers.overview(conn, HOME)
 
 
+def last_week(asked):
+    found = week.week(HOME)
+    for source in found["sources"]:
+        source["name"] = workspace.SOURCE_NAMES.get(source["source"], workspace.cap(source["source"]))
+    return found
+
+
 def all_offers(asked):
     with open_db(HOME) as conn:
         return offers.overview(conn, HOME)
@@ -334,7 +341,7 @@ ROUTES = {
     "application": lambda asked: workspace.application(HOME, int(asked["id"])), "app": change_application,
     "person": lambda asked: workspace.person(HOME, int(asked["id"])), "contact": lambda asked: workspace.change_contact(HOME, int(asked["id"]), asked),
     "company": lambda asked: company.company(HOME, int(asked["id"])), "company/change": lambda asked: company.change(HOME, int(asked["id"]), asked["act"]), "askbot": ask_bot,
-    "offers": all_offers, "offer/change": change_offer,
+    "week": last_week, "offers": all_offers, "offer/change": change_offer,
     "round": lambda asked: interview.interview(HOME, int(asked["id"])),
     "network": lambda asked: workspace.network(HOME), "more": lambda asked: workspace.more(HOME, int(asked["id"])), "rest": lambda asked: workspace.rest(HOME, asked["pile"], asked.get("after")), "find": lambda asked: workspace.find(HOME, asked["words"]),
     "job": lambda asked: workspace.mark_job(HOME, int(asked["id"]), asked["act"], str(asked.get("why") or "")[:200]),

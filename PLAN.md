@@ -250,6 +250,7 @@ jh contact add|import|find|path JOB      people; import = LinkedIn export + Goog
 jh gig ...                               freelance pipeline incl. invoice fields and payment status
 jh comp ARGS [--country X --state S --status married]   pay -> in hand a year and a month (jh/netpay.py): India's new regime; abroad only the
                                          countries in jh/net_pay_rules.toml, each read on the authority's page and tested against its own examples
+jh week                                  the last seven days in numbers: what came back, where jobs came from, the review's proposals
 jh offer set|present|list                each offer's terms and the present pay, side by side (jh/offers.py); the person's corrections stay
 jh claims FILE                           every number, date, title, employer, degree, cert in a draft must exist in the
                                          master CV; prints the ones that don't
@@ -686,7 +687,7 @@ plus custom pages the agent writes for one-off needs (a relocation comparison, a
 (approve, choose, comment) wake the bot immediately.
 
 **Now also: the app, Kabootar** (`kabootar/`, 2026-12-27). A pigeon carries your letters, and nothing flies without your yes. Installable
-on phone, tablet and laptop. Pages: Today, Jobs, Applied (every application: what needs the person first, then by stage; on a phone it opens from Today), People (each with a page of their own), a page for each company (`company.py`: the card, ratings, pay, people, jobs; Follow and Never show me set its tier), a page for each interview (`interview.py`: the brief, then "How did it go?"), the offers side by side with present pay (`offers.js`), Approve, Documents, Chat (the same conversation as Telegram), settings. Everything the bot
+on phone, tablet and laptop. Pages: Today, Jobs, Applied (every application: what needs the person first, then by stage; on a phone it opens from Today), People (each with a page of their own), a page for each company (`company.py`: the card, ratings, pay, people, jobs; Follow and Never show me set its tier), a page for each interview (`interview.py`: the brief, then "How did it go?"), the offers side by side with present pay (`offers.js`), the week in numbers (`week.js`; from Today on Sundays, from Applications always) with the weekly review's one or two proposals, Approve, Documents, Chat (the same conversation as Telegram), settings. Everything the bot
 wrote can be corrected where it is shown. Sign-in: email and password, Google, Telegram; people come in by invite, and their account, browser
 and bot are made by `deploy/person.sh` in under a minute. The first visit is six questions, saved as they are answered.
 - `kabootar/` runs as its own Unix user: `web.py` (pages, API), `ledger.py` (approvals), `gate.py` (the bots' socket), `telegram.py`,

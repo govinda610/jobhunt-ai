@@ -299,6 +299,8 @@ class Bot:
         """(the steps it takes, then what it does and says)."""
         asked = said.split("\n\n(I'm looking at")[0].lower()
         job = re.search(r"\bjob (\d+)", said)
+        if asked.startswith(("yes, do it", "no, leave it")):
+            return [("jh week", 2)], lambda: "Done. I'll go by that from the next round on." if asked.startswith("yes") else "All right, it stays as it is."
         if "stop" in asked:
             return [("jh list", 1)], lambda: "Stopped. I had only read the posting again; nothing went out."
         if "referral" in asked and "prepare" in asked and job:
