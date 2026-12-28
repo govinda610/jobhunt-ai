@@ -11,8 +11,9 @@ import unittest
 from contextlib import closing
 from datetime import timedelta
 from pathlib import Path
+from unittest import mock
 
-from jh import prefs, searches
+from jh import cmd_sweep, prefs, searches
 from jh.searches import Search
 from jh.timeutil import iso, utc_now
 
@@ -151,6 +152,17 @@ class SweepTests(SweepCase):
         self.assertEqual(self.jh("sweep", "--lane", "naukri")["due"], 0)
         self.sql("UPDATE searches SET last_at = ?", iso(utc_now() - timedelta(hours=2)))
         self.assertEqual(self.jh("sweep", "--lane", "naukri")["due"], 2)
+
+    def test_a_blocked_search_is_asked_again_once_the_persons_own_line_is_there(self):
+        (self.fake / "naukri").write_text("sources: naukri: failed (blocked: HTTP 403)\n\n")
+        self.jh("sweep", "--lane", "naukri")
+        items = cmd_sweep.whole_plan(self.home, cmd_sweep.scoring_inputs(self.home)[0])
+        for up, asked in ((False, 0), (True, 2)):
+            with mock.patch.object(cmd_sweep, "home_line_is_up", return_value=up):
+                self.assertEqual(len(cmd_sweep.due(self.home, items, utc_now(), lane="naukri")), asked)
+        self.sql("UPDATE searches SET fails = 7")
+        with mock.patch.object(cmd_sweep, "home_line_is_up", return_value=True):
+            self.assertEqual(cmd_sweep.due(self.home, items, utc_now(), lane="naukri"), [])
 
     def test_a_target_companys_whole_site_and_linkedin_when_it_has_none(self):
         self.jh("company", "add", "Lab", "--tier", "target")

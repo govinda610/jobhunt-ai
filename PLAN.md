@@ -493,6 +493,11 @@ permission ended. Every routine reported success throughout, and "healthy" meant
 - **Coverage is computed, not typed.** `jh/searches.py` turns `[search]` (roles, cities, countries, remote) into searches on every board that serves the
   place, and reads the whole career site of every `target` and `watching` company and of the employers in `jh/known_boards.txt`. A new role or
   city is one change in the preferences. A title is kept when it has the telling words of a wanted role (`fits_a_role`).
+- **A way out for sites that refuse a server** (measured 28 Dec 2026: the same browser opened Indeed through a home line and never from the server or
+  Cloudflare WARP). `ws` tries, for each site by itself and remembering what worked: the server's own address, WARP (free, always on), then the
+  person's home line (`web-search-mcp/deploy/egress/home-exit.sh`: a tunnel this Mac holds open while it is awake; only the search server may use it).
+  Plain requests go that way for any site; the signed-in browser for those in `CHROME_EXIT_SITES`. A search a site blocked is asked again in the
+  next hourly sweep once the home line is there (`JH_HOME_EXIT_PORT`). Not an exit's fault: an empty answer is an answer, never the next reader's bot check.
 - **LinkedIn is read signed out** (search and postings). The person's account is for their feed, posts, profiles and messages.
 - **Nothing blocks a queue.** A page that fails waits 1, 3, 7, then 14 days; every lane, stage and board counts what it did (`tallies`).
 - **The doctor judges results:** a board that finds under 15% of its best without an error, one that never found anything, a must-have board that is not

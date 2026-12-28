@@ -5,10 +5,12 @@ sweep does what is due, the longest waiting first, until its time is up, and the
 One lane per board: a board is asked one thing at a time, and all boards work at once."""
 
 import os
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from pathlib import Path
 
 from jh import jobs_store as store
 from jh import searches, sources, tally, wsparse
@@ -20,6 +22,7 @@ from jh.vetting import rescore_if_changed, score_job, scoring_inputs
 FIRST_DAYS, MOST_DAYS = 14, 30     # how far back the first run of a search looks; no board goes further than the second
 FULL_PAGE = 0.7                    # a page this full may have another behind it
 RETRY_HOURS = (1, 6, 24)           # after one failure, two, more
+BLOCKED = re.compile(r"blocked|bot check|HTTP 403", re.IGNORECASE)  # the site refused the server's address
 NO_SITE_HOURS = 14 * 24            # a company with no career site that can be read, and none of its jobs on LinkedIn
 PAUSE = float(os.environ.get("JH_SWEEP_PAUSE", 1))  # seconds between two searches on one board
 AT_ONCE = 8                        # boards asked at the same time: the server also has the app to serve
@@ -71,8 +74,17 @@ def companies_of(home, tier):
         return [row["name"] for row in conn.execute("SELECT name FROM companies WHERE tier = ? ORDER BY name", (tier,))]
 
 
+def home_line_is_up():
+    """Whether the person's own connection is open to the search server now (JH_HOME_EXIT_PORT, the port of its
+    deploy/egress/home-exit.sh). Only that server may use it; that somebody listens there can be seen by all."""
+    port = os.environ.get("JH_HOME_EXIT_PORT")
+    table = Path("/proc/net/tcp")
+    return bool(port) and table.exists() and f":{int(port):04X} 00000000:0000 0A" in table.read_text()
+
+
 def due(home, items, now, lane=None, everything=False):
-    """The searches whose turn it is: never run first, then the longest waiting. One that failed waits before it is asked again."""
+    """The searches whose turn it is: never run first, then the longest waiting. One that failed waits before it is asked again;
+    one the site blocked is asked in the next run while the person's own connection is there to carry it."""
     with open_db(home) as conn:
         past = {row["name"]: dict(row) for row in conn.execute("SELECT * FROM searches")}
 
@@ -80,8 +92,12 @@ def due(home, items, now, lane=None, everything=False):
         row = past.get(item.name)
         return timedelta(days=3650) if row is None or row["last_at"] is None else now - parse(row["last_at"])
 
+    home_line = home_line_is_up()
+
     def is_due(item):
-        fails = past.get(item.name, {}).get("fails", 0)
+        fails, error = past.get(item.name, {}).get("fails", 0), past.get(item.name, {}).get("error")
+        if 0 < fails <= 2 * len(RETRY_HOURS) and home_line and BLOCKED.search(error or ""):  # after that this line is refused too
+            return True
         hours = RETRY_HOURS[min(fails, len(RETRY_HOURS)) - 1] if fails else item.every
         if item.company and fails > len(RETRY_HOURS):
             hours = NO_SITE_HOURS
