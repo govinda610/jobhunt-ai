@@ -101,7 +101,7 @@ writes scripts and keeps the useful ones, so it can maintain its sources and ski
                         |
           Pots gateway (pi-durable): routines, wakes, memory, children
                         |
-           career bot (one per person) = AGENTS.md persona + 12 skills
+           career bot (one per person) = AGENTS.md persona + 14 skills
                         | bash
      +---------+--------+----------+------------+-------------------+
      jh        ws               gws          pots          chrome --headless / pymupdf
@@ -300,14 +300,16 @@ in the weekly-review skill.
   gross -> net with that country's tax and cost-of-living notes (UAE, Singapore, UK, US first).
 
 
-## 6. Skills (12 playbooks, no overlaps)
+## 6. Skills (14 playbooks, no overlaps)
 
-Each skill is one SKILL.md in `skills/<name>/`, plain instructions that call CLIs; installed into
-`~/.pi/agent/skills` (or the person's `PI_CODING_AGENT_DIR`) so Pots and plain `pi` both load them.
+Each skill is one SKILL.md in `skills/<name>/`, plain instructions that call CLIs; linked by
+`bot/install.sh` into the bot's workspace, `.pi/skills/`.
 
 | Skill | What it does | Main CLIs |
 |---|---|---|
 | `onboarding` | Eklavya-style interview; profile, goals, preferences, answers; collects every resume; master CV with an inconsistency audit; voice; LinkedIn export; | gws, jh, read/write |
+| `signin` | Signs the browser in to sites and makes employer-portal accounts by itself: emailed codes and links, saved or made-up passwords, human checks; asks only for what reaches the person's phone alone | jh code, ws browse |
+| `strategy` | What to aim for and why: roles, pay, life, paths, with market evidence; turns the choice into searches | ws, jh |
 | `presence` | Inbound surfaces: LinkedIn headline/about/skills/open-to-work, Naukri key skills + expected-CTC strategy + refresh, levels.fyi talent pool, freelance-platform profiles; builds a portfolio site if missing and walks the user through deploying it (GitHub Pages); light branding | ws browse, write |
 | `discover` | Target roles AND target companies; saved searches (ws watchers); every source group the profile needs (§11), abroad and relocation; role-first finds unknown great companies ("why this company" card); company-first reads each target's own board; scam shield + ghost score; fit memo (must-haves -> evidence -> gaps -> angle -> apply or not); triage, labels, shortlist | jh, ws |
 | `people` | Warm map seeded from the export and kept live (LinkedIn search via the browser, notification emails, profiles shared to Telegram); people map per target company; referral tiers incl. cold asks; referral packets; connection notes for the user to send; recruiter goldmine (history + live search); interviewers into contacts; give-first touches and keep-in-touch tiers; events | jh contact, ws browse, gws |
@@ -333,21 +335,21 @@ cheap model (`--model`), the main bot on a strong one. Times are converted to th
 | scan | every 4 h | `--run "jh scan --no-verify"` | never; the person's extra sources: alert emails, readers the bot wrote |
 | vet | hourly | `--run "jh vet --due 400"` | never; reads postings (quick line) and looks up employers (slow line) side by side |
 | judge | hourly | `--run scripts/judge.py --tell 82` | a job judged now is strong (a small model call per job, strict, from posting, reviews and news) |
-| inbox | every 30 min | `--run "jh mail --wake"` | a mail about an application, an interview or from a recruiter came (inbox skill) |
+| inbox | every 30 min | `--run "jh mail --wake"` | a mail about an application, an interview or from a recruiter came. Plain "received" and "viewed" mails are recorded without a model (`jh/mailstatus.py`). The agent also looks in the mail itself whenever it helps (AGENTS rule 20) |
+| mail-jobs | every 2 h | `--run scripts/mailjobs.py --wake` | a person or agency offers work and asks for an answer; every opening in any other mail joins the list. Links that would apply by themselves are never opened |
 | doctor | 07:15, 13:15, 19:15 | `--run "jh doctor --wake"` | something is broken, dried up, stuck or missing: it repairs it (sources skill, Repair) |
 | linkedin-posts | 4 times a day | `--run scripts/posts.py` | never; the feed, post searches, connections' own posts: jobs and their posters recorded |
 | prepare | 10:00, 17:00 | `--child` (apply skill, prepare routine) | something only the person knows keeps a strong job from being prepared |
 | network | 09:30, 16:30 | `--child` (people skill, network routine) | something needs the person beyond their yes |
 | recheck | daily 05:00 | `--run "jh verify --due"` | a shortlisted or applied job closed since it was found |
-| inbox | every 30 min | `--run` gws check for unread job mail | job mail arrives |
 | due | daily 09:30 | `--run "jh due --wake"` | follow-ups, assessments, offer deadlines |
 | morning-brief | daily 08:30 | `--note` | always: 5 jobs worth acting on (each with its people path; count set in preferences), people actions, approvals, today's interviews |
 | digest | daily 19:00 | `--note` | always: 5-line summary + approvals waiting |
-| gigs | every 6 h | `--run "jh scan --freelance --wake-if 1"` | a good gig appears |
+| gigs | 09:00, 18:00 | `--child` (freelance skill, steps 1 and 2) | a gig worth a proposal; stops at once without a freelance appetite |
 | people | Mon 10:00 | `--child` (people skill, network upkeep) | something worth doing this week |
 | sources | daily 06:00 | `--run "jh source health"`, repairs by a `--child` | a source broke and the repair failed |
-| health | Sun 09:00 | `--run "jh verify --sample 10"` + `gws auth status` | fewer than 9/10 promoted jobs open, or Google auth broke |
-| backup | daily 02:00 | `--run scripts/backup.sh` | backup or monthly restore test failed |
+| health | Sun 09:00 | `--run scripts/health.sh` | fewer than 9/10 promoted jobs open, Google sign-in ended, or the newest backup can't be read back |
+| backup | daily 02:00 | `--run scripts/backup.sh` | a backup failed |
 | weekly-review | Sun 10:00 | `--child` | always |
 | look | built in | Pots | Pots decides |
 
@@ -500,9 +502,12 @@ permission ended. Every routine reported success throughout, and "healthy" meant
   city is one change in the preferences. A title is kept when it has the telling words of a wanted role (`fits_a_role`).
 - **A way out for sites that refuse a server** (measured 28 Dec 2026: the same browser opened Indeed through a home line and never from the server or
   Cloudflare WARP). `ws` tries, for each site by itself and remembering what worked: the server's own address, WARP (free, always on), then the
-  person's home line (`web-search-mcp/deploy/egress/home-exit.sh`: a tunnel this Mac holds open while it is awake; only the search server may use it).
-  Plain requests go that way for any site; the signed-in browser for those in `CHROME_EXIT_SITES`. A search a site blocked is asked again in the
-  next hourly sweep once the home line is there (`JH_HOME_EXIT_PORT`). Not an exit's fault: an empty answer is an answer, never the next reader's bot check.
+  person's own devices: any phone or computer of their Tailscale network that offers itself as an exit node (`web-search-mcp/deploy/egress/tailscale-exit.sh`,
+  one at a time, checked every minute), or a Mac's ssh tunnel (`home-exit.sh`). Only the search server may use them. Plain requests go that way
+  for any site; the signed-in browser for those in `CHROME_EXIT_SITES`. A search a site blocked is asked again in the next hourly sweep once a device is
+  there. Not an exit's fault: an empty answer is an answer, never the next reader's bot check.
+- **Naukri is asked city by city, by relevance, four pages** (28 Dec 2026): a list of cities gave 12 jobs where one city gives 20 a page, and newest-first brought any
+  job at all.
 - **LinkedIn is read signed out** (search and postings). The person's account is for their feed, posts, profiles and messages.
 - **Nothing blocks a queue.** A page that fails waits 1, 3, 7, then 14 days; every lane, stage and board counts what it did (`tallies`).
 - **The doctor judges results:** a board that finds under 15% of its best without an error, one that never found anything, a must-have board that is not
@@ -647,8 +652,7 @@ Deployed: the same coding plans and API keys, configured on the server's `~/.pi/
 ## 17. Operations and robustness
 
 - **Backups:** `scripts/backup.sh` nightly: `sqlite3 jh.db .backup`, tar of the workspace and `bot.json` + `memory/`
-  (never `secrets/`), upload to a fixed Drive folder via gws, keep 14; a monthly routine restores the newest into a
-  scratch dir and checks it.
+  (never `secrets/`), upload to a fixed Drive folder via gws, keep 14; the weekly health routine reads the newest one back.
 - **Google auth:** the OAuth app must be published "In production" (Testing-mode refresh tokens die after 7 days);
   the health routine checks `gws auth status` and alerts on Telegram.
 - **Time zones:** stored UTC; routines and `pots wake --at` converted to the machine's zone at install.
@@ -666,7 +670,7 @@ Deployed: the same coding plans and API keys, configured on the server's `~/.pi/
 - **Privacy:** `out/` and `jh.db` mode 700/600; resumes and contacts never pasted into Telegram in bulk.
 - **Source health:** `ws` already skips failing sources; the weekly health sample catches silent rot.
 
-## 17b. Interfaces: Telegram now, a PWA later
+## 17b. Interfaces: the app (Kabootar) and Telegram
 
 **Now: Telegram + Pots pages.** Telegram already gives chat, inline buttons, voice notes both ways, files, push
 notifications on every device, and nothing to install or host. What doesn't fit a chat message becomes a **Pots
