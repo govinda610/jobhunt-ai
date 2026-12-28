@@ -30,6 +30,7 @@ from jh.vetting import (
 JUDGMENT = range(6)
 RETRY_DAYS = (1, 3, 7, 14)  # a page that could not be read is tried again after these many days, then given up
 RECHECK_AHEAD = 24          # hours before an open check runs out at which it is renewed
+ONE_BY_ONE = "naukri.com"      # read in the one signed-in browser, about ten seconds each: several at once only time out in the queue
 JOB_SETTABLE = ("title", "location", "country", "remote", "remote_scope", "comp_text", "comp_min", "comp_max",
                 "comp_currency", "exp_text", "posted_at", "employer_url")
 
@@ -64,11 +65,14 @@ def cmd_vet(args):
         with ThreadPoolExecutor(workers) as pool:
             return [result for result in pool.map(lambda job_id: one(work, job_id), job_ids) if result]
 
-    # two lines side by side: the quick one reads postings, the slow one looks up employers of what was read
+    # lines side by side: the quick one reads postings, another those that need the browser, the slow one looks up employers
     slow = max(1, args.workers // 3)
-    with ThreadPoolExecutor(1) as beside:
+    quick, in_browser = by_reader(home, due_for_vetting(home, args.due, now))
+    with ThreadPoolExecutor(2) as beside:
         enriching = beside.submit(line, enrich_job, due_for_enriching(home, args.due), slow)
-        results = line(read_job, due_for_vetting(home, args.due, now), args.workers - slow or 1)
+        browsing = beside.submit(line, read_job, in_browser, 1)
+        results = line(read_job, quick, args.workers - slow or 1)
+        results += browsing.result()
         enriched = enriching.result()
     enriched += line(enrich_job, due_for_enriching(home, args.due), args.workers)  # what was read just now
     if len(failed) > len(results) + len(enriched):  # not one odd page: something is broken, and the routine must show it
@@ -97,6 +101,13 @@ def due_for_vetting(home, limit, now):
     stale = [row["id"] for row in rows if row["vetted_at"] and (row["fit"] or 0) >= fit_bar - NEAR_BAR and (row["verified_at"] is None or parse(row["verified_at"]) < soon)]
     again = min(len(stale), max(limit // 3, limit - len(unread)))
     return [*unread[:limit - again], *stale[:again]]
+
+
+def by_reader(home, job_ids):
+    """(quick, in_browser): the same jobs in the same order, those of ONE_BY_ONE apart."""
+    with open_db(home) as conn:
+        browser = {row["id"] for row in conn.execute("SELECT id FROM jobs WHERE canonical_url LIKE ?", (f"%{ONE_BY_ONE}/%",))}
+    return [id for id in job_ids if id not in browser], [id for id in job_ids if id in browser]
 
 
 def due_for_enriching(home, limit):

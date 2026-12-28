@@ -13,6 +13,8 @@ from unittest import mock
 
 from jh import act, db, prefs
 
+os.environ.pop("JH_GATE", None)  # run on the server, tests once put 32 made-up requests in the person's real list (`discover` imports this file first)
+
 REPO = Path(__file__).resolve().parent.parent
 PREFERENCES = Path("profile") / "preferences.toml"
 APPROVER = "telegram:1"

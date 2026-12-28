@@ -15,7 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from jh import cmd_vet
+from jh import cmd_vet, sources
 
 REPO = Path(__file__).resolve().parent.parent
 FIXTURES = REPO / "tests" / "fixtures"
@@ -182,6 +182,16 @@ class VetTests(VetTestCase):
         self.ok("vet", str(job_id))
         job = self.row("SELECT vetted_at, freshness FROM jobs")
         self.assertEqual((job["vetted_at"], job["freshness"]), (None, "unverified"))
+
+    def test_a_restart_of_the_search_server_is_waited_out(self):
+        answers = iter([(1, "", "ws: cannot reach the search server at x"), (1, "ws: cannot reach the search server", ""), (0, "a job", "")])
+        with mock.patch.object(sources, "run_once", lambda argv, limit: next(answers)), mock.patch.object(sources.time, "sleep") as slept:
+            self.assertEqual(sources.run_command(["ws"]), (0, "a job", ""))
+        self.assertEqual(slept.call_count, 2)
+
+    def test_pages_that_need_the_browser_are_read_one_at_a_time(self):
+        ids = [self.ok("add", url, "--title", title, "--company", "Acme")["id"] for url, title in ((AGENCY_URL, "Data Scientist"), ("https://www.hirist.com/j/a-1", "ML Engineer"))]
+        self.assertEqual(cmd_vet.by_reader(self.home, ids), ([ids[1]], [ids[0]]))
 
     def test_one_failing_job_does_not_end_the_run(self):
         ids = [self.ok("add", f"https://www.hirist.com/j/some-{n}", "--title", "Data Scientist", "--company", f"Acme {n}")["id"] for n in range(3)]

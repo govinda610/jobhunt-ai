@@ -10,6 +10,7 @@ import os
 import sys
 import importlib
 from contextlib import closing
+from pathlib import Path
 
 from jh import act, audit, db, prefs, remote, vetting
 from jh.cmd_scan import send_wake
@@ -237,6 +238,9 @@ def main(argv=None):
     # Everything jh creates (db, WAL side files, workspace files) holds personal data: private to the user.
     os.umask(0o077)
     args = build_parser().parse_args(argv)
+    used, own = args.home or os.environ.get("JH_HOME"), os.environ.get("JH_GATE_HOME") or os.environ.get("JH_HOME")
+    if not used or not own or Path(used).resolve() != Path(own).resolve():
+        os.environ.pop("JH_GATE", None)  # not the person's own workspace (a test, a trial): it has no business in their list of requests
     try:
         result = args.handler(args)
     except remote.GateError as error:

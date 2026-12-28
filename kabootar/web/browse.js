@@ -3,7 +3,7 @@
    in a form there; the last Submit is always the person's: their yes (Approve and apply), or their own click.
    One row on top, the picture takes the rest. On a laptop you click in the picture and type, as in any browser; on a phone a
    box under the picture brings up the keyboard. */
-const Browse = { url: "", bot: "", follow: true, mine: false, went: "", offered: false }; // bot: the tab it works in; mine: the person took over
+const Browse = { url: "", bot: "", follow: true, mine: false, went: "", offered: false, opened: new Set() }; // bot: the tab it works in; mine: the person took over
 const bareUrl = (url) => url.replace(/^https:\/\//, ""); // the row is short
 function browserPane(form, ask) {
   Site.big = SMALL() ? 1 : 0; // on a phone the page is shown large, and scrolls
@@ -87,6 +87,10 @@ function paintBrowser(shot) {
   if (form) {
     const there = (shot.url || "").startsWith(form.dataset.url);
     form.hidden = there; // it is open already
+    if (!there && !botBrowses() && !Browse.opened.has(form.dataset.url)) {
+      Browse.opened.add(form.dataset.url); // once: after that the person may go where they like
+      siteAct({ act: "open", url: form.dataset.url });
+    }
     $("#otherpage").hidden = there || /^about:/.test(shot.url || "about:");
   }
   if (document.activeElement !== $("#where")) $("#where").value = bareUrl(shot.url || "");

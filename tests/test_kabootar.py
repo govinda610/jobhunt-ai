@@ -106,7 +106,7 @@ class Base(unittest.TestCase):
             tool.write_text('#!/bin/sh\necho \'{"token_valid": true}\'\n')
             tool.chmod(0o755)
         cls.gate_path = str(TOP / "gate.sock")
-        cls.env = {**os.environ, "PATH": f"{cls.bin}:{os.environ['PATH']}", "JH_HOME": str(cls.workspace), "JH_GATE": cls.gate_path,
+        cls.env = {**os.environ, "PATH": f"{cls.bin}:{os.environ['PATH']}", "JH_HOME": str(cls.workspace), "JH_GATE": cls.gate_path, "JH_GATE_HOME": str(cls.workspace),
                    "KABOOTAR_DESK": str(TOP / "desks" / ME / "desk.sock"), "KABOOTAR_USER": ME, "PYTHONPATH": str(REPO), "HOME": str(TOP)}
         subprocess.run([sys.executable, "-m", "jh.cli", "init"], cwd=REPO, env=cls.env, check=True, capture_output=True)
         store.prepare()
@@ -155,7 +155,7 @@ class Base(unittest.TestCase):
         contact = self.contact(name)
         note = TOP / "note.txt"
         note.write_text(words)
-        return self.jh("act", "propose", "--kind", "message", "--target", f"contact:{contact}", "--payload", str(note), "--why", "Asha is hiring for the agents role.")["id"]
+        return self.jh("act", "propose", "--kind", "message", "--target", f"contact:{contact}", "--payload", str(note), "--summary", "Write to Asha", "--why", "Asha is hiring for the agents role.")["id"]
 
     # what a browser does
     def http(self, method, path, body=None, cookies=None, csrf="", origin=None, kind="application/json"):
@@ -281,6 +281,26 @@ class GateTests(Base):
         self.assertEqual(self.post("decide", {"id": event, "yes": True, "body": "  "})[0], 400)
         self.assertEqual(ledger.get("asker", event)["state"], "proposed")
 
+    def test_a_request_nobody_could_judge_never_reaches_the_person(self):
+        before = len(ledger.list("asker")["events"])
+        for args in (["paid_action", "x:1"], ["profile_edit", "profile:headline", "--summary", "New headline"], ["proposal", "gig:1", "--why", "It pays well."]):
+            said = self.jh("act", "propose", "--kind", args[0], "--target", *args[1:], expect=2)
+            self.assertIn("can't decide on this", said["error"])
+        form = TOP / "no-address.json"
+        form.write_text(json.dumps({"fields": [{"q": "Notice", "a": "60 days"}]}))
+        self.assertIn("needs its job", self.jh("act", "propose", "--kind", "apply", "--target", "somewhere", "--payload", str(form), "--summary", "Apply", "--why", "It fits.", expect=2)["error"])
+        self.assertEqual(len(ledger.list("asker")["events"]), before)
+
+    def test_another_workspace_never_asks_the_person(self):
+        """The bot ran the tests of this repository on the server, and their made-up requests stood in the person's list."""
+        before = len(ledger.list("asker")["events"])
+        with tempfile.TemporaryDirectory() as other:
+            for env, more in ((self.env, ["--home", other]), ({**self.env, "JH_HOME": other}, [])):
+                for args in (["init"], ["act", "propose", "--kind", "paid_action", "--target", "x:1", "--summary", "Pay", "--why", "A test."]):
+                    done = subprocess.run([sys.executable, "-m", "jh.cli", *args, *more, "--json"], cwd=REPO, env=env, capture_output=True, text=True)
+                    self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(len(ledger.list("asker")["events"]), before)
+
     def test_new_words_are_a_new_request(self):
         first = self.ask()
         second = self.ask("Hi Asha, other words.")
@@ -313,7 +333,7 @@ class GateTests(Base):
         form = folder / "answers.json"
         form.write_text(json.dumps({"url": "https://jobs.acme.test/1", "template": "modern", "fields": [{"q": "Name", "a": "Asker"}, {"q": "Notice period", "a": ""}]}))
         job = self.jh("add", "https://jobs.acme.test/1", "--title", "Engineer", "--company", "Acme")["id"]
-        event = self.jh("act", "propose", "--kind", "apply", "--target", f"job:{job}", "--summary", "Apply", "--payload", str(form), "--force", "test")["id"]
+        event = self.jh("act", "propose", "--kind", "apply", "--target", f"job:{job}", "--summary", "Apply", "--why", "It fits.", "--payload", str(form), "--force", "test")["id"]
         shown = {**json.loads(ledger.get("asker", event)["body"])}
         made = {**shown, "resume_pdf": "out/acme/resume.pdf", "resume_sha256": "f" * 64}
         with mock.patch.object(self.hub, "desk", side_effect=lambda person, path, body=None, **_: made if path == "doc/finish" else {}):
@@ -327,7 +347,7 @@ class GateTests(Base):
         contact = self.contact("Nina Rao", "no")
         note = TOP / "note.txt"
         note.write_text("Hi Nina")
-        event = self.jh("act", "propose", "--kind", "connect", "--target", f"contact:{contact}", "--payload", str(note), "--why", "Nina hires.")["id"]
+        event = self.jh("act", "propose", "--kind", "connect", "--target", f"contact:{contact}", "--payload", str(note), "--summary", "Connect with Nina", "--why", "Nina hires.")["id"]
         self.post("decide", {"id": event, "yes": True})
         with ledger.opened("asker") as conn:
             conn.execute("UPDATE events SET hold_until = NULL")

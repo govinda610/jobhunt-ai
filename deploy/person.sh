@@ -33,6 +33,7 @@ WS_MAX_CHARS=30000
 JH_CHROME_CDP=http://127.0.0.1:$port
 JH_HOME=$workspace
 JH_GATE=/run/kabootar/gate.sock
+JH_GATE_HOME=$workspace
 KABOOTAR_RELAY=1
 MCP_AUTH_TOKEN=$token
 GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE=$home/.config/gws/credentials.json

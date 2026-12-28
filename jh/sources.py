@@ -7,6 +7,7 @@ import json
 import os
 import shlex
 import subprocess
+import time
 import tomllib
 from pathlib import Path
 
@@ -116,6 +117,10 @@ def failure(run, previously_found):
     return None
 
 
+SERVER_AWAY = "cannot reach the search server"  # ws's words
+SERVER_WAITS = (5, 15, 40)  # seconds; a restart takes about ten
+
+
 def timeout_seconds():
     return int(os.environ.get("JH_TIMEOUT", DEFAULT_TIMEOUT))
 
@@ -134,8 +139,16 @@ def source_command(source):
 
 
 def run_command(argv, limit=None):
-    """Run a program without a shell. Returns (exit code, stdout, stderr); 124 on timeout, 127 if it is missing."""
-    limit = limit or timeout_seconds()
+    """Run a program without a shell. Returns (exit code, stdout, stderr); 124 on timeout, 127 if it is missing. While the search
+    server restarts it is asked again: that is not the fault of the page or board that was asked for."""
+    for wait in (*SERVER_WAITS, None):
+        code, stdout, stderr = run_once(argv, limit or timeout_seconds())
+        if wait is None or not code or SERVER_AWAY not in stdout + stderr:
+            return code, stdout, stderr
+        time.sleep(wait)
+
+
+def run_once(argv, limit):
     try:
         done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=limit, env={**os.environ, **WHOLE})
     except subprocess.TimeoutExpired:

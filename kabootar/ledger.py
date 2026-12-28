@@ -60,6 +60,10 @@ def shown(row):
 
 def propose(person, kind, target, summary=None, payload_path=None, body=None, reason=None, card=None):
     """The bot asks. Returns jh's answer plus `replaced`: the request this one takes the place of."""
+    if not (summary or "").strip() or not (reason or "").strip():
+        raise act.Refused("the person can't decide on this: say what it is (--summary) and why it is worth doing (--why)")
+    if kind == "apply" and not json.loads(card or "{}").get("job") and not json.loads(body or "{}").get("url"):
+        raise act.Refused("an application needs its job (a job jh knows, or --job ID) or the address of the form (url in the payload)")
     rules = policy(person)
     with opened(person) as conn:
         spoken = conn.execute("SELECT 1 FROM events WHERE target = ? AND state = 'done'", (target,)).fetchone()

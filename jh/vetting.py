@@ -110,7 +110,7 @@ def read_job(home, job_id, now):
     judged = wsparse.judge_posting(output or problem, code, url)
     detail = wsparse.parse_detail(output, now) if code == 0 else None
     if judged["freshness"] != "closed" and not (detail and detail["description"]):
-        return note_unreadable(home, job, problem.strip() or judged["reason"], now)
+        return note_unreadable(home, job, problem.strip() or (output.strip()[-300:] if code else "") or judged["reason"], now)
     search, groups = scoring_inputs(home)
     with open_db(home) as conn:
         store_posting(conn, job, judged, detail, {}, now)
