@@ -11,6 +11,9 @@ mkdir -p /opt/kabootar /etc/kabootar/models
 id kabootar 2>/dev/null >&2 || useradd --system --home-dir /var/lib/kabootar --shell /usr/sbin/nologin kabootar
 [ -d "$app" ] || git clone --quiet "$repo" "$app"
 git -C "$app" pull --quiet --ff-only
+# everybody's `ws` is the one of the search server that runs here
+search=$(sed -n 's|^WEB_SEARCH=||p' /etc/kabootar/env 2>/dev/null || true)
+[ ! -f "${search:-/home/websearch/web-search-mcp}/ws" ] || install -m 755 "${search:-/home/websearch/web-search-mcp}/ws" /opt/career-tools/bin/ws
 if [ ! -f /etc/kabootar/env ]; then
     host=${1:?the first time needs the hostname}
     cat > /etc/kabootar/env <<ENV
