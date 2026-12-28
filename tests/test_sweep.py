@@ -81,7 +81,7 @@ class PlanTests(unittest.TestCase):
         plan = searches.plan(self.search, ["OpenAI"])
         names = [item.name for item in plan]
         self.assertEqual(len(names), len(set(names)))
-        for name in ("linkedin_guest: AI Engineer in Pune, India", "linkedin_guest: Applied Scientist in Mumbai, India", "indeed: AI Engineer in Mumbai", "naukri: AI Engineer in Pune, Mumbai",
+        for name in ("linkedin_guest: AI Engineer in Pune, India", "linkedin_guest: Applied Scientist in Mumbai, India", "indeed: AI Engineer in Mumbai", "naukri: AI Engineer in Pune", "naukri: AI Engineer in Mumbai",
                      "linkedin_guest: AI Engineer remote in India", "linkedin_guest: AI Engineer in Singapore", "company: OpenAI"):
             self.assertIn(name, names)
 
@@ -128,9 +128,10 @@ class SweepTests(SweepCase):
         self.assertIsNotNone(jobs[0]["fit"])
 
     def test_a_full_page_is_followed_by_the_next(self):
-        self.board("naukri", [f"AI Engineer {n}" for n in range(40)])
-        self.board("naukri.2", ["Lead AI Engineer"])
+        self.board("naukri", [f"AI Engineer {n}" for n in range(20)])  # Naukri shows 20 a page
+        (self.fake / "naukri.2").write_text(rows("naukri", ["Lead AI Engineer"]).replace("naukri.test/0", "naukri.test/behind"))
         self.jh("sweep", "--lane", "naukri")
+        self.assertIn("--sort relevance", self.calls()[0])
         self.assertIn("Lead AI Engineer", [job["title"] for job in self.sql("SELECT title FROM jobs")])
 
     def test_ws_is_asked_not_to_shorten_its_answer(self):
@@ -141,9 +142,9 @@ class SweepTests(SweepCase):
         self.jh("sweep")
         before = len(self.calls())
         self.assertEqual(self.jh("sweep")["due"], 0)
-        self.sql("UPDATE searches SET last_at = ?, last_ok = ? WHERE lane = 'naukri'", iso(utc_now() - timedelta(hours=7)), iso(utc_now() - timedelta(hours=7)))
+        self.sql("UPDATE searches SET last_at = ?, last_ok = ? WHERE lane = 'naukri'", iso(utc_now() - timedelta(hours=13)), iso(utc_now() - timedelta(hours=13)))
         self.assertEqual(self.jh("sweep")["due"], 2)
-        self.assertIn("--days 4", self.calls()[before])  # window floor: 7h since last_ok would give 2 days, but never below 4
+        self.assertIn("--days 4", self.calls()[before])  # window floor: 13h since last_ok would give 2 days, but never below 4
 
     def test_a_board_that_fails_is_reported_and_asked_again_soon(self):
         (self.fake / "naukri").write_text("sources: naukri: failed (blocked: HTTP 403)\n\n")

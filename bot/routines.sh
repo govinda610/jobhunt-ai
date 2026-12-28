@@ -39,8 +39,8 @@ r mail-jobs --every 2h --run "python3 $repo/scripts/mailjobs.py $workspace --wak
 r due --cron "30 9 * * *" --run "jh due --wake"
 # A source broke? Judged from what the scans recorded (no test runs); exits 2 (and wakes the bot once) when any fails.
 r sources --cron "0 6 * * *" --run "jh source health" --timeout 15m
-# Weekly: are the jobs we promote still open, is Google sign-in alive?
-r health --cron "0 9 * * 0" --run "sh $repo/scripts/health.sh" --timeout 15m
+# Weekly: are the jobs we promote still open, is Google sign-in alive, can the newest backup be read back?
+r health --cron "0 9 * * 0" --run "sh $repo/scripts/health.sh $backups" --timeout 15m
 # Backups and a monthly restore check.
 r backup --cron "0 2 * * *" --run "sh $repo/scripts/backup.sh $workspace $backups $pots_home/bots/$bot" --timeout 15m
 # Weekly off-server copy of the newest backup to Google Drive (keeps 8 weekly snapshots).

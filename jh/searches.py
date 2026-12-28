@@ -15,11 +15,11 @@ COUNTRY_NAMES = {"IN": "India", "US": "United States", "GB": "United Kingdom", "
                  "SE": "Sweden", "DK": "Denmark", "FI": "Finland", "ES": "Spain", "PT": "Portugal", "PL": "Poland", "CH": "Switzerland",
                  "AE": "United Arab Emirates", "SG": "Singapore", "JP": "Japan", "CA": "Canada", "AU": "Australia"}
 LINKEDIN = "linkedin_guest"  # signed out: never the person's account
-CITY_BOARDS = {"IN": [Board(LINKEDIN, 6, 3), Board("indeed", 6, 4), Board("foundit", 8), Board("instahyre", 12), Board("hirist", 12)]}  # one search a city; indeed serves only ~50 a page since 2026-12-28, so take 4 pages
-COUNTRY_BOARDS = {"IN": [Board("naukri", 6, 3), Board("iimjobs", 24), Board("shine", 24), Board("freehire", 12)], "AE": [Board("bayt", 24)],
+CITY_BOARDS = {"IN": [Board(LINKEDIN, 6, 3), Board("indeed", 6, 4), Board("foundit", 8), Board("instahyre", 12), Board("hirist", 12), Board("naukri", 12, 4)]}  # one search a city: Naukri answers a list of cities with a few jobs only
+COUNTRY_BOARDS = {"IN": [Board("iimjobs", 24), Board("shine", 24), Board("freehire", 12)], "AE": [Board("bayt", 24)],
                   "CH": [Board("jobup", 24)], "US": [Board("dice", 24)], "SG": [Board("jobstreet", 24)], "GB": [Board("reed", 24)], "AU": [Board("seek", 24)],
                   "FR": [Board("hellowork", 24)]}
-REMOTE_BOARDS = [Board(name, 12) for name in ("weworkremotely", "workingnomads", "jobicy", "himalayas", "remoteok")] + [Board("wellfound", 24), Board("workatastartup", 24)]  # remotive dropped 2026-12-29: its public API now serves an 11-job teaser and the site is freemium — never produced for this profile
+REMOTE_BOARDS = [Board(name, 12) for name in ("weworkremotely", "workingnomads", "jobicy", "himalayas", "remoteok")] + [Board("wellfound", 24), Board("workatastartup", 24)]
 COMPANY_EVERY, OTHERS_EVERY = 12, 24
 COMPANY_LANES = 3        # career sites are different hosts, so three at a time
 MOST = "50"
@@ -50,7 +50,7 @@ def plan(search, companies, others=()):
     home, found = search["home_country"], []
 
     def add(board, place, role, **more):
-        args = [role, *(["--in", place] if place else []), "--sources", board.source, "-n", MOST]
+        args = [role, *(["--in", place] if place else []), "--sources", board.source, "-n", MOST, *(["--sort", "relevance"] if board.source == "naukri" else [])]  # its newest-first order brings any job at all
         found.append(Search(f"{board.source}: {role}{f' in {place}' if place else ''}", board.source, args, board.pages, board.every, **more))
 
     country = COUNTRY_NAMES.get(home, home)
@@ -60,7 +60,7 @@ def plan(search, companies, others=()):
             for city in cities:
                 add(board, city if board.source == LINKEDIN else city.split(",")[0], role)
         for board in COUNTRY_BOARDS.get(home, []):
-            add(board, ", ".join(search["locations"]) if board.source == "naukri" and cities else country, role)
+            add(board, country, role)
         if search["remote_ok"]:
             add(Board(LINKEDIN, 8, 2), country, f"{role} remote")
             for board in REMOTE_BOARDS:

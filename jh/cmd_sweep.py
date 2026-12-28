@@ -20,7 +20,8 @@ from jh.timeutil import iso, parse, utc_now
 from jh.vetting import rescore_if_changed, score_job, scoring_inputs
 
 FIRST_DAYS, MOST_DAYS = 14, 30     # how far back the first run of a search looks; no board goes further than the second
-FULL_PAGE = 0.7                    # a page this full may have another behind it
+WAY_OUT = Path(os.environ.get("JH_WAY_OUT", "/run/wsm-way-out"))
+MORE_BEHIND = 10                   # a page with this many jobs we had not seen in this search may have another behind it (a page is 20 to 50 jobs)
 RETRY_HOURS = (1, 6, 24)           # after one failure, two, more
 BLOCKED = re.compile(r"blocked|bot check|HTTP 403", re.IGNORECASE)  # the site refused the server's address
 NO_SITE_HOURS = 14 * 24            # a company with no career site that can be read, and none of its jobs on LinkedIn
@@ -75,8 +76,10 @@ def companies_of(home, tier):
 
 
 def home_line_is_up():
-    """Whether the person's own connection is open to the search server now (JH_HOME_EXIT_PORT, the port of its
-    deploy/egress/home-exit.sh). Only that server may use it; that somebody listens there can be seen by all."""
+    """Whether the search server can leave through one of the person's own devices now: a phone or computer over Tailscale (its
+    deploy/egress/tailscale-exit.sh keeps WAY_OUT while one works), or their Mac's tunnel (JH_HOME_EXIT_PORT, home-exit.sh)."""
+    if WAY_OUT.exists():
+        return True
     port = os.environ.get("JH_HOME_EXIT_PORT")
     table = Path("/proc/net/tcp")
     return bool(port) and table.exists() and f":{int(port):04X} 00000000:0000 0A" in table.read_text()
@@ -126,14 +129,15 @@ def work_lane(home, items, search, groups, until):
 
 
 def ask(home, item, search):
-    """(jobs, error). A full page is followed by the next one; a company whose board can't be read is looked up on LinkedIn."""
+    """(jobs, error). A page that brings enough is followed by the next one; a company whose board can't be read is looked up on LinkedIn."""
     days = days_back(home, item)
     found = {}
     for page in range(1, item.pages + 1):
         extra = [*(["--days", str(days)] if days else []), *(["--page", str(page)] if page > 1 else [])]
         jobs, error = run(["jobs", *item.args, *extra])
-        found.update({job["url"]: job for job in jobs})
-        if error or len(jobs) < int(searches.MOST) * FULL_PAGE:
+        fresh = {job["url"]: job for job in jobs if job["url"] not in found}
+        found.update(fresh)
+        if error or len(fresh) < MORE_BEHIND:
             break
     if item.company and not found:
         jobs, second = run(["jobs", *searches.beside_board(item.company, search["roles"])])
