@@ -279,7 +279,7 @@ ALTER TABLE contacts ADD COLUMN next_at TEXT;    -- and when
 CREATE INDEX jobs_company ON jobs(company_id);
 CREATE INDEX contacts_company ON contacts(company_id);
 ALTER TABLE applications ADD COLUMN offer TEXT;  -- JSON: the terms of their offer (jh/offers.py)
-UPDATE jobs SET fit = 0, reasons = '{"fit": ["excluded: the person never wants to see this company"], "ghost": []}'  -- avoid used to halve the fit
+UPDATE jobs SET fit = 0, reasons = '{"fit": ["excluded: on the list of companies never to show"], "ghost": []}'  -- avoid used to halve the fit
     WHERE company_id IN (SELECT id FROM companies WHERE tier = 'avoid');
 """,
 ]

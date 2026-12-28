@@ -57,12 +57,13 @@ function cameBack(w) {
 /* ---------- what is stuck, and since when ---------- */
 function stuck() {
   const rows = [],
-    waits = waiting().sort((a, b) => a.asked - b.asked),
+    waits = live().sort((a, b) => a.asked - b.asked),
+    asleep = waiting().length - waits.length,
     all = applications();
   if (waits.length)
     rows.push([
       waits[0].asked,
-      `${plural(waits.length, "thing")} ${waits.length === 1 ? "waits" : "wait"} for your yes`,
+      `${plural(waits.length, "thing")} ${waits.length === 1 ? "waits" : "wait"} for your yes${asleep ? `, ${asleep} more fell asleep` : ""}`,
       `<a class="btn" href="#/approve/all">Read them</a>`,
     ]);
   for (const a of all.filter((x) => x.next?.what === "how_was_it"))

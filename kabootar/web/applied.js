@@ -254,8 +254,9 @@ function paintApplication(a, more) {
 function restOfApplication(a, more) {
   const items = more.requests.map(itemOf),
     form = items.find((x) => isApp(x) && x.state === "done") || items.find(isApp),
-    letters = items.filter((x) => !isApp(x));
-  return `<section><h2>What happened</h2><ul class="rows">${more.history.map(eventRow).join("")}${more.history.some((item) => item.stage === "applied") || !a.sentAt ? "" : `<li class="it"><div><b>${sentWords(a)}</b></div></li>`}</ul></section>
+    letters = items.filter((x) => !isApp(x)),
+    newest = more.history.filter((item) => item.kind !== "app_note").sort((x, y) => y.id - x.id)[0];
+  return `<section><h2>What happened</h2><ul class="rows">${more.history.map((item) => eventRow(item, item === newest)).join("")}${more.history.some((item) => item.stage === "applied") || !a.sentAt ? "" : `<li class="it"><div><b>${sentWords(a)}</b></div></li>`}</ul></section>
     <section><h2>What was sent</h2>${sentParts(a, form)}</section>
     ${letters.length ? `<section><h2>Notes and emails about it</h2><ul class="rows">${letters.map((x) => `<li class="it"><div><b><a href="#/approve/${x.id}">${esc(nameOf(x))}</a></b><p class="small soft">${kindName(x)}, ${standsAt(x)}</p></div></li>`).join("")}</ul></section>` : ""}
     <section><h2>People there</h2>${more.people.length ? `<ul class="rows">${more.people.map(personThere).join("")}</ul>` : `<p class="soft">I don't know anyone there yet. <button class="link" data-do="findref" data-id="${a.job}">Find someone</button></p>`}</section>`;
@@ -265,11 +266,11 @@ const personThere = (p) =>
 /* the thread in Gmail, in the account I read */
 const mailLink = (mail) =>
   `https://mail.google.com/mail/?authuser=${encodeURIComponent(KB.state.google?.email || "")}#all/${encodeURIComponent(mail.thread)}`;
-function eventRow(item) {
+function eventRow(item, newest) {
   const isNote = item.kind === "app_note",
     title = isNote ? esc(item.note) : `${esc(happened(item))}${item.when ? `, ${dayName(item.when)}` : ""}`;
   const said = [longAgo(item.at), isNote && item.from === "person" ? "your note" : KNOWN_FROM[item.from]].filter(Boolean).join(", ");
-  return `<li class="it"><div><b>${title}</b>${!isNote && item.note ? `<p>${esc(item.note)}</p>` : ""}<p class="small soft">${said}${item.mail ? `. <a href="${esc(mailLink(item.mail))}" target="_blank" rel="noreferrer">Read the email</a>` : ""}</p></div>${isNote ? `<button class="btn bare" data-do="appundo" data-event="${item.id}">Remove</button>` : ""}</li>`;
+  return `<li class="it"><div><b>${title}</b>${!isNote && item.note ? `<p>${esc(item.note)}</p>` : ""}<p class="small soft">${said}${item.mail ? `. <a href="${esc(mailLink(item.mail))}" target="_blank" rel="noreferrer">Read the email</a>` : ""}</p></div>${isNote ? `<button class="btn bare" data-do="appundo" data-event="${item.id}">Remove</button>` : newest && item.talk && item.can_undo ? `<button class="btn bare" data-do="appundo" data-event="${item.id}">Take it back</button>` : ""}</li>`;
 }
 function sentParts(a, x) {
   if (!x)

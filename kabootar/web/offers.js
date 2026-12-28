@@ -46,7 +46,7 @@ const LINES = [
         ? `<span class="small soft">${cash(o, o.terms.stock)} over ${o.terms.stock_years ?? 4} years, counted at ${Math.round((o.terms.stock_discount ?? 0.5) * 100)}%</span>`
         : ""),
   ],
-  ["Paid in the first year", (o) => cash(o, o.first_year)],
+  ["Paid in the first year, stock not counted", (o) => cash(o, o.first_year)],
   ["Paid every year after", (o) => cash(o, o.steady_year)],
   [
     "Answer by",
@@ -58,7 +58,7 @@ const LINES = [
           : "",
   ],
   ["Start", (o) => (o.terms.start ? longAgo(`${o.terms.start}T12:00:00`) + startWords(o.terms.start) : "")],
-  ["Notice period", (o) => (o.terms.notice_days ? plural(o.terms.notice_days, "day") : "")],
+  ["Their notice period", (o) => (o.terms.notice_days ? plural(o.terms.notice_days, "day") : "")],
   ["Buyout they pay", (o) => cash(o, o.terms.buyout)],
 ];
 const noticeDays = () =>
@@ -196,6 +196,7 @@ function offerSheet(id) {
         "",
       )}<option value="other" ${o.country && !LANDS[o.country] ? "selected" : ""}>Somewhere else</option></select></div>${worth("fixed", "Fixed, a year")}</div>
     <div class="pair" id="of-taxes"><div id="of-place">${box("state", "State", t.state || "").replace(/^<div>|<\/div>$/g, "")}</div><div><label for="of-status"><b>Taxed as</b></label><select id="of-status" name="status"><option value="single">Single</option><option value="married" ${t.status === "married" ? "selected" : ""}>Married, on one income</option></select></div></div>
+    <p class="small warn" id="of-money" hidden></p>
     <div class="pair">${worth("variable", "Variable, a year")}${box("payout", "Share usually paid", `${Math.round((t.payout ?? 0.8) * 100)}%`, 'inputmode="numeric"')}</div>
     ${
       now
@@ -222,6 +223,7 @@ function offerSheet(id) {
       await refresh();
       close();
       paintOffers(OFFERS);
+      scrollTo(0, 0);
       toast("Saved. I go by your figures now.");
     },
   );
@@ -229,6 +231,9 @@ function offerSheet(id) {
     const land = $("#of-country").value;
     $("#of-taxes").hidden = !(PLACE_OF[land] || ["germany", "japan"].includes(land));
     $("#of-place").hidden = !PLACE_OF[land];
+    const other = MONEY_OF[land] && MONEY_OF[land] !== o.currency && t.fixed;
+    $("#of-money").hidden = !other;
+    if (other) $("#of-money").textContent = `The figures were in ${o.currency}. I don't convert them: write each one in ${MONEY_OF[land]}.`;
     if (PLACE_OF[land]) $("#of-place b").textContent = PLACE_OF[land];
   };
   $("#of-country").addEventListener("change", taxes);

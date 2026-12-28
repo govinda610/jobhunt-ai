@@ -114,7 +114,7 @@ def exclusion(job):
     if job.get("work_fit") == 0:
         return "judged irrelevant (work 0/5)"
     if job.get("company_tier") == "avoid":
-        return "the person never wants to see this company"
+        return "on the list of companies never to show"
     return None
 
 

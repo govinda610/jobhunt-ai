@@ -486,6 +486,8 @@ def fill_found(workspace, many=180, passed=0):
             conn.execute("INSERT OR IGNORE INTO companies (name, rating, culture, outlook, intel_note, intel_at, rated_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                          (firm, round(rng.uniform(3.2, 4.7), 1) if rated else None, 4 if rated else None, 4 if rated else None, "Steady growth; managers rated well; no layoffs in the last year" if rated else None,
                           stamp(days=1) if rated else None, stamp(days=2) if rated else None, stamp(days=9), stamp(days=9)))
+        conn.execute("""INSERT INTO company_ratings (company_id, source, rating, reviews, fetched_at) SELECT id, 'ambitionbox', rating, 60 + id * 7, rated_at FROM companies c
+                        WHERE rating IS NOT NULL AND NOT EXISTS (SELECT 1 FROM company_ratings r WHERE r.company_id = c.id)""")
         ids = {row["name"]: row["id"] for row in conn.execute("SELECT id, name FROM companies")}
         for n in range(many + passed):
             firm, title, place, done = rng.choice(firms), rng.choice(TITLES), rng.choice(PLACES), n < passed

@@ -19,6 +19,7 @@ function keep(k, next, why) {
     doc.saving = null;
     if (DOC === k) drawPage();
   });
+  retellChanges(k);
   $$('[data-do="undo"]').forEach((button) => (button.disabled = false));
 }
 async function sendChanges(k) {

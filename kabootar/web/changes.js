@@ -2,17 +2,18 @@
 /* What I changed in the resume of one application, against the person's usual one: line by line, old and new. A line whose facts are
    others (a figure, a title, a company, a date, a skill they never named) is a claim to check, and is said beside Approve. */
 
-/* a resume as lines: [part of the resume, whose it is, the words, whether the whole line is a fact] */
+/* a resume as lines: [part of the resume, whose it is, the words, whether the whole line is a fact, where it stands in the document] */
 function resumeLines(resume) {
   const lines = [],
-    put = (part, whose, text, fact = false) => String(text ?? "").trim() && lines.push({ part, whose, text: String(text).trim(), fact });
+    put = (part, whose, text, fact = false, path = "") =>
+      String(text ?? "").trim() && lines.push({ part, whose, text: String(text).trim(), fact, path });
   const dates = (x) => [x.startDate, x.endDate].filter(Boolean).join(" to ");
-  put("Under your name", "", resume.basics?.label);
-  put("Summary", "", resume.basics?.summary);
+  put("Under your name", "", resume.basics?.label, false, "basics.label");
+  put("Summary", "", resume.basics?.summary, false, "basics.summary");
   for (const [key, entries] of Object.entries(resume)) {
     if (!Array.isArray(entries)) continue;
     const part = { work: "Work", skills: "Skills", education: "Education", projects: "Projects", certificates: "Certificates" }[key] || cap(key);
-    for (const x of entries) {
+    for (const [i, x] of entries.entries()) {
       if (typeof x === "string") {
         put(part, "", x);
         continue;
@@ -25,8 +26,10 @@ function resumeLines(resume) {
           [x.position || x.studyType, x.area, whose, x.issuer || x.publisher, dates(x) || x.date, x.fluency].filter(Boolean).join(", "),
           true,
         );
-      for (const word of x.keywords || []) put(key === "skills" ? "Skills" : part, whose, word, key === "skills");
-      for (const words of [x.summary, x.description, ...(x.highlights || [])]) put(part, whose, words);
+      for (const [n, word] of (x.keywords || []).entries())
+        put(key === "skills" ? "Skills" : part, whose, word, key === "skills", `${key}.${i}.keywords.${n}`);
+      for (const name of ["summary", "description"]) put(part, whose, x[name], false, `${key}.${i}.${name}`);
+      for (const [n, words] of (x.highlights || []).entries()) put(part, whose, words, false, `${key}.${i}.highlights.${n}`);
     }
   }
   return lines;
@@ -68,7 +71,7 @@ function resumeChanges(usual, its) {
     const known = factsIn(was ? was.text : whole),
       newFact = factsIn(b.text).some((fact) => !known.includes(fact));
     const claim = b.fact ? !(b.part === "Skills" && whole.toLowerCase().includes(b.text.toLowerCase())) : newFact;
-    return { part: b.part, whose: b.whose, was: was?.text || "", now: b.text, claim };
+    return { part: b.part, whose: b.whose, was: was?.text || "", now: b.text, claim, path: b.path };
   });
   return [...changes, ...gone.map((a) => ({ part: a.part, whose: a.whose, was: a.text, now: "", claim: false }))];
 }
@@ -98,8 +101,14 @@ function changedWords(app) {
     : ` ${see(`${plural(found.changes.length, "line")} in your resume ${found.changes.length === 1 ? "differs" : "differ"}`)}`;
 }
 
+/* the words beside the button follow a correction at once */
+function retellChanges(k) {
+  const app = itemById(k.replace(/^app-/, ""));
+  if (app && $("#gap") && k.startsWith("app-") && !old(app)) $("#gap").innerHTML = gapWords(gaps(app).length) + oddOf(app) + changedWords(app);
+}
+
 /* ---------- old and new ---------- */
-function changeRow(c) {
+function changeRow(c, id) {
   const where = [c.part, c.whose].filter(Boolean).join(", ");
   const words =
     c.was && c.now
@@ -107,7 +116,7 @@ function changeRow(c) {
       : c.now
         ? `<p><ins>${esc(bareLine(c.now))}</ins></p>`
         : `<p><del>${esc(bareLine(c.was))}</del></p>`;
-  return `<li><p class="small soft">${esc(where)}${c.was && c.now ? "" : c.now ? ": new" : ": left out"}</p>${words}</li>`;
+  return `<li><p class="small soft">${esc(where)}${c.was && c.now ? "" : c.now ? ": new" : ": left out"}</p>${words}${id && c.path ? `<button class="link" data-do="nottrue" data-id="${id}" data-path="${c.path}">${c.was ? "Not true, put the old line back" : "Not true, take it out"}</button>` : ""}</li>`;
 }
 /* the new line with what is gone struck through where it stood */
 function wordByWord(was, now) {
@@ -132,18 +141,37 @@ function changesSheet(id) {
     { doc, changes } = changesOf(app),
     claims = changes.filter((c) => c.claim),
     rest = changes.filter((c) => !c.claim),
-    list = (rows) => `<ul class="rows changed">${rows.map(changeRow).join("")}</ul>`;
+    list = (rows, theirs) => `<ul class="rows changed">${rows.map((c) => changeRow(c, theirs)).join("")}</ul>`;
   sheet(`<div class="stack"><h2 id="sheet-title" tabindex="-1" autofocus>What I changed for ${esc(app.job?.company || "this one")}</h2><p class="soft">Against "${esc(doc.name)}". <ins>New</ins> and <del>gone</del>.${reordered(doc.data, D.docs[`app-${id}`].data) ? " Some lines also stand in another order." : ""}</p>
-    ${claims.length ? `<h3>Is this true?</h3>${list(claims)}` : ""}${rest.length ? `<h3>${claims.length ? "Only the wording" : "The wording"}</h3>${list(rest)}` : ""}
+    ${claims.length ? `<h3>Is this true?</h3>${list(claims, app.id)}` : ""}${rest.length ? `<h3>${claims.length ? "Only the wording" : "The wording"}</h3>${list(rest)}` : ""}
     <div class="row"><button class="btn go" data-do="close">I've read it</button><button class="btn" data-do="fixchanges" data-id="${app.id}">Correct it</button></div></div>`);
 }
 const CHANGES_DO = {
+  nottrue(d) {
+    const k = `app-${d.id}`,
+      wrong = changesOf(itemById(d.id)).changes.find((c) => c.path === d.path);
+    if (!wrong) return changesSheet(d.id);
+    let next = wrong.was ? put(docData(k), d.path, wrong.was) : structuredClone(docData(k));
+    if (!wrong.was) {
+      const [, list, n] = /^(.*)\.(\d+)$/.exec(d.path) || [];
+      if (list) at(next, list).splice(+n, 1);
+      else next = put(next, d.path, "");
+    }
+    keep(k, next, "You put a line right");
+    if (location.hash === `#/approve/${d.id}`) approve(d.id);
+    if (changesOf(itemById(d.id)).changes.length) changesSheet(d.id);
+    else close();
+    toast(wrong.was ? "The old line is back." : "It's out.");
+  },
   changes: (d) => changesSheet(d.id),
   fixchanges(d) {
+    const first = changesOf(itemById(d.id)).changes.find((c) => c.claim && c.path);
     close();
     S.tab = "resume";
     S.show = "write";
     if (location.hash === `#/approve/${d.id}`) approve(d.id);
     else go(`#/approve/${d.id}`);
+    const path = first?.path.replace(/(keywords)\.\d+$/, "$1"); // the skills of a group stand in one line
+    if (path) setTimeout(() => $(`.blk[data-p="${path}"]`)?.scrollIntoView({ block: "center" }), 300);
   },
 };
