@@ -95,7 +95,9 @@ function connections() {
       name,
       SITE_USE[site],
       !status ? wait : status.sites[site] ? on : "",
-      `<a class="btn" href="#/site/${site}">${status?.sites[site] ? "Open" : "Sign in"}</a>`,
+      status?.google && !status.sites[site]
+        ? `<button class="btn go" data-do="signmein" data-site="${site}">Sign me in</button>`
+        : `<a class="btn" href="#/site/${site}">${status?.sites[site] ? "Open" : "Sign in"}</a>`,
     ),
   );
   const telegram = KB.ways.telegram
@@ -214,7 +216,7 @@ function siteView(name) {
   Object.assign(Site, { name, info: null, big: SMALL() });
   $("#main").innerHTML =
     `<div class="wrap site"><section class="card"><div class="between"><h1>Sign in to ${SITES[name]}</h1><a class="btn" href="${back}">Cancel</a></div>
-      ${["indeed", "glassdoor"].includes(name) ? `<p class="note">Sign in with your email and the code they send you. "Continue with Google" doesn't work in this browser. If a page asks whether you're human, your Mac is asleep: these two sites open through it.</p>` : ""}<p class="soft">Below is a browser that belongs only to you. Tap a box in the picture, type here below, then tap the next box, as you always do. Enter works too. Your password goes to ${SITES[name]}, and I don't keep it. To end it, sign out here the same way.</p>
+      ${KB.status?.google ? `<p class="note">I can do this for you: I read the code they email. <button class="btn" data-do="signmein" data-site="${name}">Sign me in</button></p>` : ""}<p class="note">Pick email and a code, or your password. "Continue with Google" and passkeys belong to your own phone and don't work in here.</p><p class="soft">Below is a browser that belongs only to you. Tap a box in the picture, type here below, then tap the next box, as you always do. Enter works too. Your password goes to ${SITES[name]}, and I don't keep it. To end it, sign out here the same way.</p>
       <form id="typing" class="row tight"><input type="text" id="keys" class="masked" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Tap a box in the picture, then type here" aria-label="Text to type"><button class="btn">Type</button></form>
       <div class="row small keys"><button class="btn" data-site="show">Show typing</button><button class="btn" data-key="Tab">Next box</button><button class="btn" data-key="Enter">Enter</button><button class="btn" data-key="Backspace">Delete</button><button class="btn" data-site="scroll">Scroll</button><button class="btn" data-site="big">${BIGGER[Site.big]}</button></div>
       <div class="row done"><button class="btn go" data-do="sitedone">I'm signed in</button><span class="soft small" id="sitesay" role="status">Press this when the picture shows your account.</span></div>

@@ -241,7 +241,7 @@ def cv_text():
 
 FIRST_DAY = ("The person just finished the first questions in the app. Their CV is in profile/resume/main.json and profile/master_cv.md, what they want is in "
              "profile/preferences.toml and profile/profile.md. 1. Say hello in the app, by name, in two or three short sentences (send to the address terminal:@{account}): what you understood they want, and that you "
-             "are starting now. 2. Load the sources skill and set up sources for their roles and places. 3. Run jh scan, then vet and judge until at least three jobs are "
+             "are starting now. If their Gmail is connected, sign their browser in to LinkedIn, Naukri, Indeed and Glassdoor yourself (signin skill), and say which worked. 2. Load the sources skill and set up sources for their roles and places. 3. Run jh scan, then vet and judge until at least three jobs are "
              "ready (discover skill). 4. Tell them in one short message what you found. Ask no question they already answered, and at most one question a day.")
 
 

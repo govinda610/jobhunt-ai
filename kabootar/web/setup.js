@@ -194,7 +194,14 @@ function setupLinks() {
         )
       : "";
     const site = (key) =>
-      row(SITES[key], SITE_USE[key], KB.status?.sites?.[key] || Setup.sites?.[key], `<a class="btn" href="#/site/${key}">Sign in</a>`);
+      row(
+        SITES[key],
+        SITE_USE[key],
+        KB.status?.sites?.[key] || Setup.sites?.[key],
+        KB.status?.google || KB.state.google
+          ? `<span class="soft small">I'll sign in, you needn't</span>`
+          : `<a class="btn" href="#/site/${key}">Sign in</a>`,
+      );
     const telegram = KB.ways.telegram
       ? row("Telegram", "Say yes from your chats, with one tap", KB.me.telegram, `<button class="btn" data-do="telegram">Connect</button>`)
       : "";

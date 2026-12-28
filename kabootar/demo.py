@@ -303,6 +303,9 @@ class Bot:
             return [("jh list", 1)], lambda: "Stopped. I had only read the posting again; nothing went out."
         if "referral" in asked and "prepare" in asked and job:
             return [("jh contact list", 2), ("jh resume render", 3), ("jh act propose --kind referral_ask", 2)], lambda: self.both(int(job[1]), said)
+        site = re.match(r"sign me in to (\w+)", asked)
+        if site:
+            return [("ws browse open", 2), ("jh code", 3), ("ws browse type", 2)], lambda: self.sign_in(site[1])
         if "browser" in asked or "fill" in asked:
             return [("ws browse open", 2), ("ws browse form", 4)], lambda: self.fill(said)
         if any(word in asked for word in ("resume", "summary", "weakest", "shorter", "cv")):
@@ -310,6 +313,11 @@ class Bot:
         if "brief" in asked:
             return [("jh list", 2), ("gws gmail list", 2)], self.brief
         return [("jh list", 2), ("ws jobs search", 2)], lambda: self.talk(said)
+
+    def sign_in(self, site):
+        with (TOP / "people" / self.person / "signed-in").open("a") as file:
+            file.write(f"chrome:{site} ")
+        return f"{site.capitalize()} is connected. They emailed a code, I read it and typed it in."
 
     def talk(self, said):
         with db.connect(self.workspace / "jh.db") as conn:

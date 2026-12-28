@@ -375,6 +375,12 @@ const DO = {
     if ($("#slinks")) setupLinks();
   },
   sitedone: (d, button) => siteDone(button),
+  /* the bot does it: in a chat of its own, with its browser beside it */
+  signmein({ site }) {
+    const chat = newChat();
+    send(chat, `Sign me in to ${SITES[site]}, please.`);
+    go(`#/chat/${chat}`);
+  },
   signout: () => api("signout", {}).then(() => location.replace("/in")),
   "signout-others": () =>
     api("signout/others", {}).then(
