@@ -8,16 +8,17 @@ description: "Run the weekly review of the search. Read the funnel, reply rates 
 - The Sunday 10:00 routine (a child), always.
 - The person asks how the search is going, what converts, or what to change.
 
-The review reads everything and changes nothing on its own. Searches, scoring weights, caps, modes and the watchlist
-change only through an approved proposal.
+The review reads everything and changes nothing on its own. Searches, scoring weights and the watchlist change after the person
+says yes in the chat; nothing outward happens, so it is not an approval request (never `jh act propose` for a setting). What you may do without
+asking, and how many a day, only they change, in the app.
 
 ## Steps
 1. **Set the bar from the person's preferences.** Work from the workspace folder.
-   `grep -E '^(fit_bar|ghost_ceiling)' profile/preferences.toml`. If either is missing, stop and ask the person.
-2. **Run the queries.** `SKILL_DIR` is the folder that holds this SKILL.md (for the installed copy, `~/.pi/agent/skills/weekly-review`).
+   `grep -E '^(fit_bar|ghost_ceiling)' profile/preferences.toml`. A missing one has its default (60 and 70): that is fine, nothing to ask.
+2. **Run the queries.** `SKILL_DIR` is the folder that holds this SKILL.md: `.pi/skills/weekly-review` in the workspace.
    ```
-   BAR=$(grep -E '^fit_bar' profile/preferences.toml | grep -oE '[0-9]+')
-   GHOST=$(grep -E '^ghost_ceiling' profile/preferences.toml | grep -oE '[0-9]+')
+   BAR=$(grep -E '^fit_bar' profile/preferences.toml | grep -oE '[0-9]+' || echo 60)
+   GHOST=$(grep -E '^ghost_ceiling' profile/preferences.toml | grep -oE '[0-9]+' || echo 70)
    mkdir -p out/weekly
    sed -e "s/@fit_bar 60/@fit_bar $BAR/" -e "s/@ghost_ceiling 70/@ghost_ceiling $GHOST/" SKILL_DIR/queries.sql \
      | sqlite3 -header -column jh.db > out/weekly/$(date +%F).txt
@@ -39,19 +40,17 @@ change only through an approved proposal.
    write-up, a portfolio page, a certification the person picks) and name the target roles it unlocks. Ask; do not plan it yourself.
 7. **Labels.** Block 12 counts the person's +1 and -1 labels by employer type and first source. When a pattern is clear
    (about ten labels or more on one side), propose one change: a role or skill for `[search]`, a synonym group, or a weight.
-   Put it in a change file as in step 8. Never change a weight silently.
+   Ask as in step 8. Never change a weight silently.
 7b. **Lessons.** Read this week's lines in `profile/lessons.md` (AGENTS rule 17). A lesson that recurs, or one fixed
    only by hand each time, needs a lasting fix: a rule in preferences.toml, a skill step, or a jh change (AGENTS rule
    18). Put it in the summary as a proposal.
-8. **Changes are proposals.** For any change to searches, weights, caps or modes, write `out/weekly/change-DATE.md` with the
-   current value, the proposed value and the evidence (block and numbers). Then
-   `jh act propose --kind profile_edit --target prefs:search --summary "ONE LINE CHANGE" --payload out/weekly/change-DATE.md --json`.
-   Follow the approval flow in AGENTS.md. After approval, `jh act start EVENT_ID`, edit `profile/preferences.toml` and record `jh act done EVENT_ID`.
+8. **Changes are asked in the chat.** For a change to searches or weights: say in one line what it is now, what you would make it and why (the block and its
+   numbers), and ask. On a yes, edit `profile/preferences.toml`, read the line back, and say it is done.
 9. **Write the review** from `templates/review-outline.md` to `out/weekly/review-DATE.md`, then send the decision-first summary to the person.
 
 ## Approvals
 - The review itself: no approval (read-only queries, files in `out/`).
-- Search, weight, cap, mode or watchlist changes: `profile_edit` proposal, ask, always. Never auto.
+- Search, weight or watchlist changes: a yes in the chat, always.
 - Adding a company the person has agreed to: no approval needed once they say yes.
 
 ## Output

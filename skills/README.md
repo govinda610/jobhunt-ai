@@ -2,7 +2,7 @@
 
 One line per skill. Each is `skills/<name>/SKILL.md`; the bot loads them from its `.pi/skills/` folder. Plan: `PLAN.md` section 6.
 
-- `onboarding`: Interview the person, build the master CV, voice, preferences and answers; set up sources and modes (10-minute minimal version first).
+- `onboarding`: Interview the person, build the master CV, voice, preferences and answers; set up companies and places, one item at a time.
 - `signin`: Sign the browser in to sites and make employer-portal accounts without the person: emailed codes, made-up passwords, human checks; asks only for what reaches their phone alone.
 - `presence`: Optimise LinkedIn, Naukri, freelance and talent-pool profiles and the portfolio for inbound; every edit is an approved diff; daily Naukri refresh.
 - `discover`: Targets for roles and companies, triage of scan results, scam shield, fit memos, "why this company" cards, watchlist, company groups and synonyms upkeep.

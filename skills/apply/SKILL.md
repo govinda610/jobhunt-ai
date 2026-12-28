@@ -75,7 +75,7 @@ Nobody asked for these; the person sees them in Approve, ready to send, and says
 ## Approvals
 Kind `apply`, target `job:<id>`. What the person set in the app for applications decides whether the approval
 step waits: `ask` (default) waits for them; `auto` is already approved when proposed, but you still `start` and record `done`.
-Caps: 5 applications a day. The database refuses a second application to the same job. An explicit company
+How many a day is set in the app. The database refuses a second application to the same job. An explicit company
 `cooldown_until` in the future blocks `apply`, and no approval overrides it. A rejection sets no cooldown.
 
 The submit click waits for the person's yes, then the bot presses it itself. If `ws browse click` refuses the submit,

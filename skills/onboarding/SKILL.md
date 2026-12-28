@@ -73,10 +73,10 @@ Work through these in order. Each item is done when its saved answers are in the
    and for any tier they want (frontier labs, big tech, AI startups, GCCs, quant). For a tier, propose named companies and
    take a yes or no on each. For each company:
    `jh company add "NAME" --tier target --type TYPE --careers-url URL --ats ATS --slug SLUG --notes "why"`, then
-   `ws jobs "ROLE" --company "NAME"` (plus `--in "CITY"` when a city is named), show the openings, then
-   `jh source add NAME-board --kind company --company "NAME" --query "ROLE"` and `jh source test NAME-board`.
+   `ws jobs "ROLE" --company "NAME"` (plus `--in "CITY"` when a city is named), and show the openings. The sweep reads every target company's
+   whole career site by itself from then on; no source to add.
    Research what those roles require from two or three postings (`ws jobs --url URL`); the gaps go to the tailor skill.
-   Done when: every company they named is added, each board was checked and shows its openings, and a source is tested.
+   Done when: every company they named is added and each board was checked and shows its openings.
 
 6. **Industries and employer types.** Wanted and avoided, saved to `profile/profile.md`.
    Done when saved.

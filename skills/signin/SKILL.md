@@ -15,7 +15,8 @@ don't have on a site that offers no code.
    in). Anywhere else: `ws browse open URL`, then `ws browse state`.
 2. **Open the site's own sign-in page**: `ws browse open URL`. Read the address before you type: it must be the site's own.
    A page that says "Just a moment" or "Verify you are human": `ws browse solve`, up to three times, a minute apart. On Indeed the
-   check also needs a home line; `blocked` there means: try again in an hour, the rest of the work does not wait for it.
+   check passes only through the person's own phone or computer (it goes there by itself when one is online); `blocked` there means none is online: try again
+   in an hour, the rest of the work does not wait for it.
 3. **Pick the way in, in this order:**
    1. An account you are signed in to already in this browser. Glassdoor: "Continue with Apple or email" goes through Indeed by
       itself, no code.

@@ -56,7 +56,7 @@ description: "Finds and ranks jobs for the person's target roles and companies. 
    `remote`, `freelance`, `startups`; country codes such as `uk`, `us`, `ae`, `sg`, `au`, `ch`, `fr`). Run
    `ws help jobs_search` first to confirm the group names. Take the unknown companies that score well into step 8.
 8. **Abroad and visa.** For each target country, record the visa route, sponsor likelihood and the cost-of-living
-   note in `profile/relocation.md` (create it; see the report). Check the official government page with
+   note in `profile/relocation.md` (create it). Check the official government page with
    `ws fetch URL` or `ws search`. Visa-sponsoring roles: `jh list --json` and filter the `visa_sponsorship` field
    yourself; a missing value never excludes.
 9. **Why this company.** For an unknown company that scores well: `templates/why-company.md`, a short card: what they

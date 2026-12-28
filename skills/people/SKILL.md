@@ -102,8 +102,8 @@ After a yes to a referral: when they answer, prepare the application at once and
 | Connection request (the bot presses Send after approval) | `connect` | ask |
 | Day-3 or other follow-up in an existing thread | `follow_up` | ask |
 
-Target convention: `contact:<id>` for people, `job:<id>` for jobs. Caps per day are set in the app
-(`[caps]`): connect 15, message 15, follow_up 20.
+Target convention: `contact:<id>` for people, `job:<id>` for jobs. How many a day is set in the app;
+`jh act propose` says so when the day is full.
 
 For a connection request, after approval open the profile. If it shows `1st` or `Pending`, do not send: record it
 (`jh contact set`), `jh act withdraw ID`, tell the person in one line, and propose a message instead. Otherwise type the note with `ws browse type REF "TEXT"`, press

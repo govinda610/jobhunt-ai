@@ -27,14 +27,10 @@ Onboarding asks the questions; this section is what it sets up.
 4. **Gig sources.** Register one source for the freelance groups and test it:
    `jh source add freelance-gigs --kind ws --args 'jobs "ROLE" --sources freelance,aitraining,experts,bounties --days 3' --serves "Freelance" "ROLE"`,
    then `jh source test freelance-gigs`. Replace ROLE with the skill they sell.
-5. **Which boards the server can read.** Checked from the server on 2026-12-19, which routes through a Cloudflare WARP
-   proxy: `ws jobs ... --sources freelance` reads Upwork, Unstop and Freelancer directly, and Truelancer's security
-   checkpoint passes too. One caveat: Truelancer's public search URL ignores the search term and returns the newest
-   projects across all categories, so use its email alerts for a filtered feed. If a board still reports
-   `failed (blocked: ...)`, fall back to the browser: `ws browse open "https://www.upwork.com/nx/search/jobs/?q=SKILL&sort=recency"`,
-   wait about 20 seconds for the security check to clear, then `ws browse read` (each listing shows its title, budget,
-   hourly or fixed, and how long ago it was posted).
-   Save a working search as a replayable procedure, `upwork-search` (AGENTS rule 14), once it has run cleanly.
+5. **When a board says no.** `ws jobs ... --sources freelance` reads Upwork, Unstop, Freelancer and Truelancer. A board that reports
+   `failed (blocked: ...)`: open its search page in the browser, `ws browse open "https://www.upwork.com/nx/search/jobs/?q=SKILL&sort=recency"`,
+   wait about 20 seconds, `ws browse solve` if it wants a click, then `ws browse read`. Truelancer's search ignores the search term and shows the newest
+   projects of every kind: use its email alerts. Save a working search as a procedure, `upwork-search` (AGENTS rule 14).
 6. **Gigs routine.** `bot/routines.sh` runs `gigs` twice a day. It does nothing while the appetite is none.
 
 ## Steps

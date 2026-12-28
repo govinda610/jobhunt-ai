@@ -19,19 +19,15 @@ description: "Manages the job-source registry (profile/sources.toml). Adds sourc
       finds the local boards and `ws fetch URL` reads them.
    b. If ws covers it:
       `jh source add NAME --kind ws --args 'jobs "ROLE" --in "CITY" --sources GROUP --days 3' --serves "COUNTRY" "ROLE"`.
-   c. A named company: `jh source add NAME --company "COMPANY" --query "ROLE"`.
-   d. If ws can't read the site: copy `templates/reader.py` to `sources/NAME.py` (workspace root), set the URL and
+   c. If ws can't read the site: copy `templates/reader.py` to `sources/NAME.py` (workspace root), set the URL and
       the parsing, then `jh source add NAME --command "python3 sources/NAME.py" --serves "COUNTRY"`.
-   e. **Job-alert emails** (Hirist, Naukri, Indeed, LinkedIn, foundit digests in the person's Gmail) are one source (optional: add it only where such mail arrives):
-      `jh source add gmail-alerts --kind script --command "jh alerts --days 3" --serves "COUNTRY"`. Add it for every
-      person whose mail has such alerts (`jh alerts --days 30 --json` shows what it finds and what it skipped). A
-      sender in `skipped` with reason `unknown sender` that sends many job mails: tell the operator, a parser is
-      needed. Alerts cost nothing to read, so keep it active; ask the person to turn on email alerts on any board
-      that has none yet (LinkedIn: Jobs > job alerts > turn on email notifications).
-   f. **Companies.** For each target company the person names (`jh company list --tier target --json`):
-      `jh source add NAME --kind company --company "COMPANY" --query "ROLE"`, then `jh source test NAME`. For top payers in
-      their field and country, sort `pay/observations.jsonl` by `figure` within one basis and currency, and propose the
-      five highest companies for a yes.
+   d. **Mail.** The big boards' alert mails are one source:
+      `jh source add gmail-alerts --kind script --command "jh alerts --days 3" --serves "COUNTRY"` (add it for everybody whose Google is connected).
+      All other mail that offers work is read by the `mail-jobs` routine; nothing to add per sender. Ask the person to turn on email alerts on
+      a board only when we can't read that board any other way.
+   e. **A company:** `jh company add "NAME" --tier target`; the sweep reads its whole career site from then on. A source of its own only when the sweep can't read
+      that site (step 4, points 3 and 4). For top payers in their field and country, sort `pay/observations.jsonl` by `figure` within one basis and
+      currency, and propose the five highest companies for a yes.
 3. **Test before you keep it.** `jh source test NAME --json` returns `count`, `sample` (first three titles) and
    `warnings`. It must return at least one job with a real URL. Show the sample to the person, then keep it. If the
    test fails, fix it once or run `jh source retire NAME`.
@@ -45,10 +41,10 @@ description: "Manages the job-source registry (profile/sources.toml). Adds sourc
       Does the site itself show none, or a check? Then it is a block or a changed address.
    2. **Another way in,** in this order, testing each: the board's other reader or group (`ws help jobs_search`); the same jobs on
       another board; the site's own data (`ws browse network` while its page loads shows the address its list comes from); the
-      board's RSS feed or sitemap; its job-alert emails (step 2e); the browser with a saved procedure (AGENTS rule 14).
+      board's RSS feed or sitemap; its job-alert emails (step 2d); the browser with a saved procedure (AGENTS rule 14).
    3. **A company site that can't be read:** open its careers page, click one job, and look at the address. Greenhouse, Lever, Ashby,
       Workday, SmartRecruiters, Workable, Recruitee, Oracle: `ws jobs "ROLE" --company "THAT ADDRESS"` reads it; keep it with
-      `jh source add NAME --kind company --company "THAT ADDRESS" --query "ROLE, ROLE"`. Any other system: a reader (2d).
+      `jh source add NAME --kind company --company "THAT ADDRESS" --query "ROLE, ROLE"`. Any other system: a reader (2c).
    4. **Write a reader** when nothing above works: `templates/reader.py` to `sources/NAME.py`, then `jh source add NAME --command
       "python3 sources/NAME.py"`. It runs with every scan.
    5. **Prove it.** `jh source test NAME --json` (or the ws command from 1) returns real jobs with links that open, and at least half
@@ -73,22 +69,7 @@ on LinkedIn (signed out), Naukri, Indeed, Foundit, Hirist, Instahyre, iimjobs, S
 boards, all pages, and reads the whole career site of every company of tier `target` and `watching` and about 200 known employers.
 `jh/searches.py` is the list. So a new role, city or country is one change in `preferences.toml`, and a company to follow is
 `jh company add "NAME" --tier target`. `profile/sources.toml` is only for what the sweep does not read: job-alert emails, a reader you wrote,
-a board it lacks. What follows is for those.
-Onboarding (items 5 and 7) and the strategy skill name the markets and companies. Cover them in this order, then test each one
-with `jh source test NAME --json`. The names below are what `ws help jobs_search` lists.
-1. **Boards for the person's country and roles.** One source each, named for its board or group:
-   - `india` group without the signed-in boards: `--sources instahyre,foundit,shine,hirist,iimjobs,apna,timesjobs,unstop,internshala`.
-     The `india` group itself also holds linkedin, naukri, indeed and glassdoor, which use the signed-in browser: add them
-     only after onboarding item 2 shows them signed in.
-   - `linkedin_guest` (signed out, for scheduled scans), `freehire` (company career boards), `wellfound`, `hn` (HN "Who is hiring").
-   - Startups: `workatastartup` and `ycombinator`.
-   - `remote` group: weworkremotely, workingnomads, jobicy, remotive, himalayas, remoteok, hn.
-   Example: `jh source add india-boards --kind ws --args 'jobs "ROLE" --in "CITY" --sources instahyre,foundit,shine,hirist --days 3' --serves "India" "ROLE"`.
-2. **Each country they named.** Use the country's group (`uk`, `us`, `ae`, `sg`, `ch`, `au`, `fr`) or its boards from `ws help jobs_search`.
-3. **A company source for each target company** (`jh company list --tier target --json`):
-   `jh source add NAME --kind company --company "COMPANY" --query "ROLE"`.
-4. **Frontier labs and big-tech employers that hire for their roles:** the same company source, for each one they name or
-   the strategy session chose.
+a board it lacks. Don't add a source for a board, city or company the sweep covers: it would only search the same twice.
 Keep a source only when its test returns at least one job with a real URL. A source that returns none, or fails, goes into
 the report to the person with the error text from `jh source test`, not dropped silently.
 

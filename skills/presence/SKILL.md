@@ -27,8 +27,7 @@ description: "Makes the person findable and attractive to recruiters and clients
 4. **Write each diff** to `profile/presence/<surface>-<field>.diff.md` using `templates/profile-diff.md`: old text,
    new text, the reason, the master CV line each new claim comes from.
 5. **Quality gate, every diff.**
-   - Send the new text to a reviewer child with the `task` tool, using the reviewer model in `bot.json` (a different
-     family from the drafter; see PLAN §16a). The reviewer checks it against `profile/voice.md`, the banned list in
+   - Send the new text to a reviewer child on a different model (`task` tool). The reviewer checks it against `profile/voice.md`, the banned list in
      `voice.md`, length, and clichés; it rewrites, not only flags.
    - Run `jh claims profile/presence/<surface>-<field>.diff.md --json`. Exit 2 means a figure, date, title or
      employer is not in the master CV: fix it or remove it, then run again.
@@ -48,8 +47,8 @@ description: "Makes the person findable and attractive to recruiters and clients
 9. **Naukri daily refresh.** Only if the person has a Naukri profile and said yes. Once a day, `ws browse open` the profile
    URL (signed in), re-save one section with its text unchanged (the headline, or the resume headline) so the profile
    shows an update today, then `ws browse read` to confirm. Propose it: `jh act propose --kind profile_refresh --target
-   "profile:naukri:refresh" --summary "Naukri daily refresh, no content change" --json`. The mode is auto by default, so it
-   is approved when proposed; still run `jh act start ID` before and `jh act done ID` after. Add the routine once, if `pots routine list` does not show it:
+   "profile:naukri:refresh" --summary "Naukri daily refresh, no content change" --json`. It comes back approved at once only
+   when they allowed that in the app; either way run `jh act start ID` before and `jh act done ID` after. Add the routine once, if `pots routine list` does not show it:
    `pots routine add naukri-refresh --cron "15 9 * * *" --note "Naukri daily refresh (presence skill)."`. A refresh never
    changes the text. The steps are the same every day: record them once as a procedure, `naukri-refresh` (AGENTS rule
    14), and replay each day; when a replay stops partway, finish by hand and save again under the same name.
@@ -59,7 +58,7 @@ description: "Makes the person findable and attractive to recruiters and clients
   `--kind profile_edit`. Nothing changes on a site until the person said yes to that exact text and `jh act start` returned it.
 - Reading a profile needs no approval. Sending a connection request or a message is not this skill's job.
 - Account-level settings (for example turning "Open to work" on) are proposed the same way, with a summary that
-  says so. No separate kind exists yet (see the report).
+  says so.
 
 ## Output
 One Telegram message per batch, decision first: "3 profile changes ready: LinkedIn headline, About, Naukri skills.

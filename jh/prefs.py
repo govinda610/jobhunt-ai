@@ -12,7 +12,7 @@ never_auto = ["referral_ask", "first_message_known", "public_post", "offer_decis
 approval_ttl_hours = 48
 click_log = ""            # the bot's message log (Pots: "../bot.sqlite"); when set, approving needs a real button press there
 
-[modes]                   # "ask" (default) or "auto"
+[modes]                   # only without the Kabootar app, where the person sets this: "ask" (default) or "auto"
 apply = "ask"
 email_send = "ask"
 message = "ask"
@@ -72,7 +72,7 @@ action_log = ""           # the browser's action log (web-search-mcp state/brows
 client = "career"         # this bot's name in that log: WS_SESSION in the bot's environment
 telegram_secrets = ""     # also message the approvers directly, with the token in this file (TELEGRAM_BOT_TOKEN=...)
 
-[caps]                    # max approved-or-done per kind per UTC day
+[caps]                    # only without the app: max approved-or-done per kind per UTC day
 apply = 5
 message = 15
 connect = 15

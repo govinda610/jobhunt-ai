@@ -383,9 +383,16 @@ def withdraw(conn, event_id):
 
 
 def list_events(conn, state=None, kind=None):
+    """A request that ran out of time counts as expired, not as waiting for an answer."""
     clauses = []
     params = []
-    if state is not None:
+    if state == "proposed":
+        clauses.append("state = 'proposed' AND expires_at >= ?")
+        params.append(iso(utc_now()))
+    elif state == "expired":
+        clauses.append("(state = 'expired' OR (state = 'proposed' AND expires_at < ?))")
+        params.append(iso(utc_now()))
+    elif state is not None:
         clauses.append("state = ?")
         params.append(state)
     if kind is not None:

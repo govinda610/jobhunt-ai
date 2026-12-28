@@ -229,6 +229,12 @@ class ActTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual([row["id"] for row in data["events"]], [second["id"], first["id"]])
 
+    def test_a_request_that_ran_out_of_time_is_not_waiting(self):
+        old, new = self.propose(target="job:1")["id"], self.propose(target="job:2")["id"]
+        self.expire(old)
+        listed = lambda state: [row["id"] for row in run_json(self.home, "act", "list", "--state", state)[1]["events"]]  # noqa: E731
+        self.assertEqual((listed("proposed"), listed("expired")), ([new], [old]))
+
     def test_log_records_inbound_event_without_idem_key(self):
         code, data = run_json(self.home, "act", "log", "--kind", "reply", "--target", "email:9", "--summary", "hi")
         self.assertEqual(code, 0)
