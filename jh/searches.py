@@ -19,7 +19,7 @@ CITY_BOARDS = {"IN": [Board(LINKEDIN, 6, 3), Board("indeed", 6, 4), Board("found
 COUNTRY_BOARDS = {"IN": [Board("naukri", 6, 3), Board("iimjobs", 24), Board("shine", 24), Board("freehire", 12)], "AE": [Board("bayt", 24)],
                   "CH": [Board("jobup", 24)], "US": [Board("dice", 24)], "SG": [Board("jobstreet", 24)], "GB": [Board("reed", 24)], "AU": [Board("seek", 24)],
                   "FR": [Board("hellowork", 24)]}
-REMOTE_BOARDS = [Board(name, 12) for name in ("weworkremotely", "workingnomads", "jobicy", "remotive", "himalayas", "remoteok")] + [Board("wellfound", 24), Board("workatastartup", 24)]
+REMOTE_BOARDS = [Board(name, 12) for name in ("weworkremotely", "workingnomads", "jobicy", "himalayas", "remoteok")] + [Board("wellfound", 24), Board("workatastartup", 24)]  # remotive dropped 2026-12-29: its public API now serves an 11-job teaser and the site is freemium — never produced for this profile
 COMPANY_EVERY, OTHERS_EVERY = 12, 24
 COMPANY_LANES = 3        # career sites are different hosts, so three at a time
 MOST = "50"

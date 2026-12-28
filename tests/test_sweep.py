@@ -83,6 +83,11 @@ class PlanTests(unittest.TestCase):
                      "linkedin_guest: AI Engineer remote in India", "linkedin_guest: AI Engineer in Singapore", "remotive: AI Engineer", "company: OpenAI"):
             self.assertIn(name, names)
 
+    def test_remotive_is_not_planned(self):
+        """Remotive's public API serves an 11-job teaser (2026-12-29) — 18 searches never found one job."""
+        names = [item.lane for item in searches.plan(self.search, [])]
+        self.assertNotIn("remotive", names)
+
     def test_indeed_takes_four_pages_in_india(self):
         """Indeed serves only ~50 jobs a page to anonymous readers (2026-12-28), so the sweep must page."""
         plan = searches.plan(self.search, [])
