@@ -195,6 +195,8 @@ def judge_posting(output, exit_code, url):
         return verdict("verified_open", f"the company's own posting is shown: {own['url']}", "employer")
     if on_ats_host(url) and len(output) >= ATS_MIN_CHARS:
         return verdict("verified_open", "an applicant tracking page with content", "employer")
+    if on_employer_page(url) and len(output) >= ATS_MIN_CHARS:
+        return verdict("verified_open", "the company's own careers page shows its posting", "employer")
     if own and own["status"] in ("unread", "error"):
         return verdict("unverified", f"the company's own posting is at {own['url']} but was not read", "employer")
     if on_host(url, BOARD_HOSTS) and len(output) >= BOARD_MIN_CHARS and "login needed" not in text:
@@ -208,6 +210,18 @@ def verdict(freshness, reason, where=None):
 
 def on_ats_host(url):
     return on_host(url, ATS_HOSTS)
+
+
+# Company-run career sites that sit on the company's own domain, not on an ATS host: (domain, path prefix).
+EMPLOYER_PAGES = (("google.com", "/about/careers/"), ("google.com", "/jobs/results/"))
+
+
+def on_employer_page(url):
+    """A company-run careers page, matched on host and path together (`www.google.com/about/careers/...`)."""
+    parts = urlsplit(url)
+    host, path = parts.hostname or "", parts.path or ""
+    host_ok = any(host == domain or host.endswith("." + domain) for domain, _ in EMPLOYER_PAGES)
+    return host_ok and any(path.startswith(prefix) for _, prefix in EMPLOYER_PAGES)
 
 
 def on_host(url, hosts):
