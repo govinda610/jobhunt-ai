@@ -519,15 +519,15 @@ async function draft(m, how) {
   try {
     const ask =
       (how || "Write the message itself, in first person, plain and friendly, naming the reason.") +
-      (short ? " At most 280 characters." : " At most 90 words.") +
+      (short ? ` At most ${noteLimit() - 30} characters.` : " At most 90 words.") +
       " Only the message text, no bold, no dashes between clauses.";
     let text = await post({ mode: "draft", passage: was, context: context.filter(Boolean).join("\n"), text: ask });
-    if (short && text.length > 300)
+    if (short && text.length > noteLimit())
       text = await post({
         mode: "draft",
         passage: text,
         context: "Keep the same meaning.",
-        text: "Shorten this to at most 220 characters. Only the message text.",
+        text: `Shorten this to at most ${noteLimit() - 50} characters. Only the message text.`,
       });
     keepText(m.id, was);
     S.text[m.id] = text;

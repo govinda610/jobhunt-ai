@@ -50,7 +50,7 @@ STUBS = {
     "ws": 'case "$*" in "jobs --url"*locked*) sleep 3; echo "LOGIN NEEDED: sign in to see this job"; exit 1;; "jobs --url"*gone*) echo "This job is no longer accepting applications"; exit;; '
           '"jobs --url"*--follow*) sleep 6; cat "$KB_LINKED"; printf "\\n\\n== company\\047s own posting ==\\nnot found: no matching job\\n"; exit;; "jobs --url"*) sleep 5; cat "$KB_LINKED"; exit;; '
           '"reviews employer"*) sleep 3; printf "== ambitionbox ==\\nJalebi Analytics\\n  4.2/5 | 640 employee reviews | Jalebi Analytics is rated 4.2/5.\\n  https://reviews.example/jalebi\\n"; exit;; news*) exit 1;; esac; '
-          'in=$(cat "$HOME/signed-in" 2>/dev/null); case "$*" in *test*) for s in $in; do case "$*" in *$s*) echo "ready"; exit;; esac; done; echo "not ready";; *) echo "ready: $in";; esac',
+          'in=$(cat "$HOME/signed-in" 2>/dev/null); case "$*" in *test*) for s in $in; do case "$*" in *$s*) echo "ready"; exit;; esac; done; echo "not ready";; *) for s in linkedin naukri indeed glassdoor; do case "$in" in *$s*) ;; *) echo "- chrome:$s [needs_login] $s";; esac; done; echo "ready: $in";; esac',
     "pots": "true",
 }
 POSTING = """{title} at {company}
@@ -602,6 +602,10 @@ def settle_asha(workspace):
             "Leela runs Growth at Paperboat Bank and you studied together. A referral there gets read first.", to("Leela Rao", jobs[1]))
     propose("asha", workspace, "connect", f"contact:{people['Imran Sheikh']['id']}", "Connect with Imran, Data Lead at Tamarind Health", "Hi Imran, I build reporting for a logistics firm in Pune and saw your Analytics Engineer opening. I'd like to hear how your team works. Glad to connect.",
             "Imran is hiring for the Analytics Engineer role.", to("Imran Sheikh", jobs[2]))
+    for days in (4, 9):  # two of the month's three LinkedIn notes are used
+        note = propose("asha", workspace, "connect", f"contact:{8000 + days}", "Connect with somebody who posted", "Hi, I liked your post about reporting for small shops. Glad to connect.", "They posted an opening.", {"who": ("Maya Dutta", "Omar Qureshi")[days > 5], "connected": "no"})
+        with ledger.opened("asha") as conn:
+            conn.execute("UPDATE events SET state = 'done', approved_by = 'app', created_at = ?, approved_at = ?, started_at = ?, done_at = ? WHERE id = ?", (stamp(days=days), stamp(days=days), stamp(days=days), stamp(days=days), note))
     propose("asha", workspace, "email_send", "email:careers@monsoonretail.example", "Email Monsoon Retail about the Data Analyst role", "Hello, I'm applying for the Data Analyst role in Pune. My resume is attached. I have built daily reporting for retail stock for four years and can start after a 60 day notice period.\n\nRegards,\nAsha",
             "The posting asks for an email instead of a form.", {"to": "careers@monsoonretail.example", "subject": "Data Analyst, Pune", "attachments": ["out/resume.pdf"], "job": jobs[3]})
     propose("asha", workspace, "message", f"contact:{people['Noor Bhatia']['id']}", "Reactivate Noor at Monsoon Retail", None, "Noor works on the team you'd join.", to("Noor Bhatia", jobs[3]))

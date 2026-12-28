@@ -105,6 +105,10 @@ After a yes to a referral: when they answer, prepare the application at once and
 Target convention: `contact:<id>` for people, `job:<id>` for jobs. Caps per day are set in the app
 (`[caps]`): connect 15, message 15, follow_up 20.
 
+Without Premium, LinkedIn allows three requests with a note a month, counted in the app: put the best people first, and when `start` returns an empty
+`body` send the request without a note. A yes for a site they are signed out of is held back by the app until they sign in; if you still find a site
+signed out, don't start the request: say so in one line and stop.
+
 For a connection request, after approval open the profile. If it shows `1st` or `Pending`, do not send: record it
 (`jh contact set`), `jh act withdraw ID`, tell the person in one line, and propose a message instead. Otherwise type the note with `ws browse type REF "TEXT"`, press
 Connect or Send with `ws browse click REF`, then read the page to confirm it went out. A saved open-profile procedure

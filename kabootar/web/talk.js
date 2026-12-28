@@ -312,6 +312,7 @@ async function listen() {
       const before = JSON.stringify([Talk.last, Talk.working, Talk.doing, Talk.busy, Talk.stuck, Talk.awake, Talk.sending.length]),
         news = await api(`pulse?after=${Talk.last}`);
       heard(news);
+      watchSignIn();
       const written = news.written && news.written !== Talk.written;
       Talk.written = news.written || "";
       if ((written || news.stamp !== KB.stamp || news.jobs !== (KB.jobsAt ??= news.jobs)) && !typing() && !deciding()) {

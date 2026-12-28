@@ -329,7 +329,7 @@ class Web(BaseHTTPRequestHandler):
         row = store.person(person)
         mine = {"me": {"id": person, "name": row["name"], "owner": bool(row["owner"]), "state": row["state"], "problem": row["problem"], "csrf": session["csrf"],
                        "logins": [{"kind": login["kind"], "label": login["label"]} for login in store.every("SELECT kind, label FROM logins WHERE person = ?", person)],
-                       "telegram": bool(store.one("SELECT 1 FROM telegram_links WHERE person = ? AND chat IS NOT NULL", person)), "policy": ledger.policy(person)},
+                       "telegram": bool(store.one("SELECT 1 FROM telegram_links WHERE person = ? AND chat IS NOT NULL", person)), "policy": ledger.policy(person), "notes": ledger.notes(person)},
                 "build": build(), "state": store.get_state(person), "push": push.public_key(), "ways": {"google": bool(signin.google_client()), "telegram": self.hub.telegram.name if self.hub.telegram else None}}
         if row["owner"]:
             mine["people"] = [{"id": other["id"], "name": other["name"], "state": other["state"]} for other in store.people() if other["id"] != person]
@@ -371,13 +371,13 @@ class Web(BaseHTTPRequestHandler):
     def api_post(self, path, asked, person):
         hub = self.hub
         if path == "decide":
-            return {"event": hub.decide(person, int(asked["id"]), bool(asked["yes"]), "app", asked.get("body"), asked.get("subject"), asked.get("seen"))}
+            return {"event": hub.decide(person, int(asked["id"]), bool(asked["yes"]), "app", asked.get("body"), asked.get("subject"), asked.get("seen"), bool(asked.get("plain"))), "notes": ledger.notes(person)}
         if path == "byhand":
             return {"event": hub.by_hand(person, int(asked["id"]))}
         if path == "undecide":
             return {"event": hub.undecide(person, int(asked["id"]))}
         if path == "own":
-            return {"event": hub.send_own(person, str(asked["kind"]), asked["contact"], str(asked["body"]), str(asked["reason"])[:300], clean_card(asked["card"]), asked.get("subject"))}
+            return {"event": hub.send_own(person, str(asked["kind"]), asked["contact"], str(asked["body"]), str(asked["reason"])[:300], clean_card(asked["card"]), asked.get("subject"), bool(asked.get("plain"))), "notes": ledger.notes(person)}
         if path == "again":
             return hub.again(person, int(asked["id"]))
         if path == "prepare":
@@ -438,8 +438,10 @@ class Web(BaseHTTPRequestHandler):
             own.setdefault("modes", {})[kind] = mode
         for kind, cap in (asked.get("caps") or {}).items():
             own.setdefault("caps", {})[str(kind)[:30]] = max(0, min(50, int(cap)))
+        if "premium" in asked:
+            own["premium"] = bool(asked["premium"])
         store.set_person(person, policy=json.dumps(own))
-        return {"policy": ledger.policy(person)}
+        return {"policy": ledger.policy(person), "notes": ledger.notes(person)}
 
     def log_message(self, *args):
         pass

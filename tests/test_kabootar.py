@@ -694,6 +694,54 @@ class DeskTests(Base):
         for asked, kept in ((f"/base.js?v={version}", "immutable"), ("/base.js?v=older", "no-cache"), ("/base.js", "no-cache")):
             self.assertIn(kept, self.http("GET", asked)[1].headers["Cache-Control"])
 
+    def signed_out_of_linkedin(self, out):
+        real = self.hub.desk
+        state = {"out": out}
+        patch = mock.patch.object(self.hub, "desk", lambda person, path, *more: {"sites": {"linkedin": not state["out"]}} if path == "status" else real(person, path, *more))
+        patch.start()
+        self.addCleanup(patch.stop)
+        return state
+
+    def test_a_yes_waits_until_they_are_signed_in(self):
+        event, state = self.ask(), self.signed_out_of_linkedin(True)
+        self.assertEqual(ledger.get("asker", event)["site"], "linkedin")
+        with mock.patch.object(ledger, "HOLD_SECONDS", 0):
+            self.assertEqual(self.post("decide", {"id": event, "yes": True})[0], 200)
+        wait_for(lambda: (store.one("SELECT at FROM releases WHERE event = ?", event) or {"at": 0})["at"] > time.time() + 60)
+        self.assertNotIn(f"request {event} ", self.told_the_bot())
+        self.assertEqual(self.post("undecide", {"id": event})[1]["event"]["state"], "proposed")  # it can still be called back
+        with mock.patch.object(ledger, "HOLD_SECONDS", 0):
+            self.post("decide", {"id": event, "yes": True})
+        state["out"] = False
+        store.run("UPDATE releases SET at = 0")
+        wait_for(lambda: f"request {event} " in self.told_the_bot())
+
+    def test_three_notes_a_month_and_then_without_one(self):
+        who = self.signed_in()
+        for n in range(3):
+            self.assertEqual(ledger.notes("asker")["used"], n)
+            self.assertEqual(self.post("decide", {"id": self.connect(n), "yes": True}, who)[0], 200)
+        event = self.connect(9)
+        status, said = self.post("decide", {"id": event, "yes": True}, who)
+        self.assertEqual(status, 400)
+        self.assertIn("3 notes a month", said["error"])
+        status, said = self.post("decide", {"id": event, "yes": True, "plain": True}, who)
+        self.assertEqual((status, said["event"]["body"], said["event"]["card"]["without_note"], said["notes"]["used"]), (200, "", True, 3))
+        self.assertIn("without a note", hubs.yes_note(said["event"]))
+        event = self.connect(10)
+        self.post("policy", {"premium": True}, who)
+        self.assertIsNone(ledger.notes("asker")["most"])
+        self.assertEqual(self.post("decide", {"id": event, "yes": True}, who)[0], 200)
+
+    def connect(self, n):
+        return ledger.propose("asker", "connect", f"contact:{900 + n}", "Connect with a made-up person", None, "Hello, I saw your post.", "They hire.", json.dumps({"who": f"Person {n}", "connected": "no"}))["id"]
+
+    def test_last_months_notes_do_not_count(self):
+        self.post("decide", {"id": self.connect(1), "yes": True})
+        with ledger.opened("asker") as conn:
+            conn.execute("UPDATE events SET approved_at = '2026-01-31T10:00:00Z'")
+        self.assertEqual(ledger.notes("asker")["used"], 0)
+
     def test_a_job_shared_from_another_app(self):
         for cookies, start in ((self.signed_in()[0], "/#/add/"), ({}, "/in#/add/")):
             status, answer = self.http("GET", "/share?text=Look+https%3A%2F%2Fa.example%2F1", cookies=cookies)

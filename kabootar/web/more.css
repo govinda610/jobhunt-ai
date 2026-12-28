@@ -163,3 +163,34 @@ main:focus { outline: none; } .two > :only-child { grid-column: 1 / -1; } .bye p
 html.stale #nav .wrap {
   padding-bottom: 26px;
 }
+
+/* what has to happen before a yes can go out, on a line of its own in the bar with the yes */
+.dock:has(.signline) {
+  flex-wrap: wrap;
+}
+.dock .signline {
+  flex-basis: 100%;
+  order: -2;
+}
+.signline {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  line-height: 1.35;
+}
+.signline .btn {
+  flex: none;
+  min-height: 40px;
+  padding: 4px 12px;
+}
+.notes {
+  margin: 6px 0 0;
+}
+@media (max-width: 720px) {
+  .dock .signline {
+    flex-basis: calc(100% + 72px); /* the bird stands lower */
+    margin-right: -72px;
+    font-size: 0.9375rem;
+  }
+}

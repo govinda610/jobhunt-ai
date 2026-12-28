@@ -9,10 +9,11 @@ import secrets
 import socket
 import threading
 import time
+from datetime import timedelta
 from pathlib import Path
 
 from jh import audit
-from jh.timeutil import utc_now
+from jh.timeutil import parse, utc_now
 from kabootar import ledger, push, store
 from kabootar.signin import Codes
 from kabootar.telegram import IST, clock, describe, expired
@@ -20,6 +21,8 @@ from kabootar.telegram import IST, clock, describe, expired
 DESKS = Path(os.environ.get("KABOOTAR_DESKS", "/run/kabootar-desk"))
 MOST_PEOPLE = int(os.environ.get("KABOOTAR_MOST_PEOPLE", "5"))
 AUDIT_EVERY = 15 * 60
+SIGN_IN_AGAIN = 120  # seconds between looks whether they are signed in, for a yes that waits for it
+SITES = {"linkedin": "LinkedIn", "naukri": "Naukri", "indeed": "Indeed", "glassdoor": "Glassdoor"}
 
 
 class DeskError(Exception):
@@ -112,13 +115,13 @@ class Hub:
 
     # ------------------------------------------------------------ the person's side
 
-    def decide(self, person, event_id, yes, by, body=None, subject=None, seen=None):
+    def decide(self, person, event_id, yes, by, body=None, subject=None, seen=None, plain=False):
         event = ledger.get(person, event_id)
         if yes and event["kind"] == "apply" and event["state"] == "proposed":
             form = json.loads(body or event["body"] or "{}")
             made = self.desk(person, "doc/finish", {"id": event_id, "seen": seen})
             body = json.dumps({**form, **{key: value for key, value in made.items() if key != "fields"}}, ensure_ascii=False)
-        event = ledger.decide(person, event_id, yes, by, body, subject)
+        event = ledger.decide(person, event_id, yes, by, body, subject, plain)
         self.tell_decided(person, event, yes)
         return event
 
@@ -128,8 +131,8 @@ class Hub:
         line = f"✅ You said yes {where}{changed}, {clock()}" if yes else f"Skipped, {clock()}"
         self.in_telegram("settle", person, event["id"], line, undo=yes, final=not yes)
 
-    def send_own(self, person, kind, contact, body, reason, card, subject=None):
-        event = ledger.send_own(person, "app", kind, f"contact:{int(contact)}", body, reason, card, subject)
+    def send_own(self, person, kind, contact, body, reason, card, subject=None, plain=False):
+        event = ledger.send_own(person, "app", kind, f"contact:{int(contact)}", body, reason, card, subject, plain)
         return event
 
     def by_hand(self, person, event_id):
@@ -210,6 +213,9 @@ class Hub:
             for row in ledger.due_releases():
                 try:
                     event = ledger.get(row["person"], row["event"])
+                    if event["state"] == "approved" and not event["started_at"] and self.waits_for_sign_in(row["person"], event):
+                        store.run("UPDATE releases SET at = ? WHERE person = ? AND event = ?", time.time() + SIGN_IN_AGAIN, row["person"], row["event"])
+                        continue
                     if event["state"] == "approved" and not event["started_at"]:
                         self.desk(row["person"], "wake", {"id": f"yes-{row['event']}-{event['approved_at']}", "note": yes_note(event)})
                     store.run("DELETE FROM releases WHERE person = ? AND event = ?", row["person"], row["event"])
@@ -218,6 +224,27 @@ class Hub:
                     print(f"release {row['person']} {row['event']}: {error}", flush=True)
                     store.run("UPDATE releases SET at = ? WHERE person = ? AND event = ?", time.time() + 60, row["person"], row["event"])
             time.sleep(1)
+
+    def signed_out(self, person, site, fresh=False):
+        """Whether their browser is signed out of a site for certain: when nobody knows, nothing waits for it."""
+        try:
+            return site is not None and self.desk(person, "status", {"fresh": fresh})["sites"].get(site) is False
+        except (DeskError, KeyError):
+            return False
+
+    def waits_for_sign_in(self, person, event):
+        """A yes to something their account is needed for stays here until they are signed in, as long as a yes is good for."""
+        too_old = parse(event["approved_at"] or event["created_at"]) + timedelta(hours=ledger.policy(person)["approval_ttl_hours"]) < utc_now()
+        return not too_old and self.signed_out(person, event["site"]) and self.signed_out(person, event["site"], fresh=True)
+
+    def before_yes(self, person, event):
+        """What they should know before a yes, for where only words can be shown (Telegram)."""
+        words = []
+        if self.signed_out(person, event["site"]):
+            words.append(f"{SITES[event['site']]} is signed out. You can say yes now: it goes once you sign in, in the app.")
+        if event["kind"] == "connect" and ledger.notes_left(person) == 0:
+            words.append(f"LinkedIn's {ledger.NOTES_A_MONTH} notes for this month are used. Open the app to send this one without a note.")
+        return " ".join(words)
 
     def watch(self):
         """The audit: outward steps in the browser with no yes behind them go to the person directly."""
@@ -243,7 +270,7 @@ class Hub:
 def yes_note(event):
     text, _ = describe(event)
     plain = html.unescape(re.sub(r"<[^>]+>", "", text))[:1500]
-    changed = " They changed the wording, so use exactly what start returns." if event["card"].get("changed_by_person") else ""
+    changed = " Send the request without a note." if event["card"].get("without_note") else " They changed the wording, so use exactly what start returns." if event["card"].get("changed_by_person") else ""
     return (f"[Kabootar app] The person said yes to request {event['id']} ({event['kind']}, {event['target']}).{changed} Run `jh act start {event['id']} --json` now, do exactly what it returns, "
             f"then `jh act done {event['id']}`. Say nothing unless it fails or something came of it: they see the result in the app.\n\n{plain}")
 

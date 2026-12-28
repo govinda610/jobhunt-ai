@@ -148,12 +148,12 @@ def ws(path, body=None, timeout=60):
 
 
 def site_status():
-    """{site: True (signed in), False, or None (never checked)}."""
+    """{site: True (signed in), False (signed out, for certain), or None (nobody knows)}: a yes waits for a site that is False."""
     done = subprocess.run(["ws", "setup", '{"action":"status","group":"logins"}'], capture_output=True, text=True, timeout=60, check=False)
     ready = re.search(r"^ready: (.*)$", done.stdout, re.MULTILINE)
     signed_in = re.findall(r"chrome:(\w+)", ready[1]) if ready else []
-    unknown = re.findall(r"chrome:(\w+) \[unknown\]", done.stdout)
-    return {site: site in signed_in or (None if site in unknown else False) for site in SITES}
+    signed_out = re.findall(r"chrome:(\w+) \[needs_(?:login|setup)\]", done.stdout)
+    return {site: True if site in signed_in else False if site in signed_out else None for site in SITES}
 
 
 def site(asked):

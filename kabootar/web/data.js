@@ -30,6 +30,7 @@ function itemOf(event) {
     what: event.kind,
     target: event.target,
     state: event.state,
+    site: event.site, // where they have to be signed in for it, if anywhere
     who: card.who || card.to || "",
     about: event.summary || "",
     reason: event.reason || "",

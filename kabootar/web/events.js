@@ -24,6 +24,11 @@ function sheet(html) {
   if (!dialog.open) dialog.showModal();
 }
 const close = () => $("#sheet").close();
+const setPremium = (premium) =>
+  api("policy", { premium }).then(
+    ({ policy, notes }) => Object.assign(KB.me, { policy, notes }),
+    (error) => toast(error.message),
+  );
 function places() {
   const chip = (k, t) => `<button class="chip" data-sky="${k}" aria-pressed="${City.mode === k}">${t}</button>`;
   sheet(`<div class="stack"><h2 id="sheet-title">Where should I live?</h2>${cityButtons()}
@@ -390,6 +395,16 @@ const DO = {
     send(chat, `Sign me in to ${SITES[site]}, please.`);
     go(`#/chat/${chat}`);
   },
+  /* signed in for one request: back to it afterwards (backToRequest) */
+  signfor({ id }) {
+    const site = siteOf(itemById(id));
+    sessionStorage.setItem("kb.after", JSON.stringify({ id, site }));
+    if (KB.status?.google) DO.signmein({ site });
+    else go(`#/site/${site}`);
+  },
+  plain: (d) => decide(d.id, true, false, true),
+  premium: () =>
+    setPremium(true).then(() => (route(), toast("Good to know. I won't count your notes. You can change it under You.", null, "", true))),
   signout: () => api("signout", {}).then(async () => (await Last.forget(), location.replace("/in"))),
   "signout-others": () =>
     api("signout/others", {}).then(
@@ -570,6 +585,7 @@ document.addEventListener("input", (e) => {
   if (t.id === "sq") ((S.sent = t.value), again("#sq", sent));
   if (t.dataset.set) setSetting(t);
   if (t.dataset.answer) setAnswer(t);
+  if (t.dataset.premium !== undefined) setPremium(t.checked);
   if (t.dataset.mode)
     api("policy", { modes: { [t.dataset.mode]: t.checked ? "auto" : "ask" } }).then(
       ({ policy }) => (KB.me.policy = policy),
@@ -582,7 +598,7 @@ document.addEventListener("input", (e) => {
     save(store, S[store]);
     const why = blocker(m);
     if (t.dataset.msg) {
-      $("#len").textContent = `${t.value.length}${m.kind === "connection" ? ` of ${CONNECT_LIMIT}` : ""} characters`;
+      $("#len").textContent = `${t.value.length}${m.kind === "connection" ? ` of ${noteLimit()}` : ""} characters`;
       $("#odd").innerHTML = oddFigures(m, t.value);
       become($("#perch"), poseOf(m));
     }
