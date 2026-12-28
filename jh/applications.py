@@ -79,9 +79,10 @@ def sent(conn, job_id, by):
 
 # ---------------------------------------------------------------- what happens to it
 
-def record(conn, app_id, stage, source, at=None, when=None, note=None, mail=None, by=None, made=None):
+def record(conn, app_id, stage, source, at=None, when=None, note=None, mail=None, by=None, made=None, talk=None):
     """Something happened to an application. `at`: the moment it happened; `when`: the interview, the deadline or the offer's end;
-    `mail`: {id, thread, subject, from} of the mail that says so."""
+    `mail`: {id, thread, subject, from} of the mail that says so; `talk`: how an interview went (jh/rounds.py), the day to follow
+    up included."""
     app = store.get_row(conn, "applications", app_id, "application")
     now = iso(utc_now())
     at = min(at or now, now)
@@ -99,9 +100,11 @@ def record(conn, app_id, stage, source, at=None, when=None, note=None, mail=None
         if said and said["at"] > at:
             raise act.Refused(f"the person set application {app_id} to {said['stage']} on {said['at'][:10]}, after this mail came")
     changes = changes_for(app, stage, source, at, when, by)
+    if talk:  # it is over: what was dated for it goes, and their answer is waited for
+        changes = {"interview_at": None, "next_action_at": None if stage in CLOSED or when else talk["follow_up"], **changes}
     new = changes.get("stage", app["stage"])
     card = {"from": source, "at": at, "stage": stage, "was": app["stage"], "before": {column: app[column] for column in changes}}
-    card |= {name: value for name, value in (("when", when), ("note", note), ("mail", mail), ("made", made)) if value}
+    card |= {name: value for name, value in (("when", when), ("note", note), ("mail", mail), ("made", made), ("talk", talk)) if value}
     event_id = act.insert_event(conn, {"created_at": now, "direction": "in", "kind": "app_stage", "target": f"app:{app_id}", "state": "logged",
                                        "summary": f"{app['stage']} -> {stage}" + (f": {note}" if note else ""), "card": json.dumps(card, ensure_ascii=False), "idem_key": key})
     store.update_row(conn, "applications", app_id, {**changes, "updated_at": now})
@@ -176,7 +179,7 @@ def undo(conn, event_id):
         store.update_row(conn, "jobs", job_id, {"status": card["made"]["job_was"]})
         return {"id": app_id, "gone": True}
     store.update_row(conn, "applications", app_id, {**card.get("before", {}), "updated_at": iso(utc_now())})
-    return {"id": app_id, "gone": False}
+    return {"id": app_id, "gone": False, **({"file": card["talk"]["file"]} if card.get("talk") else {})}
 
 
 # ---------------------------------------------------------------- reading it
@@ -187,7 +190,7 @@ def told(event):
     stage = card.get("stage") or (re.sub(r"^\w+ -> (\w+).*", r"\1", event["summary"] or "", flags=re.DOTALL) if event["kind"] == "app_stage" else None)
     words = card.get("note") or ((event["summary"] or "").partition(": ")[2] if event["kind"] == "app_stage" else event["summary"])
     return {"id": event["id"], "kind": event["kind"], "at": card.get("at") or event["created_at"], "from": card.get("from") or "agent", "stage": stage, "note": words or None,
-            "when": card.get("when"), "mail": card.get("mail"), "can_undo": "before" in card or event["kind"] == "app_note"}
+            "when": card.get("when"), "mail": card.get("mail"), "talk": card.get("talk"), "can_undo": "before" in card or event["kind"] == "app_note"}
 
 
 def history(conn, app_id):
@@ -236,7 +239,7 @@ def overview(conn, now=None):
     events = {}
     for event in conn.execute("SELECT * FROM events WHERE target >= 'app:' AND target < 'app;' AND state = 'logged' ORDER BY id"):
         events.setdefault(int(event["target"][4:]), []).append(told(event))
-    rows = conn.execute("""SELECT a.*, j.title, j.canonical_url, j.location, c.name AS company FROM applications a JOIN jobs j ON j.id = a.job_id
+    rows = conn.execute("""SELECT a.*, j.title, j.canonical_url, j.location, j.company_id, c.name AS company FROM applications a JOIN jobs j ON j.id = a.job_id
                            LEFT JOIN companies c ON c.id = j.company_id ORDER BY a.updated_at DESC, a.id DESC""").fetchall()
     return [short_row(app, events.get(app["id"], []), now) for app in rows]
 
@@ -245,14 +248,14 @@ def short_row(app, events, now):
     news = [item for item in events if item["kind"] != "app_note"]
     last = max(news, key=lambda item: (item["at"], item["id"]), default=None)
     start = app["applied_at"] or app["created_at"]
-    last = last or {"at": start, "from": app["sent_by"] or "agent", "stage": app["stage"], "note": None, "kind": "app_stage", "when": None, "mail": None}
+    last = last or {"at": start, "from": app["sent_by"] or "agent", "stage": app["stage"], "note": None, "kind": "app_stage", "when": None, "mail": None, "talk": None}
     moves = [item for item in news if item["kind"] == "app_stage"]
     coming = next_step(app, now)
     answers = [item["at"] for item in news if is_answer(item)]
     talks = [item["at"] for item in news if item["stage"] == "interview" or item["kind"] == "interview_invite"]
     return {
-        "id": app["id"], "job": app["job_id"], "title": app["title"], "company": app["company"], "where": app["location"], "url": app["canonical_url"], "stage": app["stage"],
-        "sentAt": app["applied_at"], "by": app["sent_by"], "seenAt": app["seen_at"], "at": last["at"], "last": {key: last[key] for key in ("at", "from", "stage", "note", "kind", "when", "mail")},
+        "id": app["id"], "job": app["job_id"], "title": app["title"], "company": app["company"], "companyId": app["company_id"], "where": app["location"], "url": app["canonical_url"], "stage": app["stage"],
+        "sentAt": app["applied_at"], "by": app["sent_by"], "seenAt": app["seen_at"], "at": last["at"], "last": {key: last[key] for key in ("at", "from", "stage", "note", "kind", "when", "mail", "talk")},
         "next": coming, "quiet": silence(app, max(last["at"], start), coming, now), "answeredAt": min(answers, default=None), "interviewedAt": min(talks, default=None),
         "undo": moves[-1]["id"] if moves and moves[-1]["from"] != "person" and moves[-1]["can_undo"] else None,
     }

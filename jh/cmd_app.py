@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from jh import applications, cmd_mail
+from jh import applications, cmd_mail, rounds
 from jh import jobs_store as store
 from jh.cmd_jobs import parse_pairs
 from jh.shared import UsageError, open_db, require_workspace
@@ -66,16 +66,25 @@ def app_note(args):
 
 
 def app_undo(args):
-    with open_db(require_workspace(args)) as conn:
-        return applications.undo(conn, args.event_id)
+    home = require_workspace(args)
+    with open_db(home) as conn:
+        return rounds.take_back(home, applications.undo(conn, args.event_id))
+
+
+def app_debrief(args):
+    home = require_workspace(args)
+    with open_db(home) as conn:
+        return {"id": args.id, **rounds.debrief(conn, home, args.id, args.went, args.next, args.source, moment(args.when) if args.when else None, args.asked, args.said)}
 
 
 def app_show(args):
-    with open_db(require_workspace(args)) as conn:
+    home = require_workspace(args)
+    with open_db(home) as conn:
         found = next((row for row in applications.overview(conn) if row["id"] == args.id), None)
         if found is None:
             raise LookupError(f"no application with id {args.id}")
-        return {**found, "history": applications.history(conn, args.id)}
+        history = applications.history(conn, args.id)
+        return {**found, "round": rounds.current(home, store.get_row(conn, "applications", args.id, "application"), history), "history": history}
 
 
 def app_list(args):
@@ -138,6 +147,16 @@ def register(commands, common):
     undo = app.add_parser("undo", parents=[common], help="take back the last change, or a note, by its event id")
     undo.add_argument("event_id", type=int)
     undo.set_defaults(handler=app_undo)
+
+    talk = app.add_parser("debrief", parents=[common], help="how a round of the interview went: writes debrief-round-N.md and moves the application on")
+    talk.add_argument("id", type=int)
+    talk.add_argument("--went", choices=rounds.FELT, required=True)
+    talk.add_argument("--next", choices=rounds.NEXT, required=True, help="wait: they will answer; round, test, offer, no; out: the person withdraws")
+    talk.add_argument("--when", metavar="TIME", help="the next round, the last day of the test or the offer, or the day they promised an answer")
+    talk.add_argument("--asked", default="", help="what they asked")
+    talk.add_argument("--said", default="", help="the person's own words about it")
+    talk.add_argument("--from", dest="source", choices=applications.SOURCES, default="person")
+    talk.set_defaults(handler=app_debrief)
 
     show = app.add_parser("show", parents=[common], help="one application with everything that happened")
     show.add_argument("id", type=int)
