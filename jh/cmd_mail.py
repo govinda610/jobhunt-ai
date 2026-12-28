@@ -6,6 +6,7 @@ import html
 import json
 import re
 import time
+from datetime import datetime, timezone
 from email.utils import parseaddr
 from urllib.parse import urlsplit
 
@@ -96,6 +97,12 @@ def link_in(mail, domains):
         if any(under(host, domain) for domain in domains) and (SIGN_IN_LINK.search(plain(label)) or SIGN_IN_LINK.search(urlsplit(address).path)):
             return address
     return None
+
+
+def source(message_id):
+    """What is kept with something a mail says: the card of its event."""
+    mail = read(message_id)
+    return {"from": "mail", "at": iso(datetime.fromtimestamp(mail["at"] / 1000, timezone.utc)), "mail": {key: mail[key] for key in ("id", "thread", "subject", "from")}}
 
 
 def cmd_mail(args):

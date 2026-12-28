@@ -66,6 +66,7 @@ def propose(person, kind, target, summary=None, payload_path=None, body=None, re
     if kind == "apply" and not json.loads(card or "{}").get("job") and not json.loads(body or "{}").get("url"):
         raise act.Refused("an application needs its job (a job jh knows, or --job ID) or the address of the form (url in the payload)")
     check_shape(kind, body, json.loads(card or "{}"))
+    require_allowed(person, kind, target, json.loads(card or "{}"))
     rules = policy(person)
     if rules["modes"].get(kind) == "auto":
         try:
@@ -98,6 +99,49 @@ def check_shape(kind, body, card):
             raise Refused('the form needs "fields": [{"q": "Question", "a": "Answer"}]')
 
 
+def never(person):
+    """Who the person said never to contact: contact id -> {name, url, email}. Kept here, where the bot can't take it back."""
+    return store.get_state(person).get("never") or {}
+
+
+def is_to(kind, target, card, contact, who):
+    """Does this request reach that person? By their number, their profile or their address, whatever the bot called them."""
+    if kind == "apply":
+        return False
+    said = f"{target or ''} {card.get('to') or ''} {card.get('url') or ''}"
+    profile = act.profiles.IN_TEXT.search(said)
+    return (target == f"contact:{contact}" or str(card.get("contact")) == contact or bool(profile and who["url"] and act.profiles.canonical(profile[0]) == who["url"])
+            or bool(who["email"]) and who["email"].lower() in [address.lower() for address in act.profiles.ADDRESS.findall(said)])
+
+
+def require_allowed(person, kind, target, card):
+    barred = never(person)
+    for contact, who in barred.items():
+        if is_to(kind, target, card, contact, who):
+            raise Refused(f"the person said never to contact {who['name']}: leave them alone")
+    if barred and kind == "email_send" and not act.profiles.ADDRESS.search(f"{target} {card.get('to') or ''}"):
+        raise Refused("say which address it goes to (--to): there are people they never want written to")
+
+
+def set_never(person, contact, who):
+    """Never contact this person (`who`: their name, profile and address), or, with None, allow it again. What waited for them is
+    turned down, and what was approved and has not gone out is stopped. Returns those requests."""
+    contact, barred = str(contact), never(person)
+    if who is None:
+        barred.pop(contact, None)
+        store.put_state(person, "never", barred)
+        return []
+    store.put_state(person, "never", {**barred, contact: {key: who.get(key) or "" for key in ("name", "url", "email")}})
+    waiting = [event for event in list(person)["events"] if event["direction"] == "out" and (event["state"] == "proposed" or (event["state"] == "approved" and not event["started_at"]))
+               and is_to(event["kind"], event["target"], event["card"], contact, who)]
+    for event in waiting:
+        if event["state"] == "proposed":
+            decide(person, event["id"], False, "app, never contact")
+        else:
+            withdraw(person, event["id"])
+    return [event["id"] for event in waiting]
+
+
 def get(person, id):
     with opened(person) as conn:
         return shown(act.get_event(conn, int(id)))
@@ -110,6 +154,8 @@ def check(person, id):
 
 def start(person, id, not_sent=None):
     with opened(person) as conn:
+        event = act.get_event(conn, int(id))
+        require_allowed(person, event["kind"], event["target"], json.loads(event["card"] or "{}"))
         return act.start(conn, policy(person), int(id), not_sent)
 
 
@@ -136,6 +182,11 @@ def about_job(person, job_id):
             and (event["target"] == f"job:{job_id}" or (event["card"].get("job") or {}).get("id") == job_id)]
 
 
+def about_contact(person, contact, who):
+    """Every message and request to one person, newest first."""
+    return [event for event in list(person)["events"] if event["direction"] == "out" and event["state"] != "expired" and is_to(event["kind"], event["target"], event["card"], str(contact), who)]
+
+
 def count(person):
     with opened(person) as conn:
         return dict(conn.execute("SELECT state, COUNT(*) FROM events GROUP BY state").fetchall())
@@ -153,6 +204,7 @@ def decide(person, event_id, yes, by, body=None, subject=None):
         if not yes:
             act.move(conn, event_id, "proposed", {"state": "rejected", "approved_by": by, "approved_at": iso(now)})
             return shown(act.get_event(conn, event_id))
+        require_allowed(person, row["kind"], row["target"], json.loads(row["card"] or "{}"))
         if now > parse(row["expires_at"]):
             raise Refused("this request ran out of time: ask for a fresh check first")
         words, card = final_words(row, body, subject)
@@ -213,6 +265,7 @@ def send_own(person, by, kind, target, body, reason, card, subject=None):
     """The person starts something themselves (a referral ask from a job): asked and answered in one step."""
     if kind not in OWN_KINDS:
         raise Refused(f"{kind} cannot be started from the app")
+    require_allowed(person, kind, target, card)
     rules = {**policy(person), "modes": {}}
     with opened(person) as conn:
         result = act.propose_event(conn, rules, kind, target, reason, None, utc_now(), body.strip(), reason, json.dumps(card, ensure_ascii=False))

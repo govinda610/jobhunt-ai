@@ -271,6 +271,10 @@ UPDATE applications SET
     sent_by = CASE WHEN job_id IN (SELECT id FROM jobs WHERE sources LIKE '%linkedin-history%') THEN 'person' ELSE 'agent' END
     WHERE stage != 'preparing';
 """,
+    """
+ALTER TABLE contacts ADD COLUMN next_step TEXT;  -- what to do next about this person
+ALTER TABLE contacts ADD COLUMN next_at TEXT;    -- and when
+""",
 ]
 
 

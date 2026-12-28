@@ -17,6 +17,7 @@ SUMMARY_WORDS = {
     "interviews": ("interview", "interviews"),
     "offers": ("offer expiring", "offers expiring"),
     "proposals": ("proposal expiring", "proposals expiring"),
+    "people": ("person to get back to", "people to get back to"),
     "overdue_invoices": ("overdue invoice", "overdue invoices"),
 }
 
@@ -41,6 +42,11 @@ def proposal_rows(conn, cutoff):
            FROM events WHERE state = 'proposed' AND expires_at <= ? ORDER BY expires_at""",
         (cutoff,),
     ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def people_rows(conn, cutoff):
+    rows = conn.execute("SELECT id AS contact_id, name, next_step, next_at AS due_at FROM contacts WHERE next_at <= ? AND do_not_contact = 0 ORDER BY next_at", (cutoff,)).fetchall()
     return [dict(row) for row in rows]
 
 
@@ -83,6 +89,7 @@ def cmd_due(args):
             "interviews": [row for row in application_rows(conn, "interview_at", iso(now + timedelta(hours=48))) if until(row["due_at"]) >= iso(now)],
             "offers": application_rows(conn, "offer_expires", iso(now + timedelta(hours=72))),
             "proposals": proposal_rows(conn, iso(now + timedelta(hours=6))),
+            "people": people_rows(conn, iso(now)),
             "overdue_invoices": invoice_rows(conn, iso(now)),
         }
     if remote.on():
@@ -96,6 +103,6 @@ def cmd_due(args):
 
 
 def register(commands, common):
-    due = commands.add_parser("due", parents=[common], help="follow-ups, assessments, interviews, offers, proposals, invoices")
+    due = commands.add_parser("due", parents=[common], help="follow-ups, assessments, interviews, offers, proposals, people, invoices")
     due.add_argument("--wake", action="store_true", help="wake the bot once if anything is due")
     due.set_defaults(handler=cmd_due)

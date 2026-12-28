@@ -12,7 +12,7 @@ import importlib
 from contextlib import closing
 from pathlib import Path
 
-from jh import act, audit, db, prefs, remote, vetting
+from jh import act, audit, cmd_mail, db, prefs, remote, vetting
 from jh.cmd_scan import send_wake
 from jh.cmd_tools import print_and_exit
 from jh.timeutil import utc_now
@@ -140,7 +140,7 @@ def cmd_act_list(args):
 
 def cmd_act_log(args):
     with open_db(require_workspace(args)) as conn:
-        return act.log_event(conn, args.kind, args.target, args.summary)
+        return act.log_event(conn, args.kind, args.target, args.summary, cmd_mail.source(args.mail) if args.mail else None)
 
 
 def cmd_act_audit(args):
@@ -221,6 +221,7 @@ def build_parser():
     log.add_argument("--kind", required=True)
     log.add_argument("--target")
     log.add_argument("--summary")
+    log.add_argument("--mail", metavar="MESSAGE_ID", help="the mail that says so: its day and subject are kept with it")
     log.set_defaults(handler=cmd_act_log)
 
     checker = actions.add_parser("audit", parents=[common],

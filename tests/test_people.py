@@ -47,6 +47,43 @@ def now_stamp():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+class NeverContactTests(unittest.TestCase):
+    """Somebody the person said never to write to: no kind of request reaches them, by whatever name it is made."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        run_jh("init", home=self.home)
+        self.contact = run_json(self.home, "contact", "add", "Ada Lovelace", "--profile-url", "https://linkedin.com/in/ada/", "--email", "ada@acme.test", "--connected", "yes")[1]["id"]
+        self.note = self.home / "note.txt"
+        self.note.write_text("Hello Ada")
+
+    def propose(self, target, kind="message", *more):
+        return run_json(self.home, "act", "propose", "--kind", kind, "--target", target, "--summary", "Write to Ada", "--why", "Why", "--payload", str(self.note), *more)
+
+    def test_nobody_can_be_asked_about_them(self):
+        waiting = self.propose(f"contact:{self.contact}")[1]["id"]
+        run_jh("contact", "set", str(self.contact), "do_not_contact=1", home=self.home)
+        for target, kind, more in ((f"contact:{self.contact}", "message", ()), (f"contact:{self.contact}", "referral_ask", ()), ("https://www.linkedin.com/in/Ada?x=1", "message", ()),
+                                   ("email:Ada@acme.test", "email_send", ()), ("thread:18c", "email_send", ("--to", "Ada <ada@acme.test>"))):
+            code, answer = self.propose(target, kind, *more)
+            self.assertEqual(code, 2, answer)
+            self.assertIn("never to contact Ada Lovelace", answer["error"])
+        with closing(sqlite3.connect(self.home / "jh.db")) as conn, conn:
+            conn.execute("UPDATE events SET state = 'approved', approved_at = ? WHERE id = ?", (now_stamp(), waiting))
+        self.assertEqual(run_json(self.home, "act", "start", str(waiting))[0], 2)  # not even one that was approved before
+        run_jh("contact", "set", str(self.contact), "do_not_contact=0", home=self.home)
+        self.assertEqual(run_json(self.home, "act", "start", str(waiting))[0], 0)
+
+    def test_the_next_step_with_somebody_is_due_on_its_day(self):
+        run_json(self.home, "contact", "set", str(self.contact), "next_step=Ask how the first round went", "next_at=2026-01-05")
+        due = run_json(self.home, "due")[1]["people"]
+        self.assertEqual([(row["contact_id"], row["name"], row["next_step"]) for row in due], [(self.contact, "Ada Lovelace", "Ask how the first round went")])
+        run_json(self.home, "contact", "set", str(self.contact), "next_step=", "next_at=")
+        self.assertEqual(run_json(self.home, "due")[1]["people"], [])
+
+
 class PeopleTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

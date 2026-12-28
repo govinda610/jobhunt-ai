@@ -142,6 +142,13 @@ class Hub:
             "Say nothing about it unless something is missing.")})
         return event
 
+    def never(self, person, contact, on):
+        """The person never wants this one contacted, or changed their mind. Said to the ledger, which the bot can't write, and to its own list."""
+        who = self.desk(person, "contact", {"id": contact, "never": on})
+        for event_id in ledger.set_never(person, contact, who if on else None):
+            self.in_telegram("settle", person, event_id, f"Stopped: never contact {who['name']}.")
+        return {"never": on}
+
     def undecide(self, person, event_id):
         ledger.undecide(person, event_id)
         event = ledger.get(person, event_id)

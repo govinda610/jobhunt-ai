@@ -30,9 +30,8 @@ def news_of(args):
     news = {"source": args.source or ("mail" if args.mail else "agent"), "note": args.note, "by": args.by,
             "when": moment(args.when) if args.when else None, "at": moment(args.at) if args.at else None}
     if args.mail:
-        mail = cmd_mail.read(args.mail)
-        news["mail"] = {key: mail[key] for key in ("id", "thread", "subject", "from")}
-        news["at"] = news["at"] or iso(datetime.fromtimestamp(mail["at"] / 1000).astimezone())
+        said = cmd_mail.source(args.mail)
+        news |= {"mail": said["mail"], "at": news["at"] or said["at"]}
     return news
 
 
