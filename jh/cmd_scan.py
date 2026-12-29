@@ -181,6 +181,8 @@ def verify_job(conn, job, now):
     the slower check that also finds the company's own posting. A failed check stores nothing.
     The ws call comes before any write, so it does not hold the database write lock."""
     url = job["employer_url"] or job["canonical_url"]  # the company's own posting once vetting found it
+    if not url:  # a job collected from mail may have neither: nothing to ask ws about, skip without crashing
+        return {"id": job["id"], "freshness": job["freshness"] or "unverified", "reason": "no url to check: skipped"}
     code, output, _ = sources.run_command(sources.ws_command("jobs", "--url", url))  # the posting itself: quick
     judged = wsparse.judge_posting(output, code, url)
     if judged["freshness"] == "unverified":  # unclear: also look for the company's own posting, which takes longer

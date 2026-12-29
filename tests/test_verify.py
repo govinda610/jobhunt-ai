@@ -195,6 +195,21 @@ class DueTests(VerifyTestCase):
         self.assertEqual({result["id"] for result in data["results"]}, {due_new, due_stale})
         self.assertEqual(self.freshness(idle), "unverified")
 
+    def test_a_due_job_with_no_url_at_all_is_skipped_not_crashed(self):
+        # a job collected from mail with neither its own nor the board's URL must not break `verify --due`
+        job = self.add("no-url-job")
+        self.ok("mark", str(job), "applied")
+        self.seed("UPDATE jobs SET employer_url = NULL, canonical_url = NULL WHERE id = ?", (job,))
+        code, data = self.call("verify", "--due")
+        self.assertEqual(code, 0)
+        result = next(r for r in data["results"] if r["id"] == job)
+        self.assertEqual(result["freshness"], "unverified")
+        self.assertIn("no url", result["reason"])
+        self.assertEqual(self.freshness(job), "unverified")
+        calls = (self.fake_dir / "calls")
+        if calls.exists():
+            self.assertNotIn("no-url-job", calls.read_text())
+
 
 class SampleTests(VerifyTestCase):
     def make_open_jobs(self, count, closed_names=()):
