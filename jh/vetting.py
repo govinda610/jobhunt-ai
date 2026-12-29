@@ -6,6 +6,7 @@ Each `ws` call runs before the database write it feeds, so a slow page never hol
 import hashlib
 import json
 import re
+import time
 from datetime import timedelta
 from urllib.parse import urlsplit
 
@@ -84,8 +85,9 @@ def rescore_if_changed(home, now):
         job_ids = [row["id"] for row in conn.execute("SELECT id FROM jobs ORDER BY id")]
         for n, job_id in enumerate(job_ids, start=1):
             score_job(conn, job_id, search, now, groups)
-            if n % 100 == 0:
+            if n % 25 == 0:
                 conn.commit()
+                time.sleep(0.1)  # let a concurrent sweep/vet win the write lock between chunks (busy_timeout is finite)
         conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('scored_with', ?)", (key,))
     return len(job_ids)
 
