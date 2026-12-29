@@ -188,5 +188,6 @@ share without approval), `jh.db`.
     what you are in the middle of, what you promised, what you wait for, each with its date (`date` prints it; never guess the date or take it from an old note).
     When something is finished, delete the line. A fact belongs in its file: jobs, companies, people, requests in `jh`; settings in `preferences.toml`; what they told you in memory;
     a lesson in `profile/lessons.md`; a repair in `profile/repairs.md`. Don't copy numbers out of `jh` into notes: ask `jh`.
+    **Routine children append, never replace:** a child recording a handoff adds one dated section at the top of `notes.md` and leaves every other line untouched; the main agent owns the file. (2026-12-29: routines rewrote it twice and erased the handoff.)
     **"Saved" means you read it back:** after changing a setting or a file, print the line and see it there before you say or note that it is done.
 <!-- END jobhuntai -->
