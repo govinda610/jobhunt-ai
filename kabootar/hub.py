@@ -210,9 +210,7 @@ class Hub:
 
     def telegram_linked(self, person, chat):
         self.desk(person, "telegram", {"token": self.telegram_link(person), "chat": chat})
-        for event in ledger.list(person, state="proposed")["events"][:3]:
-            if not expired(event):
-                self.in_telegram("ask", person, event)
+        self.in_telegram("catch_up", person)
 
     # ------------------------------------------------------------ in the background
 
@@ -259,6 +257,7 @@ class Hub:
         """The audit: outward steps in the browser with no yes behind them go to the person directly."""
         while True:
             for person in store.people():
+                self.in_telegram("catch_up", person["id"])
                 settings = json.loads(store.get_meta(f"audit:{person['id']}") or "{}")
                 if not settings:
                     continue

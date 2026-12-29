@@ -525,11 +525,22 @@ def watch_browser():
         time.sleep(4)
 
 
+def keep_ready():
+    """Put the lists of jobs together before anyone asks: with 17,000 jobs, on a busy server, whoever opens the app would wait ten seconds."""
+    while True:
+        try:
+            workspace.jobs(HOME, [])
+        except Exception as error:  # noqa: BLE001 - tried again in a minute
+            print(f"jobs made ready: {error!r}", flush=True)
+        time.sleep(60)
+
+
 def main():
     os.umask(0o077)
     if os.environ.get("KABOOTAR_RELAY") == "1":
         threading.Thread(target=watch_browser, daemon=True).start()
     threading.Thread(target=watch_chat, daemon=True).start()
+    threading.Thread(target=keep_ready, daemon=True).start()
     print(f"desk of {Path.home().name}: {HOME}", flush=True)
     Desk(os.environ["KABOOTAR_DESK"], os.environ.get("KABOOTAR_USER", "kabootar")).serve_forever()
 

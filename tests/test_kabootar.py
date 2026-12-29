@@ -126,7 +126,7 @@ class Base(unittest.TestCase):
         cls.port, cls.bots_port = free_port(), free_port()
         cls.hub = hubs.Hub(f"http://127.0.0.1:{cls.port}")
         cls.hub.telegram = telegram.Telegram(cls.hub, TOKEN, cls.hub.url)
-        telegram.serve_bots(TOKEN, cls.bots_port)
+        telegram.serve_bots(TOKEN, cls.bots_port, cls.hub.url)
         for work in (Gate(cls.gate_path, cls.hub.act).serve_forever, cls.hub.telegram.run, cls.hub.release):
             threading.Thread(target=work, daemon=True).start()
         web.serve(cls.hub, cls.port)
@@ -589,13 +589,63 @@ class TelegramTests(Base):
         self.assertIn(b'filename="cv.pdf"\r\nContent-Type: application/pdf\r\n\r\n' + content + b"\r\n--", out)
         self.assertEqual(telegram.understood(out, kind)[0], fields)
 
-    def test_many_requests_become_one_line(self):
+    def said(self):
+        """What the last tap was answered with; "" when the message itself shows it."""
+        return next(body for method, body in reversed(FakeTelegram.calls) if method == "answerCallbackQuery").get("text", "")
+
+    def expire(self, event):
+        with ledger.opened("asker") as conn:
+            conn.execute("UPDATE events SET expires_at = '2020-01-01T00:00:00Z' WHERE id = ?", (event,))
+
+    def test_every_request_gets_its_own_buttons_and_after_a_few_without_a_sound(self):
         self.connect_telegram()
-        for name in ("A One", "B Two", "C Three", "D Four", "E Five"):
-            self.ask(name=name)
-        texts = [body["text"] for method, body in FakeTelegram.calls if method == "sendMessage"]
-        self.assertEqual(sum("Exactly" in text or NOTE in text for text in texts), 3)
-        self.assertIn("5 things are waiting", texts[-1])
+        events = [self.ask(name=name) for name in ("A One", "B Two", "C Three", "D Four", "E Five")]
+        sent = [body for method, body in FakeTelegram.calls if method == "sendMessage"]
+        self.assertEqual([body["reply_markup"]["inline_keyboard"][0][0]["callback_data"] for body in sent], [f"jh:{event}:a" for event in events])
+        self.assertEqual([body["disable_notification"] for body in sent], [False, False, False, True, True])
+
+    def test_requests_that_never_got_their_message_get_it_and_the_late_ones_are_closed(self):
+        first, second = self.ask(name="A One"), self.ask(name="B Two")
+        self.connect_telegram()
+        self.hub.telegram.catch_up("asker")
+        self.assertEqual({row["event"] for row in store.every("SELECT event FROM telegram_asks")}, {first, second})
+        self.expire(first)
+        self.hub.telegram.catch_up("asker")
+        self.assertEqual({row["event"] for row in store.every("SELECT event FROM telegram_asks")}, {second})
+        self.assertIn("ran out of time", FakeTelegram.calls[-1][1]["text"])
+
+    def test_every_tap_is_answered(self):
+        self.connect_telegram()
+        event = self.ask()
+        shown = self.telegram_ask(event)
+        self.tap(f"jh:{event}:a", shown + 900)  # an old message: the current one is sent again, and only that one stays
+        self.assertIn("tap there", self.said())
+        newest = self.telegram_ask(event)
+        self.assertGreater(newest, shown)
+        self.assertIn(("deleteMessage", {"chat_id": CHAT, "message_id": shown}), FakeTelegram.calls)
+        self.tap(f"nh:{event},77:send", 5)  # a button the bot made itself, long ago
+        self.assertIn("tap there", self.said())
+        self.assertEqual(ledger.get("asker", event)["state"], "proposed")
+        with mock.patch.object(self.hub, "decide", side_effect=OSError("disk")):
+            self.tap(f"jh:{event}:a", self.telegram_ask(event))
+        self.assertIn("Press Open app", self.said())
+        self.expire(event)
+        self.tap(f"jh:{event}:a", self.telegram_ask(event))
+        self.assertIn("ran out of time", self.said())
+        self.tap("jh:4040:a", 5)
+        self.assertIn("don't have that one", self.said())
+
+    def test_the_bots_links_open_the_app(self):
+        token = self.connect_telegram()
+        event = self.ask()
+        self.bot(token, "sendRichMessage", chat_id=CHAT, rich_message={"markdown": f"Ready: [approve here](#/approve/{event}), and [your week](#/week). See [the post](https://x.test/#/a)."})
+        sent = FakeTelegram.calls[-1][1]
+        self.assertIn(f"[approve here]({self.hub.url}/tg/approve/{event})", sent["rich_message"]["markdown"])
+        self.assertIn("[the post](https://x.test/#/a)", sent["rich_message"]["markdown"])
+        self.assertEqual([(row[0]["text"], row[0]["web_app"]["url"]) for row in sent["reply_markup"]["inline_keyboard"]],
+                         [("Open: Message to Asha Verma", f"{self.hub.url}/tg/approve/{event}"), ("Open: your week", f"{self.hub.url}/tg/week")])
+        self.bot(token, "sendMessage", chat_id=CHAT, text="plain")
+        self.assertNotIn("reply_markup", FakeTelegram.calls[-1][1])
 
     def test_connecting_telegram(self):
         status, answer = self.post("telegram/link", {})

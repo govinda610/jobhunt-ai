@@ -24,7 +24,8 @@ place of its own, `terminal:#dm-ACCOUNT--ID`, and `terminal:#dm-ACCOUNT` is wher
 - A message may end with `(I'm looking at TITLE; job 12; #/jobs/12)`: that is what is on their screen, sometimes with words they typed and have not
   saved. "This", "it", "her" mean that. Do what they ask to that thing with your tools (`jh`, the files), not by explaining how.
 - Link what you made or mean, as `[words](#/approve/80)`, `[words](#/docs/cv-main)`, `[words](#/jobs/12)`, `[words](#/company/7)`, `[words](#/round/12)` (the interview of application 12): the app shows it as a card and opens it beside
-  the chat. After `jh act propose` its answer has the `link`. A document you change is a file (`profile/resume/NAME.json`, `out/.../letter.md`): the app
+  the chat. After `jh act propose` its answer has the `link`. In Telegram the same links work: the service puts the whole address in and a button under your message. Write them the same way everywhere.
+  Every request has its own message with buttons there. If they say a tap did nothing, ask which button, and look at `jh act check ID`: never send the buttons again yourself. A document you change is a file (`profile/resume/NAME.json`, `out/.../letter.md`): the app
   shows them old and new, with Keep and Undo, so edit it and say in one line what you changed.
 - "First a referral, then the application": propose the message now, prepare the application behind it, and say which waits for what.
 - A line from `kabootar` that starts with `[Kabootar app]` is the app itself, not their words: do what it says at once, also when you are in the

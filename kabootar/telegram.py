@@ -22,8 +22,10 @@ from kabootar import ledger, store
 
 API = "https://api.telegram.org"
 LONGEST_ASK = 3300  # longer than this is not shown whole, so it cannot be approved from the chat
-MOST_ASKS = 3  # more open requests than this become one line with a count
-MINE = re.compile(r"jh:(\d+):([aru])")
+RINGS = 3  # with this many requests open already, the next ones come without a sound
+AT_ONCE = 5  # how many that never got their message are sent in one go
+MINE = re.compile(r"[jn]h:(\d+)(?:,\d+)*:(\w+)")  # nh: and several ids are on buttons the bot made itself, before this service
+APP_LINK = re.compile(r"\[([^\[\]\n]*)\]\(#/([\w/.%-]+)\)")  # [words](#/approve/80): the app's own pages, which Telegram can't open
 UPDATES = ["message", "edited_message", "message_reaction", "my_chat_member", "callback_query"]
 WITHOUT_CHAT = ("getMe", "getFile", "answerCallbackQuery")
 IN_THEIR_CHAT = {"sendMessage", "sendRichMessage", "sendPhoto", "sendDocument", "sendVoice", "sendAudio", "sendVideo", "sendAnimation", "sendMediaGroup", "sendChatAction",
@@ -77,7 +79,9 @@ class Telegram:
         wait = 1
         while True:
             try:
-                self.name = self.name or self.call("getMe")["username"]
+                if not self.name:
+                    self.name = self.call("getMe")["username"]
+                    self.quietly("setChatMenuButton", menu_button={"type": "web_app", "text": "Open app", "web_app": {"url": f"{self.url}/tg/today"}})
                 offset = int(store.get_meta("telegram_offset") or 0)
                 for update in self.call("getUpdates", offset=offset, timeout=50, allowed_updates=UPDATES):
                     try:
@@ -146,24 +150,30 @@ class Telegram:
             return self.hub.telegram_linked(data["person"], chat)
 
     def tapped(self, person, tap, event_id, letter):
-        """A tap on a request. It counts only on the message this service sent for it, which shows the exact words."""
+        """Every tap gets an answer they can see: the message changes, or a note says why it didn't count."""
+        try:
+            note = self.answer(person, tap, event_id, letter)
+        except Exception as error:  # noqa: BLE001 - whatever broke, the tap must not be left spinning
+            print(f"telegram tap {person} {event_id} {letter}: {error!r}", flush=True)
+            note = "That didn't work. Press Open app, next to where you type, and answer it there."
+        print(f"telegram tap {person} {event_id} {letter}: {note or 'done'}", flush=True)
+        self.quietly("answerCallbackQuery", callback_query_id=tap["id"], **({"text": note[:190], "show_alert": True} if note else {}))
+
+    def answer(self, person, tap, event_id, letter):
+        """A tap on a request counts only on the message this service sent for it, which shows the exact words. Returns what to tell them."""
         chat, message = tap["from"]["id"], tap["message"]["message_id"]
-        ask = store.one("SELECT * FROM telegram_asks WHERE person = ? AND event = ? AND message = ?", person, event_id, message)
-        note = ""
-        if ask is None:
-            self.call("editMessageReplyMarkup", chat_id=chat, message_id=message)
-            note = "That was an old message. I'm sending you the current one."
+        if letter not in ("a", "r", "u") or not store.one("SELECT 1 FROM telegram_asks WHERE person = ? AND event = ? AND message = ?", person, event_id, message):
+            became = self.refresh(person, event_id)
+            return became or "That was an old message. The current one is below: tap there."
+        try:
+            if letter == "u":
+                self.hub.undecide(person, event_id)
+            else:
+                self.hub.decide(person, event_id, letter == "a", f"telegram:@{chat}")
+        except (ledger.Refused, LookupError) as error:
             self.refresh(person, event_id)
-        else:
-            try:
-                if letter == "u":
-                    self.hub.undecide(person, event_id)
-                else:
-                    self.hub.decide(person, event_id, letter == "a", f"telegram:@{chat}")
-            except (ledger.Refused, LookupError) as error:
-                note = str(error)
-                self.refresh(person, event_id)
-        self.call("answerCallbackQuery", callback_query_id=tap["id"], **({"text": note[:190], "show_alert": True} if note else {}))
+            return str(error)
+        return ""
 
     # ------------------------------------------------------------ what goes out
 
@@ -172,13 +182,12 @@ class Telegram:
         return link and link["chat"]
 
     def ask(self, person, event, again=False):
-        """Show one request with its exact words. When several wait already, only count them."""
+        """Show one request with its exact words, always as the newest message about it."""
         chat = self.chat(person)
         if not chat:
             return
-        others = store.one("SELECT COUNT(*) FROM telegram_asks WHERE person = ? AND event > 0 AND event != ?", person, event["id"])[0]
-        if others >= MOST_ASKS and not again:
-            return self.count_waiting(person, chat)
+        old = store.one("SELECT message FROM telegram_asks WHERE person = ? AND event = ?", person, event["id"])
+        others = store.one("SELECT COUNT(*) FROM telegram_asks WHERE person = ? AND event != ?", person, event["id"])[0]
         text, whole = describe(event)
         know = self.hub.before_yes(person, event)
         if know:
@@ -186,18 +195,22 @@ class Telegram:
         read = {"text": "Open and edit" if whole else "Read it in the app", "web_app": {"url": f"{self.url}/tg/approve/{event['id']}"}}
         rows = [[{"text": f"✅ {verb(event)}", "callback_data": f"jh:{event['id']}:a"}, {"text": "Skip", "callback_data": f"jh:{event['id']}:r"}]] if whole else []
         sent = self.call("sendMessage", chat_id=chat, text=text, parse_mode="HTML", link_preview_options={"is_disabled": True},
-                         reply_markup={"inline_keyboard": [*rows, [read]]})
+                         disable_notification=others >= RINGS and not again, reply_markup={"inline_keyboard": [*rows, [read]]})
         store.run("INSERT OR REPLACE INTO telegram_asks VALUES (?, ?, ?, ?)", person, event["id"], sent["message_id"], text)
-
-    def count_waiting(self, person, chat):
-        waiting = self.hub.waiting(person)
-        text = f"<b>{waiting} things are waiting for your yes.</b>\nThey're easier to read in the app."
-        old = store.one("SELECT message FROM telegram_asks WHERE person = ? AND event = 0", person)
-        if old:  # one such line at a time, always the newest message
+        if old:
             self.quietly("deleteMessage", chat_id=chat, message_id=old["message"])
-        sent = self.call("sendMessage", chat_id=chat, text=text, parse_mode="HTML",
-                         reply_markup={"inline_keyboard": [[{"text": "See them all", "web_app": {"url": f"{self.url}/tg/approve/all"}}]]})
-        store.run("INSERT OR REPLACE INTO telegram_asks VALUES (?, 0, ?, ?)", person, sent["message_id"], text)
+
+    def catch_up(self, person):
+        """Close the messages of requests that ran out of time, and send the ones that never got their message, a few at a time."""
+        if not self.chat(person):
+            return
+        shown = {row["event"] for row in store.every("SELECT event FROM telegram_asks WHERE person = ?", person)}
+        for event in [ledger.get(person, event_id) for event_id in shown]:
+            if event["state"] == "proposed" and expired(event):
+                self.settle(person, event["id"], "This one ran out of time.")
+        missing = [event for event in ledger.list(person, state="proposed")["events"] if event["id"] not in shown and ledger.ready(event) and not expired(event)]
+        for event in sorted(missing, key=lambda event: event["expires_at"] or "9")[:AT_ONCE]:
+            self.ask(person, event)
 
     def settle(self, person, event_id, line, undo=False, final=True):
         """Write what became of a request under its message, wherever it was decided."""
@@ -211,16 +224,17 @@ class Telegram:
             store.run("DELETE FROM telegram_asks WHERE person = ? AND event = ?", person, event_id)
 
     def refresh(self, person, event_id):
-        """Send the current version of a request, or say what became of it."""
+        """Send the current version of a request, or say and return what became of it."""
         try:
             event = ledger.get(person, event_id)
         except LookupError:
-            return
+            return "I don't have that one any more."
         if event["state"] == "proposed" and not expired(event):
-            self.ask(person, event, again=True)
-        else:
-            self.settle(person, event_id, {"proposed": "This one ran out of time.", "approved": "You said yes.", "done": "Done.",
-                                           "rejected": "You skipped it.", "expired": "Taken back."}[event["state"]])
+            return self.ask(person, event, again=True)
+        became = {"proposed": "This one ran out of time.", "approved": "You said yes to this one.", "done": "This one is done.",
+                  "rejected": "You skipped this one.", "expired": "I took this one back."}[event["state"]]
+        self.settle(person, event_id, became)
+        return became
 
     def quietly(self, method, **fields):
         try:
@@ -241,12 +255,19 @@ def verb(event):
     return "Apply" if event["kind"] == "apply" else "Send"
 
 
-def describe(event):
-    """(message, whether all of it is shown). The reason first, then the exact words."""
-    card, body = event["card"], event["body"] or ""
+def title(event):
+    """What a request is, in one line."""
+    card = event["card"]
     who, job = card.get("who") or card.get("to") or "", card.get("job") or {}
     if event["kind"] == "apply":
-        head = f"Apply: {job.get('title') or event['summary'] or 'a job'}" + (f", {job['company']}" if job.get("company") else "")
+        return f"Apply: {job.get('title') or event['summary'] or 'a job'}" + (f", {job['company']}" if job.get("company") else "")
+    return f"{NAMES.get(event['kind'], 'Message')}" + (f" to {who}" if who else "")
+
+
+def describe(event):
+    """(message, whether all of it is shown). The reason first, then the exact words."""
+    card, body, head = event["card"], event["body"] or "", title(event)
+    if event["kind"] == "apply":
         try:
             fields = json.loads(body)["fields"]
         except (ValueError, KeyError, TypeError):
@@ -255,7 +276,6 @@ def describe(event):
         lines += "\n\nThe resume is in the app." if fields else "The form isn't filled in yet."
         whole = False  # nobody says yes to a resume they have not seen
     else:
-        head = f"{NAMES.get(event['kind'], 'Message')}" + (f" to {who}" if who else "")
         lines, whole = body or "There are no words yet.", bool(body)
         if card.get("subject"):
             lines = f"Subject: {card['subject']}\n\n{lines}"
@@ -291,6 +311,8 @@ class ForBots(BaseHTTPRequestHandler):
             problem = str(error)
         if problem:
             return self.reply(403, {"ok": False, "error_code": 403, "description": f"Forbidden: {problem}"})
+        if kind == "application/json" and method in ("sendMessage", "sendRichMessage", "editMessageText"):
+            body = json.dumps(open_in_app(fields, self.server.url, link["person"])).encode()
         status, answer = raw(self.server.token, method, body, kind)
         self.reply(status, answer)
 
@@ -327,6 +349,34 @@ class ForBots(BaseHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
+
+
+def open_in_app(fields, url, person):
+    """The bot links to the app's pages the way the app does, [words](#/approve/80), and Telegram can't open that. The link gets its whole
+    address, and under the message comes a button for it: a button opens the app inside Telegram, where they are signed in already."""
+    rich = fields.get("rich_message")
+    holder, key = (rich, "markdown") if isinstance(rich, dict) else (fields, "text")
+    text = holder.get(key)
+    pages = dict((page, words) for words, page in reversed(APP_LINK.findall(text))) if isinstance(text, str) else {}
+    if not pages:
+        return fields
+    holder[key] = APP_LINK.sub(lambda link: f"[{link[1]}]({url}/tg/{link[2]})", text)
+    keys = fields.get("reply_markup")
+    keys = json.loads(keys) if isinstance(keys, str) else keys or {}
+    if set(keys) <= {"inline_keyboard"}:
+        rows = [[{"text": button_name(page, words, person), "web_app": {"url": f"{url}/tg/{page}"}}] for page, words in reversed(pages.items())]
+        fields["reply_markup"] = {"inline_keyboard": [*keys.get("inline_keyboard", []), *rows[:6]]}
+    return fields
+
+
+def button_name(page, words, person):
+    """A request is named by what it is: the bot's words are often only "approve here"."""
+    number = re.fullmatch(r"approve/(\d+)", page)
+    try:
+        name = title(ledger.get(person, int(number[1]))) if number else words.replace("\\", "").strip("*_ ")
+    except LookupError:
+        name = words
+    return f"Open: {name}"[:60]
 
 
 def understood(body, kind):
@@ -401,8 +451,8 @@ def not_allowed(link, method, fields):
     return None
 
 
-def serve_bots(token, port):
+def serve_bots(token, port, url):
     server = ThreadingHTTPServer(("127.0.0.1", port), ForBots)
-    server.token, server.daemon_threads = token, True
+    server.token, server.url, server.daemon_threads = token, url, True
     threading.Thread(target=server.serve_forever, daemon=True, name="telegram for bots").start()
     return server

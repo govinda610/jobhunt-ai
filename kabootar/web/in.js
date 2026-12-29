@@ -81,7 +81,7 @@ document.addEventListener("click", (e) => {
   e.target.textContent = box.type === "password" ? "Show" : "Hide";
 });
 window.caches?.delete("kb-last").catch(() => {}); // nobody is signed in: nothing of theirs stays on this device
-if (location.hash.startsWith("#/add/")) sessionStorage.setItem("kb.add", location.hash); // a job was shared before they signed in: opened once they are
+if (/^#\/./.test(location.hash)) sessionStorage.setItem("kb.to", location.hash); // the page they came for: opened once they are signed in
 City.start();
 City.go("today", true);
 (INVITE ? join() : signIn()).catch((error) => door("sleep", "Nobody's home", esc(error.message), `<a class="btn go" href="">Try again</a>`));

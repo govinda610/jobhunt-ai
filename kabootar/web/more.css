@@ -212,3 +212,8 @@ html.stale #nav .wrap {
   flex: 1 0 100%;
   order: -1;
 }
+
+/* a phone 384px wide: the name must not touch the icons */
+@media (max-width: 400px) {
+  #nav .brand { font-size: 1.25rem; }
+}

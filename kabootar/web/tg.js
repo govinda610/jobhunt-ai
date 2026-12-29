@@ -1,14 +1,15 @@
 "use strict";
-/* Opened from a button in Telegram. Telegram signs who opened it; the server checks that and lets them in. */
+/* Opened from Telegram. From a button, Telegram signs who opened it, and the server lets them in. From a link in a message, or a window
+   Telegram kept for hours, there is no fresh word from it: then the app opens as it is on this device, or asks them to sign in first. */
 (async () => {
   const data = new URLSearchParams(location.hash.slice(1)).get("tgWebAppData"),
     page = location.pathname.replace(/^\/tg\//, "");
   try {
-    const answer = await fetch("/api/telegram/app", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data }) }),
-      result = await answer.json();
-    if (!answer.ok) throw new Error(result.error);
+    if (data) await fetch("/api/telegram/app", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data }) });
     location.replace(`/#/${page}`);
-  } catch (error) {
-    document.querySelector("#say").textContent = error.message;
+  } catch {
+    const say = document.querySelector("#say");
+    say.innerHTML = 'I can\'t reach home. Are you online? <button class="btn go">Try again</button>';
+    say.querySelector("button").onclick = () => location.reload();
   }
 })();

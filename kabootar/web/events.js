@@ -881,8 +881,8 @@ function turned() {
 }
 addEventListener("resize", turned);
 
-if (sessionStorage.getItem("kb.add") && KB.me.state === "ready")
-  (history.replaceState(null, "", sessionStorage.getItem("kb.add")), sessionStorage.removeItem("kb.add"));
+if (sessionStorage.getItem("kb.to") && KB.me.state === "ready")
+  (history.replaceState(null, "", sessionStorage.getItem("kb.to")), sessionStorage.removeItem("kb.to"));
 relink();
 City.start();
 if (KB.state.city && KB.state.city !== City.id && CITIES[KB.state.city]) City.move(KB.state.city); // chosen on another device

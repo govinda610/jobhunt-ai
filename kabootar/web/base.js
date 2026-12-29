@@ -84,7 +84,7 @@ async function api(path, body) {
       : noLine(path);
   }
   if (KB.me) Reach.reached(path === "all" || path.startsWith("pulse"));
-  if (answer.status === 401 && KB.me) return (location.replace("/in"), new Promise(() => {}));
+  if (answer.status === 401 && KB.me) return (location.replace(`/in${location.hash}`), new Promise(() => {}));
   const result = await answer.json().catch(() => ({ error: "Something broke on my side." }));
   if (!answer.ok) throw Object.assign(new Error(result.error), { status: answer.status });
   return result;

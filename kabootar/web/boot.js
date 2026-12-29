@@ -7,6 +7,14 @@ const CITY_FILES = ["base", "art", "city", "birds", "intro"],
   BUILD = document.documentElement.dataset.build, // which version of the files this page is made of
   WAIT = 900; // ms for the server to answer before the last known page is shown
 
+/* inside Telegram: use the whole window, and let a finger that scrolls not push the window away */
+for (const [event, what] of [
+  ["web_app_ready", {}],
+  ["web_app_expand", {}],
+  ["web_app_setup_swipe_behavior", { allow_vertical_swipe: false }],
+])
+  window.TelegramWebviewProxy?.postEvent(event, JSON.stringify(what));
+
 function load_(names) {
   const last = names.map((name) => {
     const script = document.createElement("script");
@@ -24,7 +32,7 @@ function preload(names) {
 }
 async function fetchAll() {
   const answer = await fetch("/api/all", { headers: { Accept: "application/json" }, priority: "high" });
-  if (answer.status === 401) return (await Last.forget(), location.replace("/in"), new Promise(() => {}));
+  if (answer.status === 401) return (await Last.forget(), location.replace(`/in${location.hash}`), new Promise(() => {}));
   const all = await answer.json();
   if (!answer.ok) throw new Error(all.error);
   Last.keep(all);
