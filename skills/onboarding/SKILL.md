@@ -91,6 +91,8 @@ Work through these in order. Each item is done when its saved answers are in the
    latest monthly in-hand. Confirm the figures with the person; do not ask what a document shows. Then floor and target
    (India as annual CTC; abroad in local currency), notice period and buyout, timeline and urgency.
    Ask the floor as two numbers when they could work from home: a job with an office to go to (moving costs money), and a fully remote one.
+   Ask also what they pay in rent and what else they spend in a month, and for how many people (`jh prefs set living.rent N`, `living.spend N`, `living.people N`,
+   `living.city`): `jh worth` works out from it what a job in another city or country must pay to leave them the same. Never ask them for a number per country.
    Save them with `jh prefs set search.comp_floor N` and `jh prefs set search.comp_floor_remote N`, `comp_currency` too, the notice period in `answers.toml`, the timeline in `profile/profile.md`.
    Done when: the current pay is confirmed and the floor, target and timeline are saved.
 

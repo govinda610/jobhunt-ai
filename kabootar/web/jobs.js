@@ -34,6 +34,13 @@ function elsewhere(job) {
     places.length && !remoteOk(job) && ![job.where, ...(job.also || [])].some((where) => places.some((place) => flat(where).includes(flat(place))))
   );
 }
+/* a job that means living abroad: what it has to pay to leave them the same (jh/worth.py) */
+function needed(job) {
+  const there = job.needs && worthIn(job.needs[1]);
+  return there
+    ? `<dd class="soft small">Your lowest here: <b>${money(there.pay, there.currency)}</b> (${money(there.at_home)}), for the same savings and the same life. <a href="#/me">How I know</a></dd>`
+    : "";
+}
 const tooSenior = (job) => job.asksN && job.asksN >= 8 && job.asksN > (D.settings.max_years < 60 ? D.settings.max_years : 7);
 const open_ = (job) => job.ready === false && !!job.foundAt && !job.no && !applied(job);
 const unchecked = (job) => open_(job) && !job.out;
@@ -531,7 +538,7 @@ function jobView(job) {
     ${job.problem ? `<p class="note">I couldn't read its page: ${esc(job.problem)}.</p>` : ""}
     ${tooSenior(job) ? `<p class="note bad"><b>They ask for ${esc(job.asks)}.</b> That's more than you have.${job.expMissed ? " My score missed that, so read it as lower." : ""}</p>` : ""}
     ${elsewhere(job) ? `<p class="note">This is in ${esc(job.where)}, which isn't one of your places (${esc(D.settings.places.join(", "))}).</p>` : ""}
-    <dl class="facts"><div><dt>Pay</dt><dd>${esc(job.pay || "Not stated")}</dd></div><div><dt>Experience</dt><dd>${esc(job.asks || "Not stated")}</dd></div>
+    <dl class="facts"><div><dt>Pay</dt><dd>${esc(job.pay || "Not stated")}</dd>${needed(job)}</div><div><dt>Experience</dt><dd>${esc(job.asks || "Not stated")}</dd></div>
       <div><dt>Employees say</dt><dd>${ratings}</dd>${job.culture ? `<dd class="soft small">My reading: culture ${job.culture} of 5${job.outlook ? `, outlook ${job.outlook} of 5` : ""}</dd>` : ""}</div>
       <div><dt>Still open</dt><dd>${job.checked ? `Yes, checked ${day(job.checked)}` : "Not sure yet"}</dd><dd class="soft small">${posted(job)}</dd>${job.sources.length ? `<dd class="soft small">Found on ${esc(job.sources.join(", "))}</dd>` : ""}<dd><a class="small" href="${webLink(job.url)}" target="_blank" rel="noreferrer">Open on ${esc(hostOf(job.url))}</a></dd></div></dl>
     ${leftToCheck(job)}

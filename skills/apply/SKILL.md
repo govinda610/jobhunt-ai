@@ -43,7 +43,8 @@ Nobody asked for these; the person sees them in Approve, ready to send, and says
    means unanswered: ask the person once in chat, then save the answer there. A compulsory field is never left blank.
    Every application gets a resume of its own, made for that job in one of the person's designs (tailor skill), never the general one.
    Expected pay: their script when there is one; a form that wants a bare number gets nothing below `jh prefs show search.comp_floor`
-   (`search.comp_floor_remote` for a fully remote job: going to an office means moving, which costs them).
+   (`search.comp_floor_remote` for a fully remote job: going to an office means moving, which costs them). A job abroad: nothing below the
+   `pay` that `jh worth CITY --json` gives for its city, in that currency: it leaves them the same savings and the same life as their lowest pay at home.
 6. **Stop before submit.** Do not click the submit button yet. Take the archive set:
    - `ws browse shot --full` saves a screenshot; move it to `out/<application>/form-before-submit.png`.
    - Save the posting: `ws jobs --url "URL" --follow > out/<application>/posting.md`.

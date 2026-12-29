@@ -10,7 +10,7 @@ the fit is scaled to 100 whatever the weights add up to."""
 import re
 from datetime import timedelta
 
-from jh import places, ratings, synonyms
+from jh import places, ratings, synonyms, worth
 from jh.prefs import DEFAULTS, floor_for
 from jh.synonyms import DEFAULT_GROUPS
 from jh.timeutil import parse
@@ -246,10 +246,23 @@ def place_points(country, search, weight, what):
     return points, f"location {points}/{weight}: {what}, worth {value:g}"
 
 
+def move_floor(job, search):
+    """(lowest pay, place) of a job that means living abroad; None for one at home, or remote work that can be done from home."""
+    location, home = job.get("location") or "", search["home_country"]
+    country = job.get("country") or places.country_of(location)
+    if job.get("remote") and not HYBRID.search(location):
+        country = job.get("remote_scope") or places.remote_scope_of(location)
+        location = ""  # remote inside a country: they can live in its cheapest city
+    return worth.floor_in(search, country, location) if country not in (None, home, "anywhere") else None
+
+
 def pay_part(job, search, weight):
     pay = pay_in_floor_currency(job, search)
     at_home = job.get("remote") and not HYBRID.search(job.get("location") or "")
     floor, whose = floor_for(search, at_home), " for remote work" if at_home and search["comp_floor_remote"] else ""
+    there = move_floor(job, search)
+    if there:
+        floor, whose = there[0], f" for {there[1]}, where the same life costs more"
     if pay is not None and pay >= floor:
         return weight, f"pay {weight}/{weight}: stated and above your floor{whose}"
     if pay is not None:

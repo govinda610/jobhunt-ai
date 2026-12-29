@@ -15,7 +15,7 @@ from datetime import timedelta
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from jh import applications, cdp, cmd_app, cmd_network, cmd_people, prefs, remote, resume, rounds, score, templating, vetting
+from jh import applications, cdp, cmd_app, cmd_network, cmd_people, prefs, remote, resume, rounds, score, templating, vetting, worth
 from jh import jobs_store as jobs_store
 from jh.shared import UsageError, open_db
 from jh.timeutil import iso, utc_now
@@ -402,7 +402,7 @@ def job_row(conn, people, job, ready):
     return {
         "id": job["id"], "title": job["title"], "company": job["company"] or "Unknown company", "companyId": job["company_id"], "where": job["location"] or "Place not stated", "pay": job["comp_text"], "fit": job["fit"] or 0,
         "asks": text, "asksN": years, "url": job["employer_url"] or job["canonical_url"], "checked": job["verified_at"] if job["freshness"] == "verified_open" else None, "sources": sources_of(job),
-        "postedAt": job["posted_at"], "remote": is_remote(job), "towns": towns_of(job), "payTop": score.pay_in_floor_currency(job, people.search), "rating": job["company_rating"], "ready": ready, "left": still_left(job["missing"]), "seenAt": job["first_seen"], "passedAt": job["judged_at"] if ready else None,
+        "postedAt": job["posted_at"], "remote": is_remote(job), "towns": towns_of(job), "payTop": score.pay_in_floor_currency(job, people.search), "needs": score.move_floor(job, people.search), "rating": job["company_rating"], "ready": ready, "left": still_left(job["missing"]), "seenAt": job["first_seen"], "passedAt": job["judged_at"] if ready else None,
         "saved": job["status"] == "shortlisted", "no": job["label"] == -1, "stage": application and application["stage"], "stageAt": application and application["updated_at"],
         "known": [person["name"] for person in people.at(job["company_id"]) if person["connected"] == "yes"],
     }
@@ -829,6 +829,7 @@ SETTINGS = {  # what the app calls it: (file, table, key)
     "countries": ("preferences.toml", "search", "countries"), "home_country": ("preferences.toml", "search", "home_country"), "avoid": ("preferences.toml", "search", "dealbreakers"),
     "want": ("preferences.toml", "search", "wish"), "min_years": ("preferences.toml", "search", "min_years"), "max_years": ("preferences.toml", "search", "max_years"), "timezone": ("preferences.toml", None, "timezone"),
     "page": ("preferences.toml", "resume", "page"), "design": ("preferences.toml", "resume", "template"),
+    "living_city": ("preferences.toml", "living", "city"), "living_people": ("preferences.toml", "living", "people"), "living_rent": ("preferences.toml", "living", "rent"), "living_spend": ("preferences.toml", "living", "spend"),
     "notice": ("answers.toml", None, "notice_period"), "current_pay": ("answers.toml", None, "current_pay_script"), "expected_pay": ("answers.toml", None, "expected_pay_script"),
     "authorised": ("answers.toml", None, "work_authorisation"), "sponsorship": ("answers.toml", None, "sponsorship_needed"), "relocation": ("answers.toml", None, "relocation"),
 }
@@ -842,7 +843,15 @@ def get_settings(home):
     found = {name: ((read[file].get(table) or {}) if table else read[file]).get(key) for name, (file, table, key) in SETTINGS.items()}
     voice = home / "profile" / "voice.md"
     found["questions"] = read["answers.toml"].get("questions") or {}
-    return {**found, "voice": voice.read_text() if voice.exists() else ""}
+    return {**found, "voice": voice.read_text() if voice.exists() else "", "elsewhere": elsewhere(home)}
+
+
+def elsewhere(home):
+    """What a job in another city must pay to leave them the same savings and the same life (jh/worth.py)."""
+    use = prefs.load(home)
+    rent, other = worth.spending(use["living"]) if use["living"]["city"] in worth.CITIES else (0, 0)
+    return {"rows": worth.everywhere(use["search"], use["living"], use["fx"]), "city": use["living"]["city"], "people": use["living"]["people"], "rent": round(rent, -2), "spend": round(other, -2),
+            "cities": [name for name, city in worth.CITIES.items() if city["country"] == "IN"], "source": worth.COSTS["source"], "checked": worth.COSTS["checked"]}
 
 
 def put_settings(home, changes):
@@ -859,7 +868,7 @@ def put_settings(home, changes):
         path = home / "profile" / file
         text = path.read_text() if path.exists() else "# Standing answers for application forms. A question not listed here is asked, never guessed.\n"
         path.write_text(prefs.set_toml(text, table, key, value))
-    return {}
+    return {"elsewhere": elsewhere(home)}
 
 
 # ---------------------------------------------------------------- the conversation

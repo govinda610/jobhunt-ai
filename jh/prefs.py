@@ -5,6 +5,8 @@ import re
 import tomllib
 from pathlib import Path
 
+from jh import worth
+
 PREFERENCES_RELATIVE_PATH = Path("profile") / "preferences.toml"
 
 TEMPLATE = """\
@@ -63,7 +65,13 @@ recency = 5
 IN = 0.8
 other = 0.3               # any country not listed
 
-[fx]                      # comp_currency per unit of another currency, to compare pay stated in it (INR per USD...)
+[living]                  # what life costs you now; `jh worth` works out from it what a job elsewhere must pay to leave you the same
+city = "Bengaluru"
+people = 1                # who lives on it
+rent = 0                  # a month, in comp_currency; 0: what is typical for the city
+spend = 0                 # a month, everything but rent; 0: what is typical
+
+[fx]                      # comp_currency per unit of another currency; fetched weekly (`jh worth --rates`), what you write here wins
 
 [resume]                  # how resumes are made; the bot sets these when you state a preference
 template = ""             # your usual template id (jh resume templates); empty = pick per job from your own templates
@@ -95,21 +103,23 @@ def load(home):
     with (home / PREFERENCES_RELATIVE_PATH).open("rb") as file:
         user = tomllib.load(file)
     merged = {**DEFAULTS, **user}
-    for table in ("modes", "caps", "search", "weights", "places", "fx", "resume", "audit"):
+    for table in ("modes", "caps", "search", "weights", "places", "living", "fx", "resume", "audit"):
         merged[table] = {**DEFAULTS[table], **user.get(table, {})}
+    merged["fx"] = {**worth.rates(home, merged["search"]["comp_currency"]), **merged["fx"]}
     if merged["click_log"]:
         merged["click_log"] = str(home / merged["click_log"])  # relative to the workspace; an absolute path stays
     return merged
 
 
 def floor_for(search, remote):
-    """The least pay worth it: going to an office can mean moving, so it has a price of its own."""
+    """The least pay worth it at home: going to an office can mean moving, so it has a price of its own. Abroad: worth.floor_in."""
     return (search["comp_floor_remote"] if remote else 0) or search["comp_floor"]
 
 
 def scoring(prefs):
-    """What the scorer reads: the [search] table with [weights], [places] and [fx] attached."""
-    return {**prefs["search"], "weights": prefs["weights"], "places": prefs["places"], "fx": prefs["fx"]}
+    """What the scorer reads: the [search] table with [weights], [places] and [fx] attached, and the lowest pay in each city abroad."""
+    floors = worth.abroad(worth.everywhere(prefs["search"], prefs["living"], prefs["fx"]))
+    return {**prefs["search"], "weights": prefs["weights"], "places": prefs["places"], "fx": prefs["fx"], "floors": floors}
 
 
 def toml_value(value):

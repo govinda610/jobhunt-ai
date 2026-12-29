@@ -467,6 +467,7 @@ def fill(workspace, some=99):
                 conn.execute("INSERT OR IGNORE INTO contacts (name, company_id, title, kind, connected, connected_as_of, as_of, strength, profile_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 3, ?, ?, ?)",
                              (name, row[0], title, kind, connected, stamp(days=2)[:10], stamp(days=2)[:10], f"https://www.linkedin.com/in/example-{name.lower().replace(' ', '-')}", stamp(days=9), stamp(days=2)))
         settings = workspace / "profile" / "preferences.toml"
+        (workspace / "pay" / "rates.json").write_text(json.dumps({"currency": "INR", "at": stamp(days=0), "rates": {"USD": 90, "SGD": 70, "AED": 24.5, "EUR": 100, "GBP": 118, "CHF": 107, "JPY": 0.58}}))
         text = settings.read_text()
         settings.write_text(text.replace("roles = []", 'roles = ["Data Analyst", "Business Analyst", "Analytics Engineer"]').replace("locations = []", 'locations = ["Pune", "Mumbai"]').replace("skills = []", 'skills = ["SQL", "Power BI", "Excel", "Python"]')
                             .replace("max_years = 99", "max_years = 7") if "roles = []" in text else text)

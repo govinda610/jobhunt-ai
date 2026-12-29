@@ -34,8 +34,9 @@ def text(path, longest):
 
 
 def person(home):
-    search = prefs.load(home)["search"]
+    search = prefs.scoring(prefs.load(home))
     want = {key: search[key] for key in ("roles", "work", "locations", "countries", "remote_ok", "min_years", "max_years", "comp_floor", "comp_floor_remote", "comp_currency", "dealbreakers")}
+    want["lowest pay abroad, in comp_currency: the same savings and life as comp_floor at home"] = search["floors"]
     lessons = text(home / "profile" / "lessons.md", 400_000).splitlines()
     refused = "\n".join([line for line in lessons if ": turned down job " in line][-25:])
     no = f"\n\nJobs they turned down lately, and why (a job that fails the same way gets a lower work or goals grade):\n{refused}" if refused else ""

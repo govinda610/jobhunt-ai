@@ -28,6 +28,16 @@ const FIELDS = [
     ],
   ],
   [
+    "What you live on",
+    [
+      ["living_city", "Where you live", "pick"],
+      ["living_people", "How many live on it, you included", "number"],
+      ["living_rent", "Rent a month, in rupees", "number"],
+      ["living_spend", "Everything else you spend in a month", "number"],
+    ],
+    "A job in another city should leave you the same savings and the same life. I work out from this what it has to pay.",
+  ],
+  [
     "Answers I may use on forms",
     [
       ["notice", "Notice period", "text", "60 days"],
@@ -53,9 +63,40 @@ function field([key, label, kind, hint]) {
     const rupees = (D.settings.currency || "INR") === "INR";
     return `<div class="q"><label for="${id}">${label}</label><div class="unit"><input type="text" inputmode="decimal" id="${id}" data-set="${key}" data-money="${rupees ? 1e5 : 1}" value="${value ? +(value / (rupees ? 1e5 : 1)).toFixed(1) : ""}"><span>${rupees ? "lakh" : esc(D.settings.currency)}</span></div></div>`;
   }
+  const from = D.settings.elsewhere;
+  if (kind === "pick")
+    return `<div class="q"><label for="${id}">${label}</label><select id="${id}" data-set="${key}">${from.cities.map((city) => `<option ${city === from.city ? "selected" : ""}>${city}</option>`).join("")}</select></div>`;
+  if (kind === "number")
+    return `<div class="q"><label for="${id}">${label}</label><input type="text" inputmode="numeric" id="${id}" data-set="${key}" data-money="1" value="${value || ""}" placeholder="${{ living_people: "1", living_rent: `I assume ${from.rent.toLocaleString("en-IN")}`, living_spend: `I assume ${from.spend.toLocaleString("en-IN")}` }[key]}"></div>`;
   const shown = Array.isArray(value) ? value.join(", ") : (value ?? "");
   return `<div class="q"><label for="${id}">${label}</label><textarea class="one" rows="1" id="${id}" data-set="${key}" ${kind === "list" ? 'data-list="1"' : ""} placeholder="${hint ? `For example: ${esc(hint)}` : "I'll ask each time until you fill this in"}">${esc(shown)}</textarea></div>`;
 }
+
+/* what a job elsewhere has to pay: abroad first, the nearest to home's lowest pay on top */
+function payElsewhere() {
+  const { rows, source, checked } = D.settings.elsewhere,
+    line = (r) =>
+      `<tr><th scope="row">${esc(r.city)}</th><td>${money(r.pay, r.currency)}</td><td class="soft">${r.currency === "INR" ? "" : money(r.at_home)}</td></tr>`,
+    part = (title, some) =>
+      `<tbody><tr><th colspan="3" class="soft small">${title}</th></tr>${some
+        .sort((a, b) => a.at_home - b.at_home)
+        .map(line)
+        .join("")}</tbody>`;
+  if (!rows.length) return '<p class="soft">Fill in your lowest pay above, and I\'ll show what a job in other cities has to pay.</p>';
+  return `<table class="worths"><caption>What a job there has to pay, a year before tax</caption>${part(
+    "Abroad",
+    rows.filter((r) => r.currency !== "INR"),
+  )}${part(
+    "In India",
+    rows.filter((r) => r.currency === "INR"),
+  )}</table>
+    <p class="small soft">Your savings stay the same in rupees. What you spend follows the city's prices and rents (<a href="${webLink(source)}" target="_blank" rel="noreferrer">Numbeo</a>, ${day(checked)}), and I add that country's tax for a single person. An estimate: check it before you say yes to an offer.</p>`;
+}
+/* the row for a job's place: its city, or the cheapest city I know in its country */
+const worthIn = (place) =>
+  D.settings.elsewhere.rows
+    .filter((r) => r.city.toLowerCase() === place.toLowerCase() || r.country === place)
+    .sort((a, b) => a.at_home - b.at_home)[0];
 
 function meView(said) {
   const me = KB.me,
@@ -67,7 +108,7 @@ function meView(said) {
   $("#main").innerHTML =
     `<div class="wrap all"><section class="card"><h1>What I go by</h1><p class="soft">Change anything here and I'll use it from the next job on. Saved as you type.</p>
     ${notes[said] ? `<p class="note">${esc(notes[said])}</p>` : ""}
-    ${FIELDS.map(([title, fields]) => `<h2>${title}</h2>${fields.map(field).join("")}`).join("")}
+    ${FIELDS.map(([title, fields, why]) => `<h2>${title}</h2>${why ? `<p class="soft">${why}</p>` : ""}${fields.map(field).join("")}${why ? `<div id="elsewhere">${payElsewhere()}</div>` : ""}`).join("")}
     <h2 id="connections">What I'm connected to</h2><ul class="rows" id="links">${connections()}</ul>
     <label class="switch"><input type="checkbox" data-premium ${me.policy.premium ? "checked" : ""}><span><b>I have LinkedIn Premium</b><br><span class="small soft">Without it, LinkedIn allows ${plural(me.notes.month, "connection note")} a month, and I count them.</span></span></label>
     <h2>What I may do without asking</h2><p class="soft">Everything is off until you turn it on. Money, posts and first messages always ask.</p>
@@ -145,7 +186,9 @@ function wayOut() {
       : `Ask whoever invited you here for an invitation to their Tailscale network, then install ${link(store, "Tailscale")} and sign in.`,
     "In the Tailscale app: <b>Exit node</b>, then <b>Run exit node</b>.",
     ...(/Android/.test(navigator.userAgent) || !apple
-      ? ["On Android, only if I keep losing the phone while its screen is off: phone Settings, Apps, Tailscale, Battery, <b>Unrestricted</b>. It uses more battery."]
+      ? [
+          "On Android, only if I keep losing the phone while its screen is off: phone Settings, Apps, Tailscale, Battery, <b>Unrestricted</b>. It uses more battery.",
+        ]
       : []),
     KB.me.owner
       ? `${link("https://login.tailscale.com/admin/machines", "Open the list of devices")}. Next to the phone: the three dots, <b>Edit exit node</b>, tick it, <b>Save</b>.`

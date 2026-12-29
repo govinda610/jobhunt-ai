@@ -37,6 +37,9 @@ A durable career agent per person, hosted on Pots (pi-durable-bot). This repo ho
 - Settings are changed with `jh prefs set|add|remove` (it reads the value back), never by find-and-replace in the file: one that matches nothing says nothing.
 - Models: the everyday one is `zai/glm-5.3-flash`; what other people read (resumes, letters, first messages) is written by `anthropic/claude-opus-5-6`, the app's quick rewrites
   by `claude-sonnet-5-6`, on the person's monthly API credit, with the everyday model behind both. Keys live in pi's `auth.json` on the server and in the Mac's Keychain (`apikey list`).
+- Lowest pay: `search.comp_floor` (an office in India), `comp_floor_remote`, and for a city abroad what `jh/worth.py` works out: the same savings in rupees, the same life at that
+  city's prices (`jh/living_costs.toml`, Numbeo: free for personal use, a licence is needed for a commercial product), after that country's tax (`jh/netpay.py`). Never a typed number per country.
+- Telegram: only `kabootar/telegram.py` sends requests, each with its own buttons, and every tap must get an answer. Links the bot writes as `(#/page)` are given their address there.
 - Tests never use the real workspace: `tests/test_kabootar.py` drops every `JH_*` and `KABOOTAR_*` of whoever runs it. Keep it that way in new test files.
 - Resume rendering needs, on the host: Chrome with DevTools (`JH_CHROME_CDP`, server 127.0.0.1:9333), poppler-utils,
   and for some templates `tectonic` and `rendercv` (a venv in `~/.local/share/rendercv-venv`); jh itself stays

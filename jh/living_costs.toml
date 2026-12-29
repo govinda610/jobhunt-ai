@@ -1,0 +1,32 @@
+# What life costs in each city, as numbeo.com's index of prices (without rent) and of rents, New York = 100. Both from one page on one day,
+# so they can be compared: https://www.numbeo.com/cost-of-living/rankings_current.jsp. Read them again once a year.
+checked = "2026-12-29"
+source = "https://www.numbeo.com/cost-of-living/rankings_current.jsp"
+
+# The start for someone who hasn't said what they spend: https://www.numbeo.com/cost-of-living/in/Bangalore, rupees a month
+[typical]
+city = "Bengaluru"
+spend_each = 36797        # one person, everything but rent
+rents = [29244, 48968]    # one person: a one-bedroom flat in the centre; two or more: a three-bedroom flat outside it
+
+# country: ISO code; taxes: whose rules in netpay.py; state: which part of the country they are for
+[cities]
+Bengaluru = { country = "IN", prices = 24.8, rents = 8.3 }
+Mumbai = { country = "IN", prices = 27.4, rents = 18.3 }
+Delhi = { country = "IN", prices = 23.5, rents = 7.7 }
+Gurugram = { country = "IN", prices = 26.9, rents = 8.9 }
+Hyderabad = { country = "IN", prices = 23.6, rents = 6.2 }
+Pune = { country = "IN", prices = 24.8, rents = 6.8 }
+Chennai = { country = "IN", prices = 22.1, rents = 5.9 }
+Dubai = { country = "AE", taxes = "uae", currency = "AED", prices = 66.1, rents = 52.8 }
+"Abu Dhabi" = { country = "AE", taxes = "uae", currency = "AED", prices = 59.5, rents = 43.4 }
+Singapore = { country = "SG", taxes = "singapore", currency = "SGD", prices = 95.9, rents = 68.7 }
+Tokyo = { country = "JP", taxes = "japan", currency = "JPY", prices = 55.5, rents = 28.7 }
+Zurich = { country = "CH", taxes = "switzerland", state = "zurich", currency = "CHF", prices = 119.5, rents = 62.6 }
+London = { country = "GB", taxes = "uk", currency = "GBP", prices = 85.2, rents = 60.6 }
+Berlin = { country = "DE", taxes = "germany", currency = "EUR", prices = 69.1, rents = 31.5 }
+Munich = { country = "DE", taxes = "germany", currency = "EUR", prices = 72.7, rents = 36.2 }
+"San Francisco" = { country = "US", taxes = "usa", state = "california", currency = "USD", prices = 89.1, rents = 82.5 }
+"New York" = { country = "US", taxes = "usa", state = "new_york_city", currency = "USD", prices = 100.0, rents = 100.0 }
+Seattle = { country = "US", taxes = "usa", state = "washington", currency = "USD", prices = 85.1, rents = 59.7 }
+Austin = { country = "US", taxes = "usa", state = "texas", currency = "USD", prices = 72.6, rents = 43.7 }

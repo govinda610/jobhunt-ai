@@ -217,3 +217,10 @@ html.stale #nav .wrap {
 @media (max-width: 400px) {
   #nav .brand { font-size: 1.25rem; }
 }
+
+.worths { width: 100%; border-collapse: collapse; margin-top: 18px; font-variant-numeric: tabular-nums; }
+.worths caption { text-align: left; font-weight: 700; padding-bottom: 4px; }
+.worths :is(th, td) { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; }
+.worths th[scope="row"] { font-weight: 600; }
+.worths td { white-space: nowrap; }
+@media (max-width: 480px) { .worths { font-size: .92rem; } .worths :is(th, td) { padding-right: 6px; } }

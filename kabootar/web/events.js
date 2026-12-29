@@ -600,6 +600,10 @@ document.addEventListener("focusout", () => setTimeout(settle, 80));
 document.addEventListener("pointerdown", () => (fingerDown = true), true);
 for (const end of ["pointerup", "pointercancel"]) document.addEventListener(end, () => setTimeout(() => ((fingerDown = false), settle()), 120), true);
 const settingTimers = {};
+function paidElsewhere({ elsewhere }) {
+  D.settings.elsewhere = elsewhere;
+  if ($("#elsewhere")) $("#elsewhere").innerHTML = payElsewhere();
+}
 function setSetting(input) {
   const key = input.dataset.set,
     text = input.type === "checkbox" ? input.checked : input.value;
@@ -613,7 +617,7 @@ function setSetting(input) {
       : text;
   D.settings[key] = value;
   clearTimeout(settingTimers[key]);
-  settingTimers[key] = setTimeout(() => api("settings", { changes: { [key]: value } }).catch((error) => toast(error.message)), 900);
+  settingTimers[key] = setTimeout(() => api("settings", { changes: { [key]: value } }).then(paidElsewhere, (error) => toast(error.message)), 900);
 }
 document.addEventListener("input", (e) => {
   const t = e.target,
