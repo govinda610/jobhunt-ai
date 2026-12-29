@@ -106,8 +106,9 @@ class PlanTests(unittest.TestCase):
 
 
 class DryRateTests(SweepCase):
-    """Doctor's 'dry' compares runs over their own windows: found is what the last run saw in a few days, best may be
-    the first run over two weeks — raw counts called healthy weekly boards broken on 2026-12-28."""
+    """Doctor's 'dry' judges a lane against its recent days, not its December best: a holiday week is quiet, not broken.
+    Each run is compared over its own freshness window (2026-12-28), and a best recorded before windows were kept is read
+    as the 14-day find it was, not as a day's find (2026-12-29)."""
 
     def setUp(self):
         super().setUp()
@@ -131,15 +132,64 @@ class DryRateTests(SweepCase):
 
     def test_a_genuinely_dry_board_still_fires(self):
         from jh import cmd_doctor
-        dry = [{"found": 0, "days": 10, "best": 5, "best_days": 14}, {"found": 0, "days": 10, "best": 4, "best_days": 14}]
+        dry = [{"found": 0, "days": 10, "best": 150, "best_days": 14}, {"found": 0, "days": 10, "best": 120, "best_days": 14}]
         self.assertTrue(cmd_doctor.dried_up(dry))
-        healthy = [{"found": 4, "days": 10, "best": 5, "best_days": 14}, {"found": 3, "days": 10, "best": 4, "best_days": 14}]
+        healthy = [{"found": 40, "days": 10, "best": 150, "best_days": 14}, {"found": 30, "days": 10, "best": 120, "best_days": 14}]
         self.assertFalse(cmd_doctor.dried_up(healthy))
 
-    def test_without_recorded_windows_the_old_check_stands(self):
-        """Rows written before windows were recorded are compared as before, so old data never looks healthier than it was."""
+    def test_without_recorded_windows_the_best_is_read_as_a_14_day_find(self):
+        """Rows written before windows were recorded: 14 days assumed on both sides. Reading a windowless best as a day's
+        find — what the code did before 2026-12-29 — is a 14x harsher norm that fired 11 healthy lanes at once."""
         from jh import cmd_doctor
-        self.assertTrue(cmd_doctor.dried_up([{"found": 2, "days": None, "best": 39, "best_days": None}]))
+        self.assertTrue(cmd_doctor.dried_up([{"found": 2, "days": None, "best": 300, "best_days": None}]))
+        self.assertFalse(cmd_doctor.dried_up([{"found": 300, "days": 14, "best": 300, "best_days": None}]))
+
+    def test_a_lane_matching_its_recent_days_is_healthy_under_its_december_best(self):
+        """The norm is the median of the recent tallies: a holiday week sets its own lower norm."""
+        from jh import cmd_doctor
+        rows = [{"found": 25, "days": 4, "best": 200, "best_days": 14}] * 4
+        history = {"2026-12-24": 1.25, "2026-12-25": 1.5, "2026-12-26": 1.75}  # one search's find-rate a day (6 a day for the lane)
+        self.assertFalse(cmd_doctor.dried_up(rows, history))
+
+    def test_a_dip_below_the_norm_fires_only_on_the_second_low_day(self):
+        """One quiet day is seasonal; the same lowness the next day is a finding."""
+        from jh import cmd_doctor
+        rows = [{"found": 2, "days": 4, "best": 80, "best_days": 14}] * 4  # 2 jobs a day for the lane, norm 5 a search
+        holding = {"2026-12-26": 5.0, "2026-12-27": 5.0, "2026-12-28": 0.5}   # yesterday low too: fires
+        passing = {"2026-12-26": 5.0, "2026-12-27": 5.0, "2026-12-28": 6.0}   # yesterday normal: quiet
+        self.assertFalse(cmd_doctor.dried_up(rows, passing))
+        self.assertTrue(cmd_doctor.dried_up(rows, holding))
+
+    def test_a_collapse_to_almost_nothing_fires_at_once(self):
+        from jh import cmd_doctor
+        rows = [{"found": 0, "days": 4, "best": 80, "best_days": 14}] * 4
+        history = {"2026-12-26": 5.0, "2026-12-27": 5.0, "2026-12-28": 5.0}  # yesterday was healthy; 0 is under 5% of 20
+        self.assertTrue(cmd_doctor.dried_up(rows, history))
+
+    def test_a_lane_that_never_really_flowed_is_not_called_dry(self):
+        """jobup finds a handful of AI jobs a month for this person: quiet weeks are its nature, not a break (2026-12-29)."""
+        from jh import cmd_doctor
+        rows = [{"found": 0, "days": 4, "best": 1, "best_days": None}] * 13
+        self.assertFalse(cmd_doctor.dried_up(rows))
+        history = {"2026-12-26": 0.05, "2026-12-27": 0.05, "2026-12-28": 0.05}  # ~0.65 jobs a day for the lane
+        self.assertFalse(cmd_doctor.dried_up(rows, history))
+
+    def test_a_day_that_asks_and_finds_zero_is_a_zero_not_a_crash(self):
+        """Tallies leave zeros out, so a day a lane ran and found nothing has asked but no found row (crashed doctor on
+        2026-12-29 until this was fixed)."""
+        from datetime import timedelta
+        from jh import cmd_doctor
+        from jh.timeutil import iso, utc_now
+        now = utc_now()
+        yesterday, older = iso(now - timedelta(days=1))[:10], iso(now - timedelta(days=2))[:10]
+        self.sql("INSERT INTO tallies VALUES (?, 'asked:jobup', 18)", yesterday)
+        self.sql("INSERT INTO tallies VALUES (?, 'asked:jobup', 36)", older)
+        self.sql("INSERT INTO tallies VALUES (?, 'found:jobup', 26)", older)
+        rows = [{"found": 0, "days": 4, "best": 1, "best_days": None}] * 18
+        with closing(sqlite3.connect(self.home / "jh.db")) as conn:
+            history = cmd_doctor.lane_history(conn, "jobup", rows, now)
+        self.assertEqual(history[yesterday], 0.0)
+        self.assertFalse(cmd_doctor.dried_up(rows, history))
 
 
 class SweepTests(SweepCase):

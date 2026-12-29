@@ -15,7 +15,11 @@ from jh.timeutil import iso, parse, utc_now
 
 BARREN = 10           # searches without one job ever before a board is called useless
 ENOUGH = 3            # searches on a board before its results are judged
-DRIED_UP = 0.15       # a board that finds less than this share of its own best is broken, not quiet
+DRIED_UP = 0.15       # a lane finding less than this share of its recent norm for two days is broken, not quiet
+HARD = 0.05           # a collapse to this share of the norm is broken now, whatever yesterday was
+FLOW_FLOOR = 2        # jobs a day a lane must flow at its norm before quiet means broken; less is a small board
+HISTORY_DAYS = 7      # the recent norm is the median of this many complete days of tallies
+MIN_HISTORY = 3       # days of tallies before the recent median is trusted; fewer: compare with the best run
 LATE = 2.5            # a search this many times later than planned is not running
 MUST_HAVE = {"IN": ("linkedin_guest", "naukri", "indeed")}  # a market is not covered without these
 WAKE_AGAIN_HOURS = 24
@@ -29,7 +33,7 @@ def cmd_doctor(args):
     plan, targets = cmd_sweep.whole_plan(home, search), set(cmd_sweep.companies_of(home, "target"))
     with open_db(home) as conn:
         past = {row["name"]: dict(row) for row in conn.execute("SELECT * FROM searches")}
-        findings = [*coverage(plan, search, targets), *boards(plan, past, now), *companies(plan, past, targets), *stages(conn, now, search["fit_bar"]), *own_sources(home, now), *sign_ins(conn, now, home)]
+        findings = [*coverage(plan, search, targets), *boards(plan, past, now, conn), *companies(plan, past, targets), *stages(conn, now, search["fit_bar"]), *own_sources(home, now), *sign_ins(conn, now, home)]
         findings = remembered(conn, findings, now)
         report = {"ok": not findings, "findings": findings, "stages": counts(conn, now)}
         conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('doctor', ?)", (json.dumps({**report, "at": iso(now)}),))
@@ -57,7 +61,7 @@ def coverage(plan, search, targets):
     return found
 
 
-def boards(plan, past, now):
+def boards(plan, past, now, conn):
     found, lanes = [], {}
     for item in plan:
         if not item.company:
@@ -69,30 +73,68 @@ def boards(plan, past, now):
         failing = [row for row in asked if row["fails"]]
         latest = max(parse(row["last_at"]) for row in asked)
         every = min(item.every for item, _ in items)
+        history = lane_history(conn, lane, asked, now)
         if len(failing) > len(asked) / 2:
             found.append(finding(f"failing-{lane}", f"{lane}: {len(failing)} of {len(asked)} searches fail: {failing[0]['error']}", "test it by hand, then repair or replace the reader"))
         elif len(asked) >= BARREN and not any(row["best"] for row in asked):
             found.append(finding(f"barren-{lane}", f"{lane} has never found one job in {len(asked)} searches", "compare with the board's own page; repair its reader or drop it from jh/searches.py"))
-        elif len(asked) >= ENOUGH and dried_up(asked):
-            found.append(finding(f"dry-{lane}", dry_message(lane, asked), "open the board in the browser: its page or its limits changed"))
+        elif len(asked) >= ENOUGH and dried_up(asked, history):
+            found.append(finding(f"dry-{lane}", dry_message(lane, asked, history), "open the board in the browser: its page or its limits changed"))
         if now - latest > timedelta(hours=every * LATE + 6):
             found.append(finding(f"late-{lane}", f"{lane} was last searched {iso(latest)}, planned every {every} hours", "when it last ran and how it ended: pots routine list"))
     return found
 
 
-def dried_up(rows):
-    """The board found far less than its own best — each over its own freshness window. found is what the last run saw
-    in a few days, best may be the first run over two weeks: raw counts call a quiet week a broken board. Rows written
-    before windows were kept are compared as before."""
-    found = sum(row["found"] / row["days"] if row.get("days") else row["found"] for row in rows)
-    best = sum(row["best"] / row["best_days"] if row.get("best_days") else row["best"] for row in rows)
-    return found < DRIED_UP * best
+def lane_history(conn, lane, rows, now):
+    """Each complete day's find for one search, from the tallies: found:lane sums every run's find that day and asked:lane
+counts the searches those runs asked, so found/asked is one search's find in one run, over the lane's freshness window —
+the same unit as the last run's per-search rate."""
+    windows = sorted(row["days"] for row in rows if row.get("days"))
+    window = windows[len(windows) // 2] if windows else cmd_sweep.FIRST_DAYS
+    counts = {}
+    for day, stage, count in conn.execute("SELECT day, stage, count FROM tallies WHERE stage IN (?, ?) AND day >= ? AND day < ?",
+                                          (f"found:{lane}", f"asked:{lane}", iso(now - timedelta(days=HISTORY_DAYS))[:10], iso(now)[:10])):
+        kind = stage.split(":", 1)[0]
+        counts.setdefault(day, {})[kind] = counts.get(day, {}).get(kind, 0) + count
+    return {day: c.get("found", 0) / c["asked"] / window for day, c in counts.items() if c.get("asked")}
 
 
-def dry_message(lane, rows):
-    found, best = sum(row["found"] for row in rows), sum(row["best"] for row in rows)
-    days, best_days = {row["days"] for row in rows if row.get("days")}, {row["best_days"] for row in rows if row.get("best_days")}
+def recent_norm(rows, history):
+    """What the lane should be finding in a day. The median of its recent days when the tallies have enough of them — a
+    holiday week sets its own lower norm, so the December best never haunts a healthy board — else its best run, with 14
+days assumed on a side that recorded no window (the first runs looked back 14; a raw best read as a day's find is a 14x
+harsher norm, which fired 11 healthy lanes on 2026-12-29). Returns the norm in jobs a day, and the last day's rate."""
+    days = sorted(history or {})
+    if len(days) >= MIN_HISTORY:
+        rates = sorted(history[day] for day in days[-HISTORY_DAYS:])
+        return rates[len(rates) // 2] * len(rows), history[days[-1]] * len(rows)
+    return sum(row["best"] / (row["best_days"] or cmd_sweep.FIRST_DAYS) for row in rows), None
+
+
+def dried_up(rows, history=None):
+    """The lane found far less than its own norm, each run over its own freshness window. The norm is its recent days: a
+    seasonal lull is quiet, not broken, so one low day does not fire — the next low day does, and a collapse to almost
+    nothing fires at once. A lane that never really flowed is not judged: quiet is a small board's nature, not a break."""
+    norm, yesterday = recent_norm(rows, history)
+    if norm < FLOW_FLOOR:
+        return False
+    found = sum(row["found"] / (row["days"] or cmd_sweep.FIRST_DAYS) for row in rows)
+    if found < HARD * norm:
+        return True
+    return found < DRIED_UP * norm and yesterday is not None and yesterday < DRIED_UP * norm
+
+
+def dry_message(lane, rows, history=None):
+    found = sum(row["found"] for row in rows)
+    days = {row["days"] for row in rows if row.get("days")}
     window = f" in a {min(days)}-day window" if len(days) == 1 else ""
+    norm, _ = recent_norm(rows, history)
+    if len(sorted(history or {})) >= MIN_HISTORY:
+        windows = sorted(row["days"] for row in rows if row.get("days"))
+        window_days = windows[len(windows) // 2] if windows else cmd_sweep.FIRST_DAYS
+        return f"{lane} finds {found} jobs{window} where its last days averaged about {round(norm * window_days)}, with no error"
+    best = sum(row["best"] for row in rows)
+    best_days = {row["best_days"] for row in rows if row.get("best_days")}
     once = f" over {min(best_days)} days" if len(best_days) == 1 else ""
     return f"{lane} finds {found} jobs{window} where it once found {best}{once}, with no error"
 
