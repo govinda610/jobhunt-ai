@@ -17,6 +17,25 @@ const isLink = (text) => /^https?:\/\/[^\s/]+\.[^\s]+$/i.test(String(text).trim(
 const addHash = (text) => `#/add/${encodeURIComponent(linkIn(text))}`;
 const goAdd = (text) => go(addHash(text));
 
+/* what another app on the phone shared (worker.js): a link is read as a job, anything else goes into our chat, not sent yet */
+async function addShared() {
+  const store = await caches.open("kb-shared").catch(() => null),
+    words = (await (await store?.match("/shared/words"))?.text()) || "",
+    files = [];
+  for (let i = 0; i < 10; i++) {
+    const kept = await store?.match(`/shared/${i}`);
+    if (!kept) break;
+    files.push(
+      new File([await kept.blob()], decodeURIComponent(kept.headers.get("X-Name") || "file"), { type: kept.headers.get("Content-Type") || "" }),
+    );
+  }
+  await caches.delete("kb-shared").catch(() => {});
+  if (!files.length && linkIn(words)) return location.replace(addHash(words));
+  if (!files.length && !words) toast("Nothing came through. Copy it, and paste it here.");
+  Talk.drafts[HOME] = [Talk.drafts[HOME], words].filter(Boolean).join("\n");
+  location.replace("#/chat/home");
+  for (const file of files) await attach(HOME, file);
+}
 function addPage(shared) {
   const url = linkIn(shared ? decodeURIComponent(shared) : "");
   if (url !== Add.url || (url && !Add.reading && !Add.error)) {

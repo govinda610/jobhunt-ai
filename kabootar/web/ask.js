@@ -290,8 +290,6 @@ function briefing() {
 
 /* ---------- one conversation: the lines, what the bot is doing, the box ---------- */
 function hello(chat) {
-  if (chat === TG) return `<p class="quiet small">Nothing from Telegram yet.</p>`;
-  if (chat === MAIN) return `<p class="quiet small">This is where I write when I have news.</p>`;
   if (!Net.data && !Net.failed) network().then(painted); // who to write to takes a second
   const asks = [...(Ask.carry ? [] : ["Brief me: what happened since we last talked, and what needs me today?"]), ...starters()]
     .slice(0, 3)
@@ -304,7 +302,7 @@ function threadHtml(chat) {
   return `${!Talk.whole[chat] && (Talk.lines[chat] || []).length >= 20 ? `<button class="link earlier" data-talk="older">Earlier messages</button>` : ""}${lines || hello(chat)}`;
 }
 function lookChip(chat) {
-  const look = chat === TG ? null : looking();
+  const look = looking();
   return look
     ? `<span class="chip look" title="${esc(lookWords(look))}">Looking at ${esc(cut(look.name, 46))}<button type="button" data-talk="unlook" aria-label="Don't send what I'm looking at">&times;</button></span>`
     : "";
@@ -318,27 +316,26 @@ function filesRow(chat) {
     .join("");
 }
 function composer(chat) {
-  const tg = chat === TG;
   return `<form class="composer" data-chat="${chat}"><div class="above">${lookChip(chat)}${filesRow(chat)}</div>
-    <div class="row-box">${tg ? "" : `<button type="button" class="clip" data-talk="clip" aria-label="Attach a file" title="Attach a file">${icon("clip")}</button><input type="file" id="tfile" multiple hidden>`}
-      <textarea id="t" rows="1" aria-label="Message" placeholder="${tg ? "Write in your Telegram chat" : "Ask me anything"}" enterkeyhint="${matchMedia("(pointer: coarse)").matches ? "enter" : "send"}">${esc(Talk.drafts[chat] || "")}</textarea>
-      <span class="go-stop">${stopButton(chat)}<button class="btn go" aria-label="Send">Send</button></span></div>
-    ${tg ? `<p class="small soft hint">It shows in Telegram as "You, in the app".</p>` : ""}</form>`;
+    <div class="row-box"><button type="button" class="clip" data-talk="clip" aria-label="Attach a file" title="Attach a file">${icon("clip")}</button><input type="file" id="tfile" multiple hidden>
+      <textarea id="t" rows="1" aria-label="Message" placeholder="${SMALL() ? "Message" : "Ask me anything"}" enterkeyhint="${matchMedia("(pointer: coarse)").matches ? "enter" : "send"}">${esc(Talk.drafts[chat] || "")}</textarea>
+      ${canHear ? `<button type="button" class="clip" data-talk="hear" aria-pressed="false" aria-label="Speak instead of typing" title="Speak instead of typing">${icon("mic")}</button>` : ""}<span class="go-stop">${stopButton(chat)}${sendButton}</span></div>
+    </form>`;
 }
+const sendButton = `<button class="btn go" aria-label="Send"><span>Send</span>${icon("up")}</button>`;
 const stopButton = (chat) => (Talk.working.includes(chat) ? `<button type="button" class="btn" data-talk="stop">Stop</button>` : "");
 function convoHtml(chat, where) {
-  const tg = chat === TG,
-    name = chatName(
-      chat,
-      chatList().find((c) => c.id === chat),
-    );
+  const name = chatName(
+    chat,
+    chatList().find((c) => c.id === chat),
+  );
   const head =
     where === "page"
-      ? `<header class="chead"><a class="btn bare only-p" href="#/chat">${icon("back")}Chats</a><button class="btn bare not-p" data-talk="side" aria-expanded="${!!load("listed", false)}" aria-label="All chats" title="All chats">${icon("side")}</button><h1>${esc(name)}</h1>
-        ${tg ? `<button class="btn" data-talk="goon">Go on in a new chat</button>` : ""}<a class="btn bare not-p" href="#/chat/new" aria-label="New chat" title="New chat">${icon("plus")}</a><button class="btn not-p" data-talk="canvas" title="Open the canvas beside this chat: your browser, applications, documents, jobs">Canvas</button>${CHAT_ID.test(chat) || tg || chat === MAIN ? `<button class="btn bare" data-talk="menu" data-chat="${chat}" aria-label="More for this chat">${icon("more")}</button>` : ""}</header>`
+      ? `<header class="chead"><a class="btn bare only-p" href="#/chat/list">${icon("back")}Chats</a><button class="btn bare not-p" data-talk="side" aria-expanded="${!!load("listed", false)}" aria-label="All chats" title="All chats">${icon("side")}</button><h1>${esc(name)}</h1>
+        <a class="btn bare not-p" href="#/chat/new" aria-label="New chat" title="New chat">${icon("plus")}</a><button class="btn not-p" data-talk="canvas" title="Open the canvas beside this chat: your browser, applications, documents, jobs">Canvas</button>${CHAT_ID.test(chat) ? `<button class="btn bare" data-talk="menu" data-chat="${chat}" aria-label="More for this chat">${icon("more")}</button>` : ""}</header>`
       : "";
-  return `<div class="convo" data-chat="${chat}">${head}<div class="thread" tabindex="-1"><div class="lines ${linesOf(chat) ? "" : "fresh"}">${threadHtml(chat)}</div></div>
-    <p class="status small" role="status">${status(chat)}</p>${composer(chat)}</div>`;
+  return `<div class="convo" data-chat="${chat}">${head}${where === "page" ? Push.offer() : ""}<div class="thread" tabindex="-1"><div class="lines ${linesOf(chat) ? "" : "fresh"}">${threadHtml(chat)}</div></div>
+    <button class="newest" data-talk="newest" hidden aria-label="Go to the newest message">${icon("down")}<span class="num"></span></button><p class="status small" role="status">${status(chat)}</p>${composer(chat)}</div>`;
 }
 
 /* ---------- the list of chats ---------- */
@@ -348,8 +345,8 @@ function chatRow(chat, inPanel) {
     late = unread(chat);
   return `<li><a class="crow" href="#/chat/${chat.id}" ${inPanel ? `data-talk="pick" data-chat="${chat.id}"` : ""} ${chat.id === Talk.at ? 'aria-current="true"' : ""}>
     <b>${late ? '<i class="dot" aria-label="New"></i>' : ""}${esc(name)}</b>
-    <span class="small soft">${esc(cut(bare(chat.last), 90))}</span><span class="small soft when">${ago(chat.at)}</span></a>
-    ${inPanel ? "" : `<button class="more" data-talk="menu" data-chat="${chat.id}" aria-label="More for ${esc(name)}">${icon("more")}</button>`}</li>`;
+    <span class="small soft">${esc(cut(bare(chat.last), 90))}</span><span class="small soft when">${chat.at ? ago(chat.at) : ""}</span></a>
+    ${inPanel || chat.id === HOME ? "" : `<button class="more" data-talk="menu" data-chat="${chat.id}" aria-label="More for ${esc(name)}">${icon("more")}</button>`}</li>`;
 }
 const listHtml = (inPanel) =>
   `<header class="lhead">${inPanel ? "" : `<div class="between"><h1>Chats</h1><a class="btn go" href="#/chat/new">New chat</a></div>`}
@@ -358,13 +355,14 @@ function listBody(inPanel) {
   const words = Ask.q.toLowerCase().split(/\s+/).filter(Boolean),
     hit = (chat) => words.every((w) => `${chatName(chat.id, chat)} ${chat.last} ${chat.first}`.toLowerCase().includes(w)),
     all = shown().filter(hit),
-    pinned = all.filter((chat) => Talk.meta[chat.id]?.pin),
-    rest = all.filter((chat) => !Talk.meta[chat.id]?.pin);
+    first = (chat) => chat.id === HOME || Talk.meta[chat.id]?.pin,
+    pinned = all.filter(first),
+    rest = all.filter((chat) => !first(chat));
   const part = (title, list) =>
     list.length ? `<h2 class="small">${title}</h2><ul class="rows">${list.map((chat) => chatRow(chat, inPanel)).join("")}</ul>` : "";
   const found =
     words.length && Ask.found.length
-      ? `<h2 class="small">In the messages</h2><ul class="rows">${Ask.found.map((line) => `<li><a class="crow" href="#/chat/${line.c}" ${inPanel ? `data-talk="pick" data-chat="${line.c}"` : ""}><b>${esc(chatName(line.c))}</b><span class="small soft">${esc(cut(bare(line.t), 110))}</span><span class="small soft when">${ago(line.at)}</span></a></li>`).join("")}</ul>`
+      ? `<h2 class="small">In the messages</h2><ul class="rows">${Ask.found.map((line) => `<li><a class="crow" href="#/chat/${line.c}" data-said="${line.n}" ${inPanel ? `data-talk="pick" data-chat="${line.c}"` : ""}><b>${esc(chatName(line.c))}</b><span class="small soft">${esc(cut(bare(line.t), 110))}</span><span class="small soft when">${ago(line.at)}</span></a></li>`).join("")}</ul>`
       : "";
   return `${part("Pinned", pinned)}${part(
     "Today",
@@ -379,18 +377,20 @@ function listBody(inPanel) {
 /* ---------- the Chat page: the list beside one conversation; on a phone one or the other ---------- */
 function chatPage(id) {
   if (id === "new") Talk.at = Ask.fresh ||= newChat();
-  else if (id) Talk.at = id;
-  else if (!SMALL()) Talk.at = Talk.at && Talk.at !== Ask.fresh ? Talk.at : shown()[0]?.id || (Ask.fresh ||= newChat());
+  else if (id !== "list") Talk.at = CHAT_ID.test(id || "") ? id : HOME;
   if (id !== "new" && !Ask.carry?.keep) Ask.carry = null;
-  const one = !!id || !SMALL();
+  const one = id !== "list" || !SMALL();
   $("#main").innerHTML =
-    `<div class="wrap chats ${id ? "has-one" : ""} ${load("listed", false) ? "listed" : ""}"><section class="clist card" aria-label="Chats">${listHtml(false)}</section>
+    `<div class="wrap chats ${one ? "has-one" : ""} ${load("listed", false) ? "listed" : ""}"><section class="clist card" aria-label="Chats">${listHtml(false)}</section>
     ${one ? `<section class="cmain card" aria-label="Conversation">${convoHtml(Talk.at, "page")}</section>` : ""}</div>`;
   if (one) opened(Talk.at);
 }
 /* a conversation came on screen: its older lines if missing, the last line in view, read */
 async function opened(chat) {
   sessionStorage.setItem("kb.at", chat);
+  const thread = $(".convo .thread");
+  if (thread) ((thread._end = true), stays.observe(thread));
+  if (Ask.look) return showLine(chat);
   toBottom(true);
   markRead(chat);
   if (!Talk.lines[chat]?.length || Talk.lines[chat].length < 20) {
@@ -398,6 +398,21 @@ async function opened(chat) {
     painted();
     toBottom(true);
   }
+}
+/* a line that was searched for: fetched with what is around it, brought into view and marked */
+async function showLine(chat) {
+  const n = Ask.look;
+  Ask.look = 0;
+  for (let i = 0; i < 12 && !Talk.whole[chat] && !(Talk.lines[chat]?.[0]?.n <= n); i++) await older(chat).catch(() => (Talk.whole[chat] = true));
+  painted();
+  const key = Talk.lines[chat]?.findLast((line) => line.n <= n)?.key,
+    el = key && $(`.msg[data-key="${CSS.escape(key)}"]`);
+  if (!el) return toBottom(true);
+  const thread = $(".convo .thread");
+  thread._end = false;
+  thread.scrollTop +=
+    el.getBoundingClientRect().top - thread.getBoundingClientRect().top - (thread.clientHeight - Math.min(el.offsetHeight, thread.clientHeight)) / 2;
+  el.classList.add("found");
 }
 function toBottom(always) {
   const thread = $(".convo .thread");
@@ -409,8 +424,7 @@ function toBottom(always) {
 
 /* ---------- the panel ---------- */
 function recentChat() {
-  if (Talk.used && Date.now() - Talk.used.at < 8 * 3600e3) return Talk.used.chat;
-  return shown().find((chat) => CHAT_ID.test(chat.id) && chat.id !== TG && Date.now() - chat.at < 8 * 3600e3)?.id;
+  return Talk.used && Date.now() - Talk.used.at < 8 * 3600e3 ? Talk.used.chat : HOME;
 }
 function openAsk(chat, focus = !matchMedia("(pointer: coarse)").matches) {
   if (onChatPage()) return $("#t")?.focus();
@@ -418,14 +432,19 @@ function openAsk(chat, focus = !matchMedia("(pointer: coarse)").matches) {
   Ask.open = true;
   Ask.list = false;
   Ask.min = false;
+  if (SMALL()) {
+    Ask.hash = location.hash;
+    layer("ask");
+  }
   sessionStorage.setItem("kb.ask", "1");
-  Talk.at = chat || (Talk.at && Talk.at !== MAIN ? Talk.at : recentChat()) || (Ask.fresh ||= newChat());
+  Talk.at = chat || Talk.at || recentChat();
   paintPanel(true);
   if (focus) $("#panel #t")?.focus();
   listen();
 }
 function closeAsk() {
   if (inCanvas()) return closeCanvas();
+  if (history.state?.layer === "ask") history.back();
   Ask.open = false;
   sessionStorage.setItem("kb.ask", "0");
   paintPanel();
@@ -441,7 +460,7 @@ function paintPanel(again) {
   panel.hidden = !show;
   $$(".ask-open").forEach((b) => b.setAttribute("aria-expanded", show));
   if (!show) return void (panel.innerHTML = "");
-  const chat = (Talk.at ||= shown().find((c) => c.id === sessionStorage.getItem("kb.at"))?.id || recentChat() || (Ask.fresh ||= newChat())), // after a reload: where they were
+  const chat = (Talk.at ||= shown().find((c) => c.id === sessionStorage.getItem("kb.at"))?.id || recentChat()), // after a reload: where they were
     name = chatName(
       chat,
       chatList().find((c) => c.id === chat),
@@ -458,13 +477,16 @@ function paintPanel(again) {
   }
   fitPanel();
 }
+/* Send doesn't take the cursor out of the box, or the keyboard would close after every message */
+document.addEventListener("pointerdown", (e) => e.target.closest(".composer .go") && document.activeElement?.id === "t" && e.preventDefault());
 /* a phone's keyboard covers the bottom of the screen without making it smaller: the sheet sits above it */
 function fitPanel() {
   const view = window.visualViewport,
     panel = $("#panel");
   if (!view || !panel) return;
-  panel.style.setProperty("--kb", `${Math.max(0, innerHeight - view.height - view.offsetTop)}px`);
-  panel.style.setProperty("--vh", `${view.height}px`);
+  document.body.style.setProperty("--kb", `${Math.max(0, innerHeight - view.height - view.offsetTop)}px`);
+  document.body.style.setProperty("--vh", `${view.height}px`);
+  if (onChatPage() && document.body.classList.contains("typing") && scrollY) scrollTo(0, 0); // Safari pushes the whole page up instead
 }
 visualViewport?.addEventListener("resize", fitPanel);
 visualViewport?.addEventListener("scroll", fitPanel);
@@ -481,7 +503,7 @@ function paintConvo(root) {
   if (lines._html !== html) lines.innerHTML = lines._html = html;
   lines.classList.toggle("fresh", !linesOf(chat));
   $(".status", convo).innerHTML = status(chat);
-  $(".go-stop", convo).innerHTML = `${stopButton(chat)}<button class="btn go" aria-label="Send">Send</button>`;
+  $(".go-stop", convo).innerHTML = `${stopButton(chat)}${sendButton}`;
   paintComposer();
   const name = $(".chead h1", convo);
   if (name)
@@ -490,7 +512,29 @@ function paintConvo(root) {
       chatList().find((c) => c.id === chat),
     );
   if (end && linesOf(chat)) thread.scrollTop = thread.scrollHeight;
+  paintNewest(convo);
 }
+/* reading further up: a way down, with how many came meanwhile */
+function paintNewest(convo = $(".convo")) {
+  const button = $(".newest", convo);
+  if (!button) return;
+  const chat = convo.dataset.chat,
+    n = (Talk.lines[chat] || []).filter((line) => !line.me && line.n > (Talk.read?.[chat] ?? 0)).length;
+  button.hidden = atEnd() || !!$(".fresh", convo);
+  $(".num", button).textContent = n || "";
+}
+document.addEventListener(
+  "scroll",
+  (e) => {
+    if (!e.target.classList?.contains("thread")) return;
+    paintNewest();
+    if (atEnd() && markRead(Talk.at)) painted();
+  },
+  { capture: true, passive: true },
+);
+/* the keyboard, a picture that loaded, a turned phone: whoever was at the end stays there */
+const stays = new ResizeObserver(([{ target }]) => target._end && (target.scrollTop = target.scrollHeight));
+document.addEventListener("scroll", (e) => e.target.classList?.contains("thread") && (e.target._end = atEnd()), { capture: true, passive: true });
 function paintComposer() {
   const form = $(".composer");
   if (form) $(".above", form).innerHTML = lookChip(form.dataset.chat) + filesRow(form.dataset.chat);
@@ -556,6 +600,17 @@ const TALK = {
   grow: () => ((Ask.min = false), paintPanel(), $("#panel #t")?.focus()),
   unlook: () => ((Ask.unlook = lookAt()?.hash || ""), paintComposer()),
   unfile: (d, b) => (Talk.files[chatOf(b)].splice(+d.n, 1), paintComposer()),
+  newest: () => toBottom(true),
+  answer(d, b) {
+    const chat = chatOf(b),
+      box = $("#t"),
+      words = cut(bare(lineByKey(chat, d.key).t), 160);
+    box.value = Talk.drafts[chat] = `> ${words}\n\n${box.value.replace(/^> .*\n\n/, "")}`;
+    keepWords();
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  },
   clip: () => $("#tfile").click(),
   stop: (d, b) => stop(chatOf(b)),
   older: async (d, b) => {
@@ -584,7 +639,32 @@ const TALK = {
       mine = (Talk.lines[chat] || []).findLast((line) => line.me);
     if (mine) send(chat, `Try that again, please: ${mine.t.replace(LOOKING, "")}`, mine.t.match(LOOKING)?.[1] || "");
   },
-  goon: () => ((Ask.carry = { name: "our Telegram chat", ref: "", hash: "#/chat/telegram", keep: true }), (Ask.fresh = newChat()), go("#/chat/new")),
+  /* a file of the conversation. An iPhone's app has no way back from a page with a file, so there it goes to the share sheet */
+  async file(d) {
+    if (!(isApple() && navigator.standalone)) return void window.open(d.url, "_blank", "noopener");
+    try {
+      const file = new File([await (await fetch(d.url)).blob()], d.name, { type: d.type });
+      await navigator.share({ files: [file] });
+    } catch (error) {
+      if (error.name !== "AbortError") toast("I couldn't open it here. It's in Telegram and on the laptop too.");
+    }
+  },
+  hear(d, b) {
+    if (Ask.hearing) return Ask.hearing.stop();
+    const box = $("#t"),
+      had = box.value ? `${box.value.trimEnd()} ` : "",
+      ear = new Hears();
+    Object.assign(ear, { lang: "en-IN", continuous: true, interimResults: true });
+    ear.onresult = (e) => {
+      box.value = had + [...e.results].map((result) => result[0].transcript.trim()).join(" ");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    ear.onerror = (e) => !["aborted", "no-speech"].includes(e.error) && toast("I couldn't hear you. Is the microphone allowed for this page?");
+    ear.onend = () => ((Ask.hearing = null), b.setAttribute("aria-pressed", "false"));
+    Ask.hearing = ear;
+    ear.start();
+    b.setAttribute("aria-pressed", "true");
+  },
   menu(d) {
     const chat = d.chat,
       meta = Talk.meta[chat] || {},
@@ -617,11 +697,16 @@ const TALK = {
 };
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-talk]");
+  if (b?.dataset.said) Ask.look = +b.dataset.said;
   if (b && TALK[b.dataset.talk]) {
     e.preventDefault();
     return TALK[b.dataset.talk](b.dataset, b);
   }
   const link = e.target.closest("a[href^='#/']");
+  if (link?.dataset.said) {
+    Ask.look = +link.dataset.said;
+    if (link.getAttribute("href") === location.hash) showLine(Talk.at);
+  }
   if (link && link.closest(".convo") && onChatPage() && WIDE() && !link.getAttribute("href").startsWith("#/chat")) setCanvas(true); // opens beside the chat
   if (link && link.closest("#nav") && inCanvas()) {
     setCanvas(false); // the bar at the top leaves the canvas
@@ -643,7 +728,8 @@ function submitChat() {
     text = $("#t", form).value;
   if (!text.trim() && !(Talk.files[chat] || []).some((file) => !file.loading)) return;
   if ((Talk.files[chat] || []).some((file) => file.loading)) return toast("A file is still on its way. Send in a moment.");
-  const look = chat === TG ? "" : lookWords(looking());
+  Ask.hearing?.stop();
+  const look = lookWords(looking());
   if (onChatPage() && location.hash === "#/chat/new") {
     history.replaceState(null, "", `#/chat/${chat}`);
     Ask.fresh = "";
@@ -655,7 +741,11 @@ function submitChat() {
   toBottom(true);
 }
 document.addEventListener("input", (e) => {
-  if (e.target.id === "t" && e.target.closest(".composer")) Talk.drafts[e.target.closest(".composer").dataset.chat] = e.target.value;
+  if (e.target.id === "t" && e.target.closest(".composer")) {
+    Talk.drafts[e.target.closest(".composer").dataset.chat] = e.target.value;
+    clearTimeout(keepWords.soon);
+    keepWords.soon = setTimeout(keepWords, 300);
+  }
   if (e.target.id === "cq") {
     Ask.q = e.target.value;
     $(".lbody", e.target.closest(".clist, .plist")).innerHTML = listBody(!!e.target.closest("#panel"));
@@ -672,9 +762,9 @@ document.addEventListener("change", (e) => {
 });
 document.addEventListener("paste", (e) => {
   const files = [...(e.clipboardData?.files || [])];
-  if (e.target.id !== "t" || !files.length) return;
+  if (!files.length || !$(".composer") || (e.target.id !== "t" && !onChatPage())) return;
   e.preventDefault();
-  files.forEach((file) => attach(chatOf(e.target), file));
+  files.forEach((file) => attach($(".composer").dataset.chat, file));
 });
 document.addEventListener("dragover", (e) => e.target.closest?.(".convo") && e.preventDefault());
 document.addEventListener("drop", (e) => {
@@ -719,7 +809,7 @@ function say(text) {
 function fillForm(app) {
   const words = `Open the application form for request ${app.id} in my browser and fill in every answer as it stands now. Don't submit.`;
   if (!SMALL()) return say(words);
-  const chat = (Talk.at && Talk.at !== MAIN && Talk.at !== TG && Talk.at) || recentChat() || newChat();
+  const chat = Talk.at || recentChat();
   if (chat === Ask.fresh) Ask.fresh = "";
   Object.assign(Browse, { filling: app.id, chat, began: Date.now() });
   send(chat, words, lookWords(looking()));

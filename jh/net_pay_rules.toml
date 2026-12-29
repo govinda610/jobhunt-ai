@@ -3,6 +3,7 @@
 # pay/<country>_rules.toml. India's rules are in jh/netpay.py. slabs: [lower bound, rate] of a year's taxable income, the last one open-ended.
 
 [uk]
+until = 2027-04-05                      # the last day these rules hold: jh doctor asks for new ones after it
 year = "6 April 2026 to 5 April 2027"
 checked = "2026-12-28"
 source = ["https://www.gov.uk/income-tax-rates", "https://www.gov.uk/guidance/rates-and-thresholds-for-employers-2026-to-2027", "https://www.tax.service.gov.uk/estimate-paye-take-home-pay"]
@@ -13,6 +14,7 @@ slabs = [[0, 0.20], [37700, 0.40], [125140, 0.45]]
 insurance_slabs = [[0, 0.0], [12570, 0.08], [50270, 0.02]]
 
 [usa]
+until = 2026-12-31
 year = "2026"
 checked = "2026-12-28"
 source = ["https://www.irs.gov/pub/irs-drop/rp-25-32.pdf", "https://www.ssa.gov/news/en/cola/factsheets/2026.html"]
@@ -65,6 +67,7 @@ single = [[0, 0.0205], [8000, 0.028], [8700, 0.0325], [15000, 0.0395], [25000, 0
 married = [[0, 0.0205], [8000, 0.028], [8700, 0.0325], [15000, 0.0395], [25000, 0.0415], [60000, 0.0425]]
 
 [singapore]
+until = 2026-12-31
 year = "income of 2026 (YA 2027)"
 checked = "2026-12-28"
 source = ["https://www.iras.gov.sg/taxes/individual-income-tax/basics-of-individual-income-tax/tax-residency-and-tax-rates/individual-income-tax-rates", "https://www.mom.gov.sg/newsroom/parliament-questions-and-replies/2021/0726-written-answer-to-oral-pq-on-cpf-con-for-ep-holders"]
@@ -73,12 +76,14 @@ earned_income_relief = 1000
 slabs = [[0, 0.0], [20000, 0.02], [30000, 0.035], [40000, 0.07], [80000, 0.115], [120000, 0.15], [160000, 0.18], [200000, 0.19], [240000, 0.195], [280000, 0.20], [320000, 0.22], [500000, 0.23], [1000000, 0.24]]
 
 [uae]
+until = 2026-12-31
 year = "2026"
 checked = "2026-12-28"
 source = ["https://u.ae/en/information-and-services/finance-and-investment/taxation"]
 assumes = ["you aren't a citizen of a Gulf country (they pay into a pension)", "the small fee for job-loss insurance isn't counted"]
 
 [germany]
+until = 2026-12-31
 year = "2026"
 checked = "2026-12-28"
 source = ["https://www.gesetze-im-internet.de/estg/__32a.html", "https://www.bmf-steuerrechner.de", "https://www.kuenstlersozialkasse.de"]
@@ -99,6 +104,7 @@ health_extra_rate = 0.029               # half of it is the employee's
 care_rate = 0.024                       # with the supplement for people without children
 
 [switzerland]
+until = 2026-12-31
 year = "2026"
 checked = "2026-12-28"
 source = ["https://www.zh.ch/quellensteuer-tarife"]
@@ -112,6 +118,7 @@ insured_ceiling = 148200
 pension_fund_rate = 0.065
 
 [japan]
+until = 2026-12-31
 year = "2026"
 checked = "2026-12-28"
 source = ["https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/1410.htm", "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/1199.htm", "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/1191.htm", "https://www.city.minato.tokyo.jp/kazei/kouzyo.html", "https://www.kyoukaikenpo.or.jp/assets/R8_13tokyo.pdf", "https://www.mhlw.go.jp/content/001692566.pdf"]

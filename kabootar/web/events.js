@@ -21,8 +21,21 @@ function toast(text, undo, label = "Undo", stay = false, ms = undo ? 15000 : 700
 function sheet(html) {
   const dialog = $("#sheet");
   dialog.innerHTML = html;
-  if (!dialog.open) dialog.showModal();
+  if (dialog.open) return;
+  dialog.showModal();
+  layer("sheet");
 }
+/* On a phone Back closes what lies over the page, and leaves the page alone: each such layer is a step of its own in the history. */
+function layer(name) {
+  if (matchMedia("(pointer: coarse)").matches && history.state?.layer !== name) history.pushState({ layer: name, at: location.hash }, "");
+}
+addEventListener("popstate", () => {
+  const now = history.state?.layer;
+  if ($("#sheet").open && now !== "sheet") $("#sheet").close();
+  if (Ask.open && !Ask.min && SMALL() && !now && Ask.hash === location.hash) closeAsk();
+  Ask.hash = location.hash;
+});
+$("#sheet").addEventListener("close", () => history.state?.layer === "sheet" && history.back());
 const close = () => $("#sheet").close();
 const setPremium = (premium) =>
   api("policy", { premium }).then(
@@ -124,9 +137,53 @@ function askSheet(title, passage, then) {
 /* ---------- documents: switch, copy, look, take away ---------- */
 function docsPage(id) {
   if (D.docs[id]) return mountDoc(id, $("#main"), true);
-  if (D.resume) return mountDoc(D.resume.id, $("#main"), true);
+  if (id?.startsWith("made-")) return openMade(id);
+  if (D.resume) return resumesPage();
   $("#main").innerHTML =
     `<div class="wrap all"><section class="card"><h1>No resume yet</h1><p>Send me any CV you have, PDF or Word. I turn it into one you can edit here.</p><input type="file" id="file" accept=".pdf,.docx,.txt,.md" hidden><div class="row after"><label class="btn go" for="file">Choose a file</label></div><p class="small" id="cvsay" role="status"></p></section></div>`;
+}
+/* one made for a job and not asked about, or long sent: fetched when it is opened */
+async function openMade(id) {
+  $("#main").innerHTML = `<p class="waking card">Getting that resume</p>`;
+  try {
+    D.docs[id] = { past: [], ...(await api("doc/open", { id })) };
+    if (location.hash === `#/docs/${id}`) mountDoc(id, $("#main"), true);
+  } catch (error) {
+    $("#main").innerHTML = `<div class="card waking"><p>${esc(error.message)}</p><a class="btn" href="#/docs">All your resumes</a></div>`;
+  }
+}
+/* every resume there is: their own, and each one written for a job, whatever became of it */
+const Shelf = { got: null, q: "" };
+async function resumesPage() {
+  paintShelf();
+  try {
+    Shelf.got = await api("resumes", {});
+  } catch (error) {
+    if (!Shelf.got) return toast(error.message);
+  }
+  if (/^#\/docs\/?$/.test(location.hash)) paintShelf();
+}
+/* [where a tap leads, how it stands, is it waiting for them] */
+function standing_(doc) {
+  const asked = D.items.filter((x) => isApp(x) && x.resume === doc.path).sort((a, b) => b.asked - a.asked)[0];
+  if (asked?.state === "proposed" && !old(asked)) return [`#/docs/app-${asked.id}`, "Waiting for your yes", asked];
+  if (doc.applied_at) return [`#/docs/${doc.id}`, `Sent ${day(doc.applied_at)}`, null];
+  return [`#/docs/${doc.id}`, "Made, not applied yet", null];
+}
+function paintShelf() {
+  const { mine = [], made = [] } = Shelf.got || {},
+    words = Shelf.q.toLowerCase().split(/\s+/).filter(Boolean),
+    fits = made.filter((doc) => words.every((word) => `${doc.company} ${doc.title}`.toLowerCase().includes(word)));
+  const card = (doc) => {
+    const [to, how, asked] = standing_(doc);
+    return `<li class="tailored"><a href="${to}">${doc.picture ? `<img src="/api/resume/${doc.id.slice(5)}" alt="" loading="lazy">` : `<span class="blank">${icon("docs")}</span>`}<b>${esc(asked?.job?.company || doc.company)}</b><span class="small">${esc(asked?.job?.title || doc.title || "")}</span></a><span class="small ${asked ? "good" : "soft"}">${how}, ${day(doc.at)}</span>
+      <div class="row">${asked ? `<a class="btn" href="#/approve/${asked.id}">The application</a>` : !doc.applied_at && doc.job && jobById(doc.job) ? `<button class="btn" data-do="prepare" data-id="${doc.job}">Finish the application</button>` : ""}</div></li>`;
+  };
+  $("#main").innerHTML =
+    `<div class="wrap all"><section class="card"><div class="between"><h1>Your resumes</h1><input type="file" id="file" accept=".pdf,.docx,.txt,.md" hidden><label class="btn" for="file">Add a CV</label></div><p class="small" id="cvsay" role="status"></p>
+    <h2>The ones I start from</h2><ul class="rows">${(mine.length ? mine : Object.values(D.docs).filter((doc) => doc.kind === "resume" && !doc.event)).map((doc) => `<li class="it"><a href="#/docs/${doc.id}"><b>${esc(doc.name)}</b></a>${doc.at ? `<span class="small soft">Changed ${day(doc.at)}</span>` : ""}</li>`).join("")}</ul></section>
+    <section class="card"><div class="between"><h2>Written for one job${made.length ? ` (${made.length})` : ""}</h2>${made.length > 6 ? `<input type="search" id="resq" placeholder="Company or job" aria-label="Search your resumes" value="${esc(Shelf.q)}">` : ""}</div>
+    ${Shelf.got ? (fits.length ? `<ul class="resumes">${fits.map(card).join("")}</ul>` : `<p class="soft">${made.length ? "None with those words." : "None yet. Every application gets one of its own, and it stays here."}</p>`) : `<p class="soft">Getting them<span class="wait"></span></p>`}</section></div>`;
 }
 const docMenu = () => {
   if (D.docs[DOC].event) return itsMenu(D.docs[DOC]);
@@ -247,7 +304,13 @@ const DO = {
   close,
   yes: (d) => decide(d.id, true),
   no: (d) => decide(d.id, false, !!d.stay),
+  yeshere: (d) => decide(d.id, true, "chat"),
+  nohere: (d) => decide(d.id, false, "chat"),
   back: (d) => undecide(d.id),
+  reply: () => (WIDE() ? openAsk(HOME, true) : go("#/chat/home")),
+  ringlater: () => (save("ringlater", Date.now() + 3 * 864e5), $$(".offer").forEach((box) => box.remove())),
+  ringtest: () => api("push/test", {}).then(() => toast("On its way to this device.")),
+  install: () => install?.prompt(),
   restall: () =>
     waiting()
       .filter((x) => old(x) && (S.kind === "all" || x.kind === S.kind))
@@ -391,6 +454,13 @@ const DO = {
   },
   versions: history_,
   docmenu: docMenu,
+  /* "that is still right today": the notice period on this form */
+  sure(d) {
+    const app = itemById(d.id),
+      field = app.form[+d.field];
+    S.sure[`${d.id}:${d.field}`] = String(answer(app, field));
+    redraw();
+  },
   gap(d) {
     if (!$(`#f-${d.field}`)) $('[data-tab="form"]')?.click(); // on a phone the form is a tab
     $(`#f-${d.field}`)?.scrollIntoView({ block: "center" });
@@ -428,6 +498,17 @@ const DO = {
     });
   },
   telegram: connectTelegram,
+  async tgoff() {
+    try {
+      await api("telegram/off", {});
+      await refresh();
+      close();
+      route();
+      toast("Telegram is off. From now on I write to you here.", null, "", true);
+    } catch (error) {
+      toast(error.message);
+    }
+  },
   "telegram-wait": () => waitForTelegram(),
   async push(d, button) {
     button.disabled = true;
@@ -456,7 +537,7 @@ const DO = {
   plain: (d) => decide(d.id, true, false, true),
   premium: () =>
     setPremium(true).then(() => (route(), toast("Good to know. I won't count your notes. You can change it under You.", null, "", true))),
-  signout: () => api("signout", {}).then(async () => (await Last.forget(), location.replace("/in"))),
+  signout: () => api("signout", {}).then(async () => (localStorage.removeItem(mineHere()), await Last.forget(), location.replace("/in"))),
   "signout-others": () =>
     api("signout/others", {}).then(
       () => toast("Every other device is signed out."),
@@ -548,7 +629,7 @@ document.addEventListener("click", (e) => {
         (error) => toast(error.message),
       );
   if (d.key) return (d.key === "Backspace" ? Promise.resolve() : flushKeys()).then(() => siteAct({ act: "key", key: d.key }));
-  if (d.site === "scroll") return siteAct({ act: "scroll", x: 300, y: 300, dy: 400 });
+  if (d.site === "scroll" || d.site === "scrollup") return siteAct({ act: "scroll", x: 300, y: 300, dy: d.site === "scroll" ? 400 : -400 });
   if (d.site === "back") return siteAct({ act: "back" });
   if (d.site === "big")
     return (
@@ -586,10 +667,18 @@ document.addEventListener("click", (e) => {
 /* On a phone the bars step aside while the keyboard is up (body.typing). They come back only once no finger is down: a button
    that moves between the touch and the click would not be pressed. */
 const TYPED_IN = 'main :is(textarea, select, [contenteditable="true"], input:not([type="checkbox"], [type="file"]))';
-let fingerDown = false;
+let fingerDown = false,
+  tall = { width: innerWidth, height: innerHeight }; // the window without a keyboard, the way the phone is held now
+/* the box keeps the cursor when Back closes the keyboard: only the room that is left tells */
+function keyboardUp() {
+  if (tall.width !== innerWidth) tall = { width: innerWidth, height: 0 };
+  tall.height = Math.max(tall.height, innerHeight);
+  return (window.visualViewport?.height ?? innerHeight) < tall.height * 0.8;
+}
+visualViewport?.addEventListener("resize", () => settle());
 function settle() {
   if (fingerDown) return;
-  document.body.classList.toggle("typing", !!document.activeElement?.matches(TYPED_IN));
+  document.body.classList.toggle("typing", !!document.activeElement?.matches(TYPED_IN) && keyboardUp());
   if (SMALL() !== lastSmall) turned(); // the phone was turned while typing
 }
 document.addEventListener("focusin", (e) => {
@@ -603,6 +692,7 @@ const settingTimers = {};
 function paidElsewhere({ elsewhere }) {
   D.settings.elsewhere = elsewhere;
   if ($("#elsewhere")) $("#elsewhere").innerHTML = payElsewhere();
+  for (const key of ["living_rent", "living_spend"]) if ($(`#p-${key}`)) $(`#p-${key}`).placeholder = assumed(key);
 }
 function setSetting(input) {
   const key = input.dataset.set,
@@ -636,9 +726,11 @@ document.addEventListener("input", (e) => {
     clearTimeout(jobs.later);
     jobs.later = setTimeout(() => (paintHead(), searchAll()), 220);
   }
+  if (t.id === "resq") ((Shelf.q = t.value), again("#resq", paintShelf));
   if (t.id === "sq") ((S.sent = t.value), again("#sq", sent));
   if (t.dataset.set) setSetting(t);
   if (t.dataset.answer) setAnswer(t);
+  if (t.dataset.ring) save(t.dataset.ring, t.checked);
   if (t.dataset.premium !== undefined) setPremium(t.checked);
   if (t.dataset.mode)
     api("policy", { modes: { [t.dataset.mode]: t.checked ? "auto" : "ask" } }).then(
@@ -667,7 +759,8 @@ document.addEventListener("input", (e) => {
       box = t.closest(".q");
     S.form[`${app.id}:${field.id}`] = t.value;
     save("form", S.form);
-    const n = gaps(app).length;
+    const n = gaps(app).length + toCheck(app).length;
+    if (sure(app, field)) $(".check", box)?.remove();
     if (!old(app)) {
       $('[data-do="yes"]').disabled = !!n;
       $("#gap").innerHTML = gapWords(app) + oddOf(app) + changedWords(app);
@@ -819,6 +912,7 @@ function draw() {
     today,
     jobs: () => jobs(id),
     add: () => addPage(id),
+    shared: () => addShared(),
     people: () => (id ? personPage(id) : (people(), putBack())),
     approve: () => approve(id),
     applied: () => (id ? application(id) : applied_()),

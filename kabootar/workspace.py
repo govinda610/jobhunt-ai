@@ -27,7 +27,8 @@ AT_HOME = re.compile(r"remote|work from home|anywhere", re.IGNORECASE)
 PASSED_ON = re.compile(r"\b(likes?|loves?|supports?|celebrates?|reposted|commented on|finds?) this", re.IGNORECASE)
 SOURCE_NAMES = {"linkedin_guest": "LinkedIn", "linkedin-posts": "LinkedIn posts", "mail": "Your mail", "naukri": "Naukri", "hirist": "Hirist", "iimjobs": "iimjobs", "remoteok": "Remote OK", "weworkremotely": "We Work Remotely",
                 "workingnomads": "Working Nomads", "workatastartup": "Work at a Startup (YC)", "company-site": "Company career site", "linkedin-post": "LinkedIn post", "linkedin-saved": "Saved on LinkedIn", "you": "a link you gave me"}
-DOC = re.compile(r"(cv)-([\w.-]{1,80})|(app|letter)-(\d{1,9})")
+DOC = re.compile(r"(cv|made)-([\w.-]{1,80})|(app|letter)-(\d{1,9})")
+FOLDER = re.compile(r"\w[\w.-]{0,79}")  # of an application in out/
 KEEP_VERSIONS = 30
 APP = "kabootar"  # who the app is in the bot's own channel
 SAME_EDIT = 20  # seconds: typing is one change, not one per pause
@@ -496,6 +497,9 @@ def doc_file(home, doc):
         path = home / "profile" / "resume" / f"{name}.json"
         about = library(home).get(name, {})
         return path, about.get("template") or guess_template(home, name), about.get("name") or pretty(name)
+    if kind == "made":
+        path = inside(home, f"out/{name}/resume.json")
+        return path, library(home).get(doc, {}).get("template") or written_form(path.parent).get("template") or guess_template(home, name), f"Resume for {made_for(home, path.parent)['company']}"
     event = remote.call("get", id=int(name))
     form, job = json.loads(event["body"] or "{}"), event["card"].get("job") or {}
     wanted = form.get("resume" if kind == "app" else "letter")
@@ -504,6 +508,54 @@ def doc_file(home, doc):
     path = inside(home, wanted)
     label = f"{'Resume' if kind == 'app' else 'Cover letter'} for {job.get('company') or 'this job'}"
     return path, look_of(home, name, form) if kind == "app" else None, label
+
+
+def written_form(folder):
+    try:
+        return json.loads((folder / "answers.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def made_for(home, folder):
+    """Which job a resume in out/ was written for: its number stands in the notes beside it (tailor skill)."""
+    notes = next((folder / name for name in ("keywords.md", "posting.md", "changes.md") if (folder / name).exists()), None)
+    number = re.search(r"\bjob (\d+)", notes.read_text(encoding="utf-8")[:600]) if notes else None
+    if number:
+        with open_db(home) as conn:
+            row = conn.execute("""SELECT j.id AS job, j.title, c.name AS company, a.stage, a.applied_at FROM jobs j LEFT JOIN companies c ON c.id = j.company_id
+                                  LEFT JOIN applications a ON a.job_id = j.id WHERE j.id = ?""", (int(number[1]),)).fetchone()
+        if row:
+            return {**dict(row), "company": row["company"] or row["title"]}
+    return {"job": None, "title": "", "company": pretty(re.sub(r"-20\d\d-\d\d$", "", folder.name)), "stage": None, "applied_at": None}
+
+
+def resumes(home):
+    """Every resume there is: their own, and each one made for a job, newest first, asked about or not."""
+    folder = home / "profile" / "resume"
+    mine = [{"id": f"cv-{path.stem}", "name": doc_file(home, f"cv-{path.stem}")[2], "at": path.stat().st_mtime * 1000} for path in own_resumes(folder)]
+    made = [{"id": f"made-{path.parent.name}", "path": str(path.relative_to(home)), "at": path.stat().st_mtime * 1000, "picture": bool(picture_of(path.parent)), **made_for(home, path.parent)}
+            for path in (home / "out").glob("*/resume.json") if FOLDER.fullmatch(path.parent.name)]
+    return {"mine": mine, "made": sorted(made, key=lambda doc: -doc["at"])}
+
+
+def picture_of(folder):
+    return next((folder / name for name in ("resume-a4.png", "resume.png") if (folder / name).is_file()), None)
+
+
+def resume_picture(home, name):
+    path = picture_of(home / "out" / name) if FOLDER.fullmatch(name) else None
+    if not path:
+        raise NotFound("no picture")
+    return path.read_bytes()
+
+
+def coming_interviews(home, hours):
+    """Interviews that begin within so many hours: [{"id": application, "at", "title", "company"}]."""
+    with open_db(home) as conn:
+        rows = conn.execute("""SELECT a.id, a.interview_at AS at, j.title, c.name AS company FROM applications a JOIN jobs j ON j.id = a.job_id LEFT JOIN companies c ON c.id = j.company_id
+                               WHERE a.interview_at > ? AND a.interview_at < ?""", (iso(utc_now()), iso(utc_now() + timedelta(hours=hours)))).fetchall()
+    return [dict(row) for row in rows]
 
 
 def look_of(home, event_id, form):
@@ -829,9 +881,11 @@ SETTINGS = {  # what the app calls it: (file, table, key)
     "countries": ("preferences.toml", "search", "countries"), "home_country": ("preferences.toml", "search", "home_country"), "avoid": ("preferences.toml", "search", "dealbreakers"),
     "want": ("preferences.toml", "search", "wish"), "min_years": ("preferences.toml", "search", "min_years"), "max_years": ("preferences.toml", "search", "max_years"), "timezone": ("preferences.toml", None, "timezone"),
     "page": ("preferences.toml", "resume", "page"), "design": ("preferences.toml", "resume", "template"),
-    "living_city": ("preferences.toml", "living", "city"), "living_people": ("preferences.toml", "living", "people"), "living_rent": ("preferences.toml", "living", "rent"), "living_spend": ("preferences.toml", "living", "spend"),
+    "living_city": ("preferences.toml", "living", "city"), "living_owns": ("preferences.toml", "living", "owns"), "living_people": ("preferences.toml", "living", "people"), "living_rent": ("preferences.toml", "living", "rent"), "living_spend": ("preferences.toml", "living", "spend"),
     "notice": ("answers.toml", None, "notice_period"), "current_pay": ("answers.toml", None, "current_pay_script"), "expected_pay": ("answers.toml", None, "expected_pay_script"),
     "authorised": ("answers.toml", None, "work_authorisation"), "sponsorship": ("answers.toml", None, "sponsorship_needed"), "relocation": ("answers.toml", None, "relocation"),
+    "address": ("answers.toml", None, "address_line_1"), "address2": ("answers.toml", None, "address_line_2"), "town": ("answers.toml", None, "address_city"),
+    "state": ("answers.toml", None, "address_state"), "postcode": ("answers.toml", None, "postal_code"),
 }
 
 
@@ -847,11 +901,15 @@ def get_settings(home):
 
 
 def elsewhere(home):
-    """What a job in another city must pay to leave them the same savings and the same life (jh/worth.py)."""
+    """What a job in another city must pay to leave them the same savings and the same life (jh/worth.py), and what they said brought to today."""
     use = prefs.load(home)
-    rent, other = worth.spending(use["living"]) if use["living"]["city"] in worth.CITIES else (0, 0)
-    return {"rows": worth.everywhere(use["search"], use["living"], use["fx"]), "city": use["living"]["city"], "people": use["living"]["people"], "rent": round(rent, -2), "spend": round(other, -2),
-            "cities": [name for name, city in worth.CITIES.items() if city["country"] == "IN"], "source": worth.COSTS["source"], "checked": worth.COSTS["checked"]}
+    search, living, cities = use["search"], use["living"], use["cities"]
+    known = living["city"] in cities
+    rent, other = worth.spending(living, cities) if known else (0, 0)
+    best = worth.left_over(search, living, cities)[:1] if known and search["comp_currency"] == "INR" else []
+    return {"rows": worth.everywhere(search, living, use["fx"], cities), "city": living["city"], "people": living["people"], "rent": round(rent, -2), "spend": round(other, -2),
+            "from": best and {"left": round(best[0][0], -4), "pay": best[0][1], "city": best[0][2]}, "pay": search["comp_floor"], "pay_remote": search["comp_floor_remote"], "said_on": search["comp_floor_on"],
+            "cities": [name for name, city in cities.items() if city["country"] == "IN"], "source": worth.COSTS["source"], "checked": worth.kept(home, worth.COSTS_PATH).get("at") or worth.COSTS["checked"]}
 
 
 def put_settings(home, changes):
@@ -867,7 +925,7 @@ def put_settings(home, changes):
             raise UsageError(f"no setting {name!r}")
         path = home / "profile" / file
         text = path.read_text() if path.exists() else "# Standing answers for application forms. A question not listed here is asked, never guessed.\n"
-        path.write_text(prefs.set_toml(text, table, key, value))
+        path.write_text(prefs.put(text, table, key, value) if file == "preferences.toml" else prefs.set_toml(text, table, key, value))
     return {"elsewhere": elsewhere(home)}
 
 
@@ -875,22 +933,20 @@ def put_settings(home, changes):
 
 # ---------------------------------------------------------------- the chats
 
-"""Each chat of the app is a place of its own in the bot's terminal channel: dm-ACCOUNT--ID. The one without an ID ("main") is
-where the bot writes on its own, and Telegram is a chat too. The bot is one and the same in all of them: it remembers."""
+"""Each chat of the app is a place of its own in the bot's terminal channel: dm-ACCOUNT--ID. "home" is the one conversation that is always
+there: the Telegram chat, together with what the bot writes on its own. The bot is one and the same in all of them: it remembers."""
 CHAT = re.compile(r"[a-z0-9]{6,14}")
 IN_CHAT = "kind IN ('message', 'edit') AND text IS NOT NULL AND channel IN ('terminal', 'telegram') AND COALESCE(person, '') != 'terminal:@kabootar'"
 
 
 def chat_of(channel, place):
-    return "telegram" if channel == "telegram" else place.partition("--")[2] or "main"
+    return "home" if channel == "telegram" else place.partition("--")[2] or "home"
 
 
 def where_chat(chat):
     """(SQL, values) that finds one chat."""
-    if chat == "telegram":
-        return "channel = 'telegram'", ()
-    if chat == "main":
-        return "channel = 'terminal' AND place NOT LIKE '%--%'", ()
+    if chat == "home":
+        return "(channel = 'telegram' OR place NOT LIKE '%--%')", ()
     if not CHAT.fullmatch(str(chat)):
         raise NotFound("no such chat")
     return "channel = 'terminal' AND place LIKE ?", (f"%--{chat}",)
@@ -908,6 +964,33 @@ def ask_log(bot_dir, sql, *values):
         log.close()
 
 
+def files_in(channel, raw):
+    """[{name, type, and where it is: "kept" (beside the terminal channel) or "telegram" (Telegram's id for it)}] of one line."""
+    raw = json.loads(raw or "{}")
+    if channel == "terminal":
+        return [{"name": str(file.get("name")), "type": str(file.get("type") or ""), "kept": str(file.get("url") or "")} for file in raw.get("files") or []]
+    found = [raw[kind] for kind in ("document", "voice", "audio", "video") if isinstance(raw.get(kind), dict)]
+    if raw.get("photo"):
+        found.append({**raw["photo"][-1], "file_name": "photo.jpg", "mime_type": "image/jpeg"})  # the largest of its sizes
+    return [{"name": file.get("file_name") or "voice message", "type": file.get("mime_type") or "", "telegram": file["file_id"]} for file in found]
+
+
+def chat_file(bot_dir, line, number):
+    rows = ask_log(bot_dir, "SELECT channel, raw FROM gw_events WHERE id = ?", int(line))
+    files = files_in(rows[0]["channel"], rows[0]["raw"]) if rows else []
+    if not 0 <= int(number) < len(files):
+        raise NotFound("that file is gone")
+    return files[int(number)]
+
+
+def kept(bot_dir, url):
+    """A file that was sent in the app: uploads/ID/NAME beside the terminal channel."""
+    path = bot_dir / "terminal" / url
+    if not re.fullmatch(r"uploads/[0-9a-f-]{36}/[^/]+", url) or not path.is_file():
+        raise NotFound("that file is gone")
+    return path.read_bytes()
+
+
 def talk(bot_dir, after=0, chat=None, before=None, limit=80):
     """What was said after line `after`, in every chat or in one, oldest first."""
     where, values = where_chat(chat) if chat else ("1", ())
@@ -919,8 +1002,8 @@ def talk(bot_dir, after=0, chat=None, before=None, limit=80):
             said[row["message"]] |= {"n": row["id"], "t": row["text"]}
         else:
             line = {"n": row["id"], "c": chat_of(row["channel"], row["place"]), "me": not row["from_me"], "t": row["text"], "at": row["at"], "key": row["message"]}
-            files = json.loads(row["raw"] or "{}").get("files") if row["channel"] == "terminal" else None
-            said[row["message"]] = {**line, "files": [str(file.get("name")) for file in files]} if files else line
+            files = [{"name": file["name"], "type": file["type"]} for file in files_in(row["channel"], row["raw"])]
+            said[row["message"]] = {**line, "files": files} if files else line
     return [*said.values()]
 
 

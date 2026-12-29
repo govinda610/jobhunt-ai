@@ -109,6 +109,9 @@ def propose(person, kind, target, summary=None, payload_path=None, body=None, re
         raise act.Refused("an application needs its job (a job jh knows, or --job ID) or the address of the form (url in the payload)")
     check_shape(kind, body, json.loads(card or "{}"))
     require_allowed(person, kind, target, json.loads(card or "{}"))
+    if kind == "apply" and body:
+        form = json.loads(body)
+        body = json.dumps({**form, "fields": [{key: value for key, value in field.items() if key != "sure"} for field in form.get("fields", [])]}, ensure_ascii=False)  # only the person is sure
     rules = policy(person)
     if rules["modes"].get(kind) == "auto":
         try:
@@ -257,6 +260,10 @@ def decide(person, event_id, yes, by, body=None, subject=None, plain=False):
         return shown(act.get_event(conn, event_id))
 
 
+# The notice period and the day they can start: what they say is a decision of the day, so each form asks them again (`toCheck` in pages.js).
+EACH_TIME = re.compile(r"notice[ -]?period|notice \(|days?.{0,12}notice|how soon|when (can|could|would) you (start|join|be available)|(earliest|available|availability|preferred|expected|proposed|desired).{0,25}(start|join)|days to join", re.IGNORECASE)
+
+
 def final_words(row, body, subject, left=None, plain=False):
     """The text and the facts exactly as approved, with the person's own changes in them. `left`: how many notes LinkedIn still allows this month."""
     card = json.loads(row["card"] or "{}")
@@ -280,6 +287,9 @@ def final_words(row, body, subject, left=None, plain=False):
         empty = [field["q"] for field in json.loads(words)["fields"] if not str(field.get("a") or "").strip() and not field.get("optional")]
         if empty:
             raise Refused(f"still empty: {', '.join(empty[:3])}")
+        unsure = [field["q"] for field in json.loads(words)["fields"] if EACH_TIME.search(field["q"]) and str(field.get("a") or "").strip() and not field.get("sure")]
+        if unsure:
+            raise Refused(f"say first whether this is still right: {', '.join(unsure[:3])}")
     return words, card
 
 

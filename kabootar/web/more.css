@@ -222,5 +222,14 @@ html.stale #nav .wrap {
 .worths caption { text-align: left; font-weight: 700; padding-bottom: 4px; }
 .worths :is(th, td) { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; }
 .worths th[scope="row"] { font-weight: 600; }
-.worths td { white-space: nowrap; }
+.lately { white-space: pre-line; max-width: 72ch; overflow-wrap: anywhere; }
+.worths thead th { font-size: .875rem; font-weight: 600; } .worths td { white-space: nowrap; }
 @media (max-width: 480px) { .worths { font-size: .92rem; } .worths :is(th, td) { padding-right: 6px; } }
+
+.latest { padding: 20px 28px 24px; } .latest h2 { font-size: 1.35rem; } .latest .between { align-items: baseline; margin-bottom: 8px; } .latest .row { margin-top: 14px; } @media (max-width: 720px) { .latest { padding: 16px 18px 20px; } }
+/* every resume made for a job: its page, whose it is, how it stands */
+.resumes { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 22px 18px; }
+.all .tailored { display: grid; gap: 4px; align-content: start; justify-items: stretch; padding: 0; border: 0; min-width: 0; } .tailored > a { display: grid; gap: 3px; text-decoration: none; } .tailored .btn { min-height: 44px; width: 100%; padding: 6px 10px; justify-content: center; text-align: center; }
+.tailored :is(img, .blank) { width: 100%; aspect-ratio: 210 / 297; object-fit: cover; object-position: top; background: #fff; border: 2px solid var(--edge); border-radius: 8px; margin-bottom: 6px; }
+.tailored .blank { display: grid; place-items: center; color: #14264d; } .tailored .blank .i { width: 40px; height: 40px; } .tailored a:hover img { border-color: var(--ink); }
+@media (max-width: 480px) { .resumes { grid-template-columns: 1fr 1fr; gap: 18px 12px; } }

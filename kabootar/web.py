@@ -16,20 +16,22 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
-from kabootar import ledger, push, signin, store
+from kabootar import ledger, notices, push, signin, store
 from kabootar.hub import DeskError
 from kabootar.telegram import verify_app
 
 PAGES = Path(__file__).parent / "web"
-CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; "
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self'; font-src 'self'; connect-src 'self'; "
        "manifest-src 'self'; worker-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 LARGEST = 17_000_000
 SQUEEZED = re.compile(r"text/|application/(json|javascript|manifest)")  # what is sent compressed
-REMEMBERED = ("text", "form", "subject", "was", "asks", "seen", "tab", "city", "sky", "setup", "preparing", "chats", "read", "visit", "later", "listed", "chatw", "jobfilter", "asked")  # what may be kept in `state`
+REMEMBERED = ("text", "form", "subject", "was", "asks", "seen", "tab", "city", "sky", "setup", "preparing", "chats", "read", "visit", "later", "listed", "chatw", "jobfilter", "asked", "tgring", "ringlater", "loud")  # what may be kept in `state`
 LARGEST_STATE = 400_000
 PAST_DAYS = 45
 DECISIONS = ("approved", "done", "rejected")
-JOINING = threading.Lock()
+JOINING, SAYING = threading.Lock(), threading.Lock()
+SAID = {}  # person -> the names of the messages that came from the app lately
+SHOWN = re.compile(r"image/(png|jpe?g|webp|gif)|application/pdf|(audio|video)/[\w.+-]+")
 SENTENCES = (signin.SignInError, ledger.Refused, ledger.act.remote.GateError, DeskError, LookupError, ValueError, KeyError, TypeError)
 mimetypes.add_type("font/woff2", ".woff2")
 mimetypes.add_type("application/manifest+json", ".webmanifest")
@@ -300,17 +302,21 @@ class Web(BaseHTTPRequestHandler):
     def api_get(self, path, query):
         session = self.session()
         person, hub = session["person"], self.hub
+        hub.active[person] = time.time()
         if path == "all":
             return self.json(self.everything(person, session))
         if path == "pulse":
+            if query.get("here"):
+                hub.here[person] = time.time()
             return self.json({**hub.desk(person, "chat", {"after": int(query.get("after") or 0)}), "stamp": self.stamp(person)} if self.settled(person) else {"state": store.person(person)["state"]})
         if path == "chat":
             return self.json(hub.desk(person, "chat", {"after": int(query.get("after") or 0)}))
         if path == "status":
             return self.json(hub.desk(person, "status", {"fresh": query.get("fresh") == "1"}))
         if path == "notice":  # what a notification says, asked by the device itself
-            waiting = hub.waiting(person)
-            return self.json({"title": f"{waiting} waiting for your yes" if waiting else "Something new", "body": self.newest(person)})
+            return self.json({"notices": notices.for_device(person, query.get("to", "")), "waiting": hub.waiting(person), "csrf": session["csrf"]})
+        if path == "chatfile":
+            return self.chat_file(person, int(query["line"]), int(query["n"]))
         if re.fullmatch(r"made/[\w.-]+", path):
             kind = mimetypes.guess_type(path)[0] or "application/octet-stream"
             shown = "inline" if path.endswith(".pdf") else "attachment"
@@ -318,6 +324,8 @@ class Web(BaseHTTPRequestHandler):
             return self.reply(200, hub.desk(person, path), kind, "private, max-age=600", **extra)
         if re.fullmatch(r"sent/\d+/(resume|letter)", path):
             return self.reply(200, hub.desk(person, path[::-1].replace("/", "-", 1)[::-1]), "application/pdf", "private, max-age=600")
+        if re.fullmatch(r"resume/[\w.-]+", path):
+            return self.reply(200, hub.desk(person, path), "image/png", "private, max-age=600")
         if re.fullmatch(r"look/[\w-]+", path):
             return self.reply(200, hub.desk(person, path), "image/png", "private, max-age=86400")
         self.json({"error": "no such thing"}, 404)
@@ -351,15 +359,32 @@ class Web(BaseHTTPRequestHandler):
         """Changes whenever anything about a request does."""
         return signin.digest(json.dumps([[event["id"], event["state"], event["started_at"]] for event in self.events(person)]))[:12]
 
-    def newest(self, person):
-        waiting = [event for event in self.events(person) if event["state"] == "proposed"]
-        if not waiting:
-            return "Your pigeon has something to tell you."
-        event = waiting[0]
-        return (event["reason"] or event["summary"] or "Open the app to read it.")[:160]
+    def say(self, person, asked):
+        """One message to the bot. The app names each: when the line dropped after it arrived, the app sends it again, and it counts once."""
+        name, hub = str(asked.get("id") or "")[:60], self.hub
+        with SAYING:
+            if name and name in SAID.get(person, []):
+                return {}
+            if asked.get("chat") == "home" and hub.telegram and hub.telegram.chat(person):
+                hub.say_in_telegram(person, str(asked.get("text") or "").strip()[:12000], (asked.get("files") or [])[:6])
+            else:
+                hub.desk(person, "say", asked)
+            SAID[person] = [*SAID.get(person, []), name][-60:]
+        return {}
+
+    def chat_file(self, person, line, number):
+        """A file from the conversation. Pictures, PDFs and sound are shown; anything else is only saved, because it came from outside."""
+        file = self.hub.desk(person, "chatfile", {"line": line, "number": number})
+        content = self.hub.telegram.file(file["telegram"]) if "telegram" in file else self.hub.desk(person, f"kept/{quote(file['kept'])}")
+        shown = bool(SHOWN.fullmatch(file["type"]))
+        self.reply(200, content, file["type"] if shown else "application/octet-stream", "private, max-age=86400",
+                   Content_Disposition=f"{'inline' if shown else 'attachment'}; filename*=UTF-8''{quote(file['name'][:90])}")
 
     def post(self):
         path = urlsplit(self.path).path.removeprefix("/api/")
+        if path == "/share":  # the worker (worker.js) takes these before they come here; without it, what was shared is not kept
+            self.close_connection = True
+            return self.go("/#/shared")
         asked = self.body()
         if self.open_door(path, asked) is not False:
             return
@@ -405,8 +430,16 @@ class Web(BaseHTTPRequestHandler):
         if path == "push":
             if not push.known(str(asked["endpoint"])):
                 raise Refuse(400, "This browser's notifications don't work with me.")
-            store.run("DELETE FROM push WHERE endpoint = ?", asked["endpoint"])
-            return store.run("INSERT INTO push VALUES (?, ?)", asked["endpoint"], person) and {}
+            if store.one("SELECT 1 FROM push WHERE endpoint = ? AND person = ?", asked["endpoint"], person):  # said again at every start, in case it was lost here
+                return {}
+            store.run("DELETE FROM push WHERE endpoint IN (?, ?)", asked["endpoint"], str(asked.get("was") or ""))
+            newest = store.one("SELECT MAX(id) FROM notices WHERE person = ?", person)[0] or 0
+            store.run("INSERT INTO push (endpoint, person, told) VALUES (?, ?, ?)", asked["endpoint"], person, newest)
+            if asked.get("first"):
+                hub.notify(person, "I'll ring like this", "When something needs your yes, or I have news. Tap to open me.", "#/today", "hello")
+            return {}
+        if path == "push/test":
+            return hub.notify(person, "Coo", "Yes, I can reach this device.", "#/me", "hello")
         if path == "push/off":
             return store.run("DELETE FROM push WHERE endpoint = ? AND person = ?", asked["endpoint"], person) and {}
         if path == "telegram/link":
@@ -433,9 +466,11 @@ class Web(BaseHTTPRequestHandler):
         if path == "begin":  # the last step of the setup
             hub.desk(person, "begin", {"answers": asked["answers"]})
             return store.set_person(person, state="ready")
-        if path == "say" and asked.get("chat") == "telegram":
-            return hub.say_in_telegram(person, str(asked.get("text") or "").strip()[:3500])
-        if path in ("add", "say", "attach", "history", "found", "title", "more", "rest", "find", "filter", "network", "site", "upload", "ask", "roles", "job", "app", "settings", "company", "company/change", "askbot", "round", "week", "offers", "offer/change", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/swap", "doc/show", "doc/word"):
+        if path == "telegram/off":
+            return hub.telegram_off(person)
+        if path == "say":
+            return self.say(person, asked)
+        if path in ("add", "attach", "history", "found", "title", "more", "rest", "find", "filter", "network", "site", "upload", "ask", "roles", "job", "app", "settings", "company", "company/change", "askbot", "round", "week", "offers", "offer/change", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/swap", "doc/show", "doc/word", "doc/open", "resumes"):
             return hub.desk(person, path, asked)
         raise Refuse(404, "no such thing")
 

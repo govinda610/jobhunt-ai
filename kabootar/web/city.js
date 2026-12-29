@@ -91,7 +91,15 @@ const WALKERS = {
   pigeon: 0.05,
 };
 // where each page stands: x in the painting, 0 roofs to 1 street
-const CAMERA = { today: [0.36, 0], jobs: [0.14, 0.8], people: [0.7, 0.9], approve: [0.6, 0.12], docs: [0.84, 0.1], chat: [0.4, 1], setup: [0.5, 0.2] };
+const CAMERA = {
+  today: [0.36, 0],
+  jobs: [0.14, 0.8],
+  people: [0.7, 0.9],
+  approve: [0.6, 0.12],
+  docs: [0.84, 0.1],
+  chat: [0.4, 1],
+  setup: [0.5, 0.2],
+};
 // on a phone the lower half of Today is the street with everyone in it, and the view wanders along it
 const ON_PHONE = { ...CAMERA, today: [0.5, 1], setup: [0.5, 1] };
 const ROAMING = ["today", "chat"];
@@ -179,6 +187,9 @@ const City = (() => {
     if (dark !== e < -1.5) {
       dark = e < -1.5;
       document.documentElement.toggleAttribute("data-dark", dark);
+      requestAnimationFrame(
+        () => ($('meta[name="theme-color"]').content = getComputedStyle(document.body).getPropertyValue("--sky-top").trim() || "#ffb80f"),
+      ); // the phone's own bar
       el.dispatchEvent(new Event("flip"));
     }
   }

@@ -1,6 +1,16 @@
 # What life costs in each city, as numbeo.com's index of prices (without rent) and of rents, New York = 100. Both from one page on one day,
-# so they can be compared: https://www.numbeo.com/cost-of-living/rankings_current.jsp. Read them again once a year.
+# so they can be compared. `jh worth --refresh` reads that page again every month into the workspace (pay/costs.json); these are the start.
+# Numbeo is free for personal use with its name beside the figures; a commercial product needs a licence.
+#   insurance   health cover they pay themselves, a year, in the city's money: [alone, two adults]. Left out where tax or the employer covers it
+#   flight      one return flight to India in economy: [amount, currency]
+#   market      what a machine learning engineer there is paid in a year, the median of levels.fyi (large technology companies weigh heavily in it)
+#   like        a city the page doesn't list has the prices of this one
+# insurance, flight and market have no page a program can read: `jh doctor` says when `checked_by_hand` is half a year old. Where each comes from:
+#   Zurich: expat-savvy.ch, 2027. United States: KFF's survey of employers, 2026. United Kingdom: gov.uk's health surcharge. Dubai: hayah.com, a quarter
+#   of a family of four (in Abu Dhabi the employer must cover a wife or husband). Singapore: moneysmart.sg. Flights: airlines and fare pages, December 2026.
 checked = "2026-12-29"
+checked_by_hand = "2026-12-29"
+market_source = "https://www.levels.fyi/t/software-engineer/title/machine-learning-engineer"
 source = "https://www.numbeo.com/cost-of-living/rankings_current.jsp"
 
 # The start for someone who hasn't said what they spend: https://www.numbeo.com/cost-of-living/in/Bangalore, rupees a month
@@ -11,22 +21,24 @@ rents = [29244, 48968]    # one person: a one-bedroom flat in the centre; two or
 
 # country: ISO code; taxes: whose rules in netpay.py; state: which part of the country they are for
 [cities]
-Bengaluru = { country = "IN", prices = 24.8, rents = 8.3 }
-Mumbai = { country = "IN", prices = 27.4, rents = 18.3 }
+Bengaluru = { country = "IN", page = "Bangalore", prices = 24.8, rents = 8.3, market = 4538740 }
+Mumbai = { country = "IN", prices = 27.4, rents = 18.3, market = 3089399 }
 Delhi = { country = "IN", prices = 23.5, rents = 7.7 }
-Gurugram = { country = "IN", prices = 26.9, rents = 8.9 }
-Hyderabad = { country = "IN", prices = 23.6, rents = 6.2 }
+Gurugram = { country = "IN", page = "Gurgaon", prices = 26.9, rents = 8.9 }
+Hyderabad = { country = "IN", prices = 23.6, rents = 6.2, market = 2880490 }
 Pune = { country = "IN", prices = 24.8, rents = 6.8 }
+Jaipur = { country = "IN", prices = 22.3, rents = 5.1 }
+Ajmer = { country = "IN", like = "Jaipur", prices = 22.3, rents = 5.1 }
 Chennai = { country = "IN", prices = 22.1, rents = 5.9 }
-Dubai = { country = "AE", taxes = "uae", currency = "AED", prices = 66.1, rents = 52.8 }
-"Abu Dhabi" = { country = "AE", taxes = "uae", currency = "AED", prices = 59.5, rents = 43.4 }
-Singapore = { country = "SG", taxes = "singapore", currency = "SGD", prices = 95.9, rents = 68.7 }
-Tokyo = { country = "JP", taxes = "japan", currency = "JPY", prices = 55.5, rents = 28.7 }
-Zurich = { country = "CH", taxes = "switzerland", state = "zurich", currency = "CHF", prices = 119.5, rents = 62.6 }
-London = { country = "GB", taxes = "uk", currency = "GBP", prices = 85.2, rents = 60.6 }
-Berlin = { country = "DE", taxes = "germany", currency = "EUR", prices = 69.1, rents = 31.5 }
-Munich = { country = "DE", taxes = "germany", currency = "EUR", prices = 72.7, rents = 36.2 }
-"San Francisco" = { country = "US", taxes = "usa", state = "california", currency = "USD", prices = 89.1, rents = 82.5 }
-"New York" = { country = "US", taxes = "usa", state = "new_york_city", currency = "USD", prices = 100.0, rents = 100.0 }
-Seattle = { country = "US", taxes = "usa", state = "washington", currency = "USD", prices = 85.1, rents = 59.7 }
-Austin = { country = "US", taxes = "usa", state = "texas", currency = "USD", prices = 72.6, rents = 43.7 }
+Dubai = { country = "AE", taxes = "uae", currency = "AED", prices = 66.1, rents = 52.8, insurance = [0, 4250], flight = [1150, "AED"] }
+"Abu Dhabi" = { country = "AE", taxes = "uae", currency = "AED", prices = 59.5, rents = 43.4, flight = [644, "AED"], market = 408000 }
+Singapore = { country = "SG", taxes = "singapore", currency = "SGD", prices = 95.9, rents = 68.7, insurance = [0, 2160], flight = [498, "SGD"], market = 156740 }
+Tokyo = { country = "JP", taxes = "japan", currency = "JPY", prices = 55.5, rents = 28.7, flight = [39970, "JPY"], market = 9909736 }
+Zurich = { country = "CH", taxes = "switzerland", state = "zurich", currency = "CHF", prices = 119.5, rents = 62.6, insurance = [6180, 12360], flight = [614, "USD"], market = 136158 }
+London = { country = "GB", taxes = "uk", currency = "GBP", prices = 85.2, rents = 60.6, insurance = [1035, 2070], flight = [994, "GBP"], market = 127610 }
+Berlin = { country = "DE", taxes = "germany", currency = "EUR", prices = 69.1, rents = 31.5, flight = [641, "EUR"], market = 108045 }
+Munich = { country = "DE", taxes = "germany", currency = "EUR", prices = 72.7, rents = 36.2, flight = [641, "EUR"], market = 94259 }
+"San Francisco" = { country = "US", taxes = "usa", state = "california", currency = "USD", prices = 89.1, rents = 82.5, insurance = [1672, 7471], flight = [904, "USD"], market = 340000 }
+"New York" = { country = "US", taxes = "usa", state = "new_york_city", currency = "USD", prices = 100.0, rents = 100.0, insurance = [1672, 7471], flight = [1112, "USD"], market = 270000 }
+Seattle = { country = "US", taxes = "usa", state = "washington", currency = "USD", prices = 85.1, rents = 59.7, insurance = [1672, 7471], flight = [1253, "USD"], market = 330000 }
+Austin = { country = "US", taxes = "usa", state = "texas", currency = "USD", prices = 72.6, rents = 43.7, insurance = [1672, 7471], flight = [1124, "USD"] }

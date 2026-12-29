@@ -52,7 +52,7 @@ def change(home, name, make):
         raise UsageError(f"{name} is changed in the app only, by the person")
     new = make(old)
     path = home / prefs.PREFERENCES_RELATIVE_PATH
-    path.write_text(prefs.set_toml(path.read_text(), table, key, new))
+    path.write_text(prefs.put(path.read_text(), table, key, new))
     saved = find(current(home)[0], name)[2]
     if saved != new:
         raise UsageError(f"NOT saved: {name} still reads {saved!r}")

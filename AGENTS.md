@@ -39,6 +39,11 @@ A durable career agent per person, hosted on Pots (pi-durable-bot). This repo ho
   by `claude-sonnet-5-6`, on the person's monthly API credit, with the everyday model behind both. Keys live in pi's `auth.json` on the server and in the Mac's Keychain (`apikey list`).
 - Lowest pay: `search.comp_floor` (an office in India), `comp_floor_remote`, and for a city abroad what `jh/worth.py` works out: the same savings in rupees, the same life at that
   city's prices (`jh/living_costs.toml`, Numbeo: free for personal use, a licence is needed for a commercial product), after that country's tax (`jh/netpay.py`). Never a typed number per country.
+- Figures that age look after themselves: `jh worth --refresh` (weekly, `scripts/health.sh`) reads exchange rates, India's inflation and Numbeo's prices; what the person said about money
+  grows with inflation since the day they said it (`prefs.GROWS`); `jh doctor` (`old_figures`) wakes the bot for tax rules past their year and for figures only a person can look up.
+- One conversation: `home` is the Telegram chat and the bot's own place together (`workspace.chat_of`); the app must be able to do all that Telegram does there. Notifications: `kabootar/notices.py`
+  keeps what each device has not shown yet, the push itself stays empty, `web/worker.js` shows it. Buttons on one only when all the words fit on it.
+- A form's notice period is asked anew each time (`EACH_TIME` in `ledger.py` and `pages.js`); only the person's own device may mark a field `sure`.
 - Telegram: only `kabootar/telegram.py` sends requests, each with its own buttons, and every tap must get an answer. Links the bot writes as `(#/page)` are given their address there.
 - Tests never use the real workspace: `tests/test_kabootar.py` drops every `JH_*` and `KABOOTAR_*` of whoever runs it. Keep it that way in new test files.
 - Resume rendering needs, on the host: Chrome with DevTools (`JH_CHROME_CDP`, server 127.0.0.1:9333), poppler-utils,

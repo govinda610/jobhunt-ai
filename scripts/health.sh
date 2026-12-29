@@ -2,7 +2,7 @@
 # Weekly health check for the career agent. Exits non-zero (which wakes the bot once) when something is wrong:
 #  - fewer than 9 in 10 promoted jobs are still open at the employer (a source is feeding stale jobs)
 #  - Google sign-in (gws) is no longer valid
-#  - this week's exchange rates can't be fetched
+#  - this week's exchange rates, or this month's prices of cities, can't be fetched
 #  - the newest backup can't be read back (BACKUP_DIR given)
 # Usage: scripts/health.sh [BACKUP_DIR]
 set -u
@@ -19,8 +19,8 @@ if ! gws auth status 2>/dev/null | grep -q '"token_valid": true'; then
     status=1
 fi
 
-if ! jh worth --rates --json >/dev/null 2>&1; then
-    echo "health: this week's exchange rates could not be fetched (jh worth --rates); last week's are still used" >&2
+if ! jh worth --refresh --json >/dev/null 2>&1; then
+    echo "health: exchange rates or prices of cities could not be fetched (jh worth --refresh); the old ones are still used" >&2
     status=1
 fi
 

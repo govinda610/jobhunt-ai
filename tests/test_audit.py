@@ -63,6 +63,12 @@ class AuditTests(unittest.TestCase):
         audit.mark_read(self.home, result)
         return result
 
+    def test_their_resume_in_a_form_needs_no_yes_and_the_submit_does(self):
+        flagged = lambda action: audit.is_outward({"outcome": "unasked", "action": action})  # noqa: E731
+        self.assertFalse(flagged('send the file resume.pdf (from this machine) to the website with [6798] button "Select files"'))
+        self.assertTrue(flagged('send the file bank-statement.pdf (from this machine) to the website with [6798] button "Select files"'))
+        self.assertTrue(flagged('click [9] button "Submit"'))
+
     def test_the_first_run_only_starts_watching(self):
         self.write(unasked(-30, 'click [5] button "Send"'))
         result = self.run_audit()

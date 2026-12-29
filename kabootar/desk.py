@@ -10,6 +10,7 @@ import re
 import shutil
 import socket
 import socketserver
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -19,6 +20,7 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
+from urllib.parse import unquote
 
 from jh import add_link, cmd_app, offers, remote, vetting, week, wsparse
 from jh.shared import UsageError, open_db
@@ -112,7 +114,7 @@ def attach(asked):
 
 
 def place_of(chat):
-    if chat in (None, "", "main"):
+    if chat in (None, "", "home"):
         return f"dm-{me()}"
     if not workspace.CHAT.fullmatch(str(chat)):
         raise UsageError("no such chat")
@@ -388,10 +390,22 @@ def telegram(asked):
     bot = json.loads(file.read_text())
     channel = {"id": "telegram", "type": "telegram", "secrets": str(path), "wakeFrom": [f"telegram:@{int(asked['chat'])}"]}
     bot["channels"] = [*(item for item in bot["channels"] if item["id"] != "telegram"), channel]
+    write_bot(file, bot)
+    return {}
+
+
+def telegram_off(asked):
+    """Without the channel the bot writes on its own in the app only."""
+    file = BOT_DIR / "bot.json"
+    bot = json.loads(file.read_text())
+    write_bot(file, {**bot, "channels": [item for item in bot["channels"] if item["id"] != "telegram"]})
+    return {}
+
+
+def write_bot(file, bot):
     draft = file.with_name(".bot.json.new")
     draft.write_text(json.dumps(bot, indent=2))
     draft.replace(file)
-    return {}
 
 
 # ---------------------------------------------------------------- the server
@@ -407,6 +421,9 @@ ROUTES = {
     "add": add,
     "data": data, "chat": chat, "say": say, "status": status, "site": site, "upload": upload, "begin": begin, "wake": wake, "google": google, "telegram": telegram,
     "attach": attach, "history": lambda asked: {"said": workspace.talk(BOT_DIR, chat=str(asked["chat"]), before=asked.get("before"), limit=60)},
+    "resumes": lambda asked: workspace.resumes(HOME), "doc/open": lambda asked: {"id": str(asked["id"]), "kind": "resume", **workspace.read_doc(HOME, str(asked["id"]))},
+    "interviews": lambda asked: {"coming": workspace.coming_interviews(HOME, float(asked["hours"]))}, "telegram/off": telegram_off,
+    "chatfile": lambda asked: workspace.chat_file(BOT_DIR, asked["line"], asked["number"]),
     "found": lambda asked: {"said": workspace.find_said(BOT_DIR, asked["words"])},
     "ask": lambda asked: {"text": words.ask(asked)}, "title": lambda asked: {"title": words.title(str(asked["text"])[:2000])},
     "roles": lambda asked: {"roles": words.suggest_roles(str(asked.get("want") or "")[:1000], str(asked.get("now") or "")[:400], cv_text())},
@@ -441,7 +458,7 @@ def look_picture(template):
 class Answer(BaseHTTPRequestHandler):
     def do_GET(self):
         folder, _, name = self.path.strip("/").partition("/")
-        self.work({"made": workspace.made, "look": look_picture, "sent": lambda name: workspace.sent_file(HOME, name)}.get(folder), name)
+        self.work({"made": workspace.made, "look": look_picture, "sent": lambda name: workspace.sent_file(HOME, name), "resume": lambda name: workspace.resume_picture(HOME, name), "kept": lambda name: workspace.kept(BOT_DIR, unquote(name))}.get(folder), name)
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)
@@ -490,21 +507,18 @@ class Desk(socketserver.ThreadingUnixStreamServer):
 
 
 def watch_chat():
-    """Tell the app when the bot says something in its own channel, so the phone can ring."""
-    file, size = BOT_DIR / "terminal" / "platform.jsonl", None
+    """Tell the app when the bot says something, in the app or in Telegram, so the phone can ring."""
+    newest = None
     while True:
-        now = file.stat().st_size if file.exists() else 0
-        if size is not None and now > size:
-            with file.open("rb") as reader:
-                reader.seek(size)
-                lines = [json.loads(line) for line in reader.read().splitlines() if line.strip().endswith(b"}")]
-            said = [line["text"] for line in lines if line.get("person") == "bot" and line.get("type") == "message" and line.get("text")]
-            if said:
-                try:
-                    remote.call("said", text=said[-1][:300])
-                except remote.GateError as error:
-                    print(f"push: {error}", flush=True)
-        size = now
+        try:
+            lines = workspace.ask_log(BOT_DIR, f"SELECT id, channel, place, text, from_me FROM gw_events WHERE {workspace.IN_CHAT} AND id > ? ORDER BY id", newest or 0)
+            if newest is not None:
+                last = {workspace.chat_of(line["channel"], line["place"]): line["text"] for line in lines if line["from_me"]}
+                for chat, text in last.items():
+                    remote.call("said", text=text[:600], chat=chat)
+            newest = lines[-1]["id"] if lines else newest or 0
+        except (sqlite3.Error, remote.GateError) as error:
+            print(f"ringing: {error}", flush=True)
         time.sleep(3)
 
 

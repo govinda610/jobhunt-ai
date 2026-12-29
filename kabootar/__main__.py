@@ -40,7 +40,7 @@ def run():
     token = telegram_token()
     if token:
         hub.telegram = telegram.Telegram(hub, token, URL)
-        telegram.serve_bots(token, int(os.environ.get("KABOOTAR_TELEGRAM_PORT", "8791")), hub.url)
+        telegram.serve_bots(token, int(os.environ.get("KABOOTAR_TELEGRAM_PORT", "8791")), hub.url, hub.telegram.rings)
         threading.Thread(target=hub.telegram.run, daemon=True, name="telegram").start()
     threading.Thread(target=Gate(GATE, hub.act).serve_forever, daemon=True, name="gate").start()
     threading.Thread(target=hub.release, daemon=True, name="release").start()

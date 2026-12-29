@@ -6,6 +6,7 @@ import tomllib
 from pathlib import Path
 
 from jh import worth
+from jh.timeutil import utc_now
 
 PREFERENCES_RELATIVE_PATH = Path("profile") / "preferences.toml"
 
@@ -40,6 +41,8 @@ min_years = 0
 max_years = 99
 comp_floor = 0            # the least pay worth it for a job with an office to go to, per year, in comp_currency (INR: 100000 per LPA)
 comp_floor_remote = 0     # the same for a fully remote job, where nobody has to move; 0: no different
+comp_floor_on = ""        # the day it was said, written by `jh prefs set`: it grows with India's prices since
+comp_floor_remote_on = ""
 comp_currency = "INR"
 dealbreakers = []         # words that halve a job's fit when they appear in its title or description
 rating_prior = 3.5        # employee ratings: a source with few reviews is pulled toward this
@@ -67,9 +70,12 @@ other = 0.3               # any country not listed
 
 [living]                  # what life costs you now; `jh worth` works out from it what a job elsewhere must pay to leave you the same
 city = "Bengaluru"
-people = 1                # who lives on it
+people = 1                # who would live there with them, themselves included; the family that stays at home doesn't count
+owns = false              # a home of their own or their family's: no rent where they live now
 rent = 0                  # a month, in comp_currency; 0: what is typical for the city
-spend = 0                 # a month, everything but rent; 0: what is typical
+spend = 0                 # a month, everything but rent, for these people; 0: what is typical
+rent_on = ""              # the day it was said: it grows with India's prices since
+spend_on = ""
 
 [fx]                      # comp_currency per unit of another currency; fetched weekly (`jh worth --rates`), what you write here wins
 
@@ -97,6 +103,9 @@ profile_refresh = 2
 DEFAULTS = tomllib.loads(TEMPLATE)
 
 
+GROWS = (("search", "comp_floor"), ("search", "comp_floor_remote"), ("living", "rent"), ("living", "spend"))  # amounts of the day they were said
+
+
 def load(home):
     """The user's preferences over the template's. A key the user deleted falls back to the template value, so a
     missing `never_auto` can never mean "nothing is protected"."""
@@ -106,6 +115,11 @@ def load(home):
     for table in ("modes", "caps", "search", "weights", "places", "living", "fx", "resume", "audit"):
         merged[table] = {**DEFAULTS[table], **user.get(table, {})}
     merged["fx"] = {**worth.rates(home, merged["search"]["comp_currency"]), **merged["fx"]}
+    merged["cities"] = worth.cities(home)
+    if merged["search"]["comp_currency"] == "INR":
+        inflation = worth.kept(home, worth.RATES_PATH).get("inflation")
+        for table, key in GROWS:
+            merged[table][key] = worth.grown(merged[table][key], merged[table][f"{key}_on"], inflation)
     if merged["click_log"]:
         merged["click_log"] = str(home / merged["click_log"])  # relative to the workspace; an absolute path stays
     return merged
@@ -118,7 +132,7 @@ def floor_for(search, remote):
 
 def scoring(prefs):
     """What the scorer reads: the [search] table with [weights], [places] and [fx] attached, and the lowest pay in each city abroad."""
-    floors = worth.abroad(worth.everywhere(prefs["search"], prefs["living"], prefs["fx"]))
+    floors = worth.abroad(worth.everywhere(prefs["search"], prefs["living"], prefs["fx"], prefs.get("cities", worth.CITIES)))
     return {**prefs["search"], "weights": prefs["weights"], "places": prefs["places"], "fx": prefs["fx"], "floors": floors}
 
 
@@ -130,6 +144,12 @@ def toml_value(value):
     if isinstance(value, list):
         return f"[{', '.join(toml_value(str(item)) for item in value)}]"
     return json.dumps(str(value), ensure_ascii=False)  # a JSON string is a TOML string
+
+
+def put(text, table, key, value):
+    """One setting changed, and for an amount of money the day it was said."""
+    text = set_toml(text, table, key, value)
+    return set_toml(text, table, f"{key}_on", utc_now().date().isoformat()) if (table, key) in GROWS else text
 
 
 def set_toml(text, table, key, value):

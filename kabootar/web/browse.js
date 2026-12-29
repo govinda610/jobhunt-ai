@@ -16,7 +16,7 @@ function browserPane(form) {
       <button class="btn bare" data-site="big">${BIGGER[Site.big]}</button></div>
     <p class="small warn" id="otherpage" role="status" hidden>This page isn't the form of this application.</p>
     <div class="screen ${Site.big ? "big" : ""}" style="--zoom: ${ZOOM[Site.big]}" tabindex="0" role="application" aria-label="Your browser. Click in the picture, then type."><p class="empty">Looking at your browser</p></div>
-    <form id="typing" class="only-touch"><input type="text" id="keys" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Tap a box, type here" aria-label="Text to type"><button class="btn">Type</button>${key("Tab", "Next")}${key("Enter", "Enter")}${key("Backspace", "Delete")}<button type="button" class="btn" data-site="scroll">Down</button></form>
+    <form id="typing" class="only-touch"><input type="text" id="keys" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Tap a box, type here" aria-label="Text to type"><button class="btn">Type</button>${key("Tab", "Next")}${key("Enter", "Enter")}${key("Backspace", "Delete")}<button type="button" class="btn" data-site="scrollup">Up</button><button type="button" class="btn" data-site="scroll">Down</button></form>
     <p class="small" id="driver">${driver()}</p><p class="small warn" id="sitesay" role="status"></p></div>`;
 }
 /* who is moving the mouse: the bot while it says it is using the browser, else the person */

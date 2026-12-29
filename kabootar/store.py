@@ -54,7 +54,13 @@ CREATE TABLE IF NOT EXISTS state (    -- what the app remembers between devices:
 );
 CREATE TABLE IF NOT EXISTS push (
     endpoint TEXT PRIMARY KEY,
-    person TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE
+    person TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    told INTEGER NOT NULL DEFAULT 0   -- the newest notice this device has shown
+);
+CREATE TABLE IF NOT EXISTS notices (  -- what the devices show when they ring (kabootar/notices.py)
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    person TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    at REAL NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, page TEXT NOT NULL, tag TEXT NOT NULL, event INTEGER, act TEXT
 );
 CREATE TABLE IF NOT EXISTS tries (who TEXT NOT NULL, at REAL NOT NULL);  -- failed sign-ins, for the limits
 CREATE TABLE IF NOT EXISTS releases ( -- a yes the bot hears about once the person can no longer call it back
@@ -81,6 +87,8 @@ def prepare():
     with open_db() as conn:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript(SCHEMA)
+        if "told" not in {column["name"] for column in conn.execute("PRAGMA table_info(push)")}:  # a database from before notices
+            conn.execute("ALTER TABLE push ADD COLUMN told INTEGER NOT NULL DEFAULT 0")
     os.chmod(HOME / "kabootar.db", 0o600)
 
 

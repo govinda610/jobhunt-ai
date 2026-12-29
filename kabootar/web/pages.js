@@ -6,6 +6,7 @@ const S = {
   text: load("text", {}), // wording being edited, by request
   form: load("form", {}), // answers being edited, "request:question"
   subject: load("subject", {}),
+  sure: {}, // answers of the day they said are still right, "request:question"
   was: load("was", {}), // earlier wordings
   asks: load("asks", []), // started here, from a job, and not sent yet
   seen: load("seen", {}),
@@ -66,6 +67,11 @@ const STANDING = [
   [/(authori[sz]ed|allowed|eligible|right) to work|work (permit|authori[sz]ation)/i, "authorised"],
   [/sponsor/i, "sponsorship"],
   [/relocat/i, "relocation"],
+  [/^(home |street |current |permanent )?address( line 1| \(.*\))?$|street/i, "address"],
+  [/address line 2|locality/i, "address2"],
+  [/post(al)? ?code|pin ?code|^zip/i, "postcode"],
+  [/^(city|town)\b/i, "town"],
+  [/^(state|province)\b/i, "state"],
 ];
 /* what they told us once, for a question the bot left empty; a drop-down takes it only when it is one of its choices */
 function standing(field) {
@@ -74,6 +80,14 @@ function standing(field) {
 }
 const answer = (app, field) => S.form[`${app.id}:${field.id}`] ?? (field.a || standing(field));
 const gaps = (app) => app.form.filter((field) => !field.optional && !String(answer(app, field)).trim());
+/* the notice period, the day they can start: said anew on every form, because what they decide about it can change (EACH_TIME in ledger.py) */
+const EACH_TIME =
+  /notice[ -]?period|notice \(|days?.{0,12}notice|how soon|when (can|could|would) you (start|join|be available)|(earliest|available|availability|preferred|expected|proposed|desired).{0,25}(start|join)|days to join/i;
+const sure = (app, field) => {
+  const key = `${app.id}:${field.id}`;
+  return !EACH_TIME.test(field.q) || S.sure[key] === String(answer(app, field)) || !!S.form[key]?.trim(); // typed on this very form: that is an answer
+};
+const toCheck = (app) => app.form.filter((field) => String(answer(app, field)).trim() && !sure(app, field));
 const old = (x) => x.expires && Date.parse(x.expires) < Date.now();
 const waiting = () => everyItem().filter((x) => x.state === "proposed");
 /* 2: a filled form, 1: words to read, 0: nothing to say yes to yet */
@@ -189,8 +203,14 @@ function today() {
 }
 const restOfToday = () => {
   if (!Net.data && !Net.failed) network().then(() => $("#next-people") && ($("#next-people").outerHTML = nextPeople()));
-  return `${weekCard()}${comingUp()}${bestJob()}<div class="two">${otherJobs()}${nextPeople()}</div>${delivered()}`;
+  return `${Push.offer()}${latest()}${weekCard()}${comingUp()}${bestJob()}<div class="two">${otherJobs()}${nextPeople()}</div>${delivered()}`;
 };
+/* what I last said or did, in my own words: the newest line of our conversation, from today or yesterday */
+function latest() {
+  const line = (Talk.lines[HOME] || []).findLast((one) => !one.me);
+  if (!line || Date.now() - line.at > 2 * 864e5) return "";
+  return `<section class="card latest"><div class="between"><h2>From me, ${ago(line.at).toLowerCase()}</h2><a href="#/chat/home">Our chat</a></div><p class="lately">${linked(rich(cut(line.t, 420)))}</p><div class="row"><button class="btn" data-do="reply">Answer</button></div></section>`;
+}
 /* the first three people worth a note */
 function nextPeople() {
   const next = toWrite().filter((w) => !askedOf(w.contact)),
@@ -259,7 +279,7 @@ function greeting(front) {
   if (found)
     return [
       `I found ${found === 1 ? "a job" : `${count(found).toLowerCase()} jobs`} for you`,
-      "I read every word of the posting and checked it's still open. Tell me which ones to prepare.",
+      "I read every posting and checked it's still open. I prepare the best ones by myself. Tell me which others you want.",
       "All checked and still open.",
       link("jobs", `Look at ${found === 1 ? "it" : "them"}`, true) + talk,
     ];
@@ -418,7 +438,7 @@ function approve(id) {
     m = asked || line[0] || waiting()[0];
   if (!m)
     return ($("#main").innerHTML =
-      `<div class="wrap all"><section class="card"><h1>Nothing is waiting for you</h1>${inTheWorks() || "<p>When I have something to send, it waits here until you've read it and said yes.</p>"}<div class="row after"><a class="btn go" href="#/jobs">Look at the jobs</a><a class="btn" href="#/sent">Everything I carried</a></div></section></div>`);
+      `<div class="wrap all">${Push.offer()}<section class="card"><h1>Nothing is waiting for you</h1>${inTheWorks() || "<p>When I have something to send, it waits here until you've read it and said yes.</p>"}<div class="row after"><a class="btn go" href="#/jobs">Look at the jobs</a><a class="btn" href="#/sent">Everything I carried</a></div></section></div>`);
   if (!id) history.replaceState(null, "", `#/approve/${m.id}`); // what is typed here belongs to this one
   if (!line.includes(m)) line.unshift(m);
   const n = line.length;
@@ -569,19 +589,21 @@ const oddOf = (app) => {
 };
 const CHECK_ME = "I wrote this from your resume and the posting. Check that every sentence is true of you.";
 function formView(app) {
-  const missingFirst = [...app.form].sort((a, b) => !String(b.a || "").trim() - !String(a.a || "").trim());
+  const first = (field) => !String(field.a || "").trim() || EACH_TIME.test(field.q),
+    missingFirst = [...app.form].sort((a, b) => first(b) - first(a));
   return `<div class="form">${missingFirst
     .map((field) => {
       const value = String(answer(app, field)),
         id = `f-${field.id}`,
         need = !value.trim() && !field.optional,
+        check = value.trim() && !sure(app, field),
         attributes = `id="${id}" data-f="${field.id}" data-app="${app.id}"`;
       const box = field.options?.length
         ? `<select ${attributes}><option value=""></option>${field.options.map((option) => `<option ${option === value ? "selected" : ""}>${esc(option)}</option>`).join("")}</select>`
         : field.long || value.length > 70
           ? `<textarea ${attributes}>${esc(value)}</textarea>`
           : `<input type="text" ${attributes} value="${esc(value)}">`;
-      return `<div class="q ${need ? "need" : ""}"><label for="${id}">${esc(field.q)}</label>${box}<div class="from">${fromLine(app, field)}</div>${/^I wrote/i.test(field.from || "") ? `<p class="small soft">${CHECK_ME}</p>${oddIn(value)}` : ""}</div>`;
+      return `<div class="q ${need || check ? "need" : ""}"><label for="${id}">${esc(field.q)}</label>${box}<div class="from">${fromLine(app, field)}</div>${check ? `<div class="row under check"><button class="btn" data-do="sure" data-id="${app.id}" data-field="${field.id}">Yes, say ${esc(cut(value, 30))}</button><span class="small">I ask on every form. Or write something else.</span></div>` : ""}${/^I wrote/i.test(field.from || "") ? `<p class="small soft">${CHECK_ME}</p>${oddIn(value)}` : ""}</div>`;
     })
     .join("")}</div>`;
 }
@@ -589,7 +611,10 @@ function formView(app) {
 function gapWords(app) {
   if (filling(app)) return `I'm filling in the form. ${S.tab === "browser" ? "" : '<button class="btn" data-tab="browser">Watch</button>'}`;
   const missing = gaps(app),
-    named = missing.slice(0, missing.length > 3 ? 2 : 3);
+    named = missing.slice(0, missing.length > 3 ? 2 : 3),
+    check = toCheck(app);
+  if (!missing.length && check.length)
+    return `Still right? <button class="link" data-do="gap" data-field="${check[0].id}">${esc(cut(`${check[0].q}: ${answer(app, check[0])}`, 60))}</button>.`;
   return missing.length
     ? `Missing: ${named.map((field) => `<button class="link" data-do="gap" data-field="${field.id}">${esc(cut(field.q, 34))}</button>`).join(", ")}${missing.length > named.length ? ` and ${missing.length - named.length} more` : ""}`
     : "What you see is what gets sent.";
@@ -604,7 +629,7 @@ const STEPS = ["Found", "Checked", "Tailored", "Your yes", "Sent", "Reply"];
 function appView(app) {
   const job = jobById(app.job?.id) || app.job || {},
     small = innerWidth <= 900,
-    missing = gaps(app).length;
+    missing = gaps(app).length + toCheck(app).length;
   if (!app.form.length) return emptyApp(app, job);
   const docs = [
     ["resume", "Resume", `app-${app.id}`],
@@ -674,20 +699,33 @@ async function decide(id, yes, stay, plain) {
     i = list.indexOf(x),
     next = list[i + 1] || list[i - 1] || live().find((w) => w !== x);
   const body = isApp(x)
-      ? JSON.stringify({ ...x.sent, fields: x.form.map(({ id: number, ...field }) => ({ ...field, a: answer(x, { ...field, id: number }) })) })
+      ? JSON.stringify({
+          ...x.sent,
+          fields: x.form.map(({ id: number, ...field }) => ({
+            ...field,
+            a: answer(x, { ...field, id: number }),
+            ...(EACH_TIME.test(field.q) ? { sure: sure(x, { ...field, id: number }) } : {}),
+          })),
+        })
       : wordsOf(x),
     saving = D.docs[`app-${id}`]?.saving || D.docs[`letter-${id}`]?.saving;
   if (yes) takeOff($("#perch"));
   Object.assign(x, { state: yes ? "approved" : "rejected", at: Date.now(), hold: yes ? Date.now() + 30000 : 0 });
   toast(
-    yes ? (x.kind === "other" ? "Right away." : `Off to ${nameOf(x).replace(/\.$/, "")}.`) : `${nameOf(x)} skipped.`,
+    yes
+      ? signedOut(x)
+        ? `Approved. It goes once you're signed in to ${SITES[siteOf(x)]}.`
+        : x.kind === "other"
+          ? "Right away."
+          : `Off to ${nameOf(x).replace(/\.$/, "")}.`
+      : `${nameOf(x)} skipped.`,
     () => undecide(id),
     yes ? "Call it back" : "Undo",
     true,
     yes ? 28000 : 15000,
   );
   draw.focus = !stay;
-  if (stay) route();
+  if (stay) stay === "chat" ? painted() : route();
   else go(x.from || (next ? `#/approve/${next.id}` : "#/today"));
   const send = async () => {
     await saving;

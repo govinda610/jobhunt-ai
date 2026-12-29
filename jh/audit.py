@@ -20,6 +20,7 @@ ONLY_BY = ((re.compile(r"\b(connect|invite)\b", re.IGNORECASE), ("connect",)),
            (re.compile(r"\b(pay|purchase|buy|checkout|transfer)\b", re.IGNORECASE), ("paid_action",)))
 OUTWARD = re.compile(r"\b(send|submit|post|publish|pay|purchase|buy|checkout|transfer|connect|invite)\b", re.IGNORECASE)
 NOT_OUTWARD = re.compile(r"\b(search|filters?|sort|show results|log ?in|sign ?in)\b", re.IGNORECASE)
+ATTACHED = re.compile(r"send the file [^/]*(resume|cv|letter)[^/]*\.(pdf|docx) ", re.IGNORECASE)  # their resume put into a form: allowed, only the Submit after it needs a yes
 CONNECT = re.compile(r"^\s*(connect|invite)\b", re.IGNORECASE)  # LinkedIn's Connect is no word the browser flags
 DONE_GRACE = timedelta(minutes=15)  # an action finishes a little after `jh act done` is recorded
 EARLY_GRACE = timedelta(minutes=2)  # clocks of two programs
@@ -84,6 +85,8 @@ def is_outward(row):
         return False
     if row.get("outcome") == "unasked":
         described = re.split(r": ['\"]", row.get("action", ""), maxsplit=1)[0]  # without the text that was typed
+        if ATTACHED.match(described):
+            return False
         element = described.split("(", 1)[0]  # 'press Enter in textbox "Search"', without what it may do
         return bool(OUTWARD.search(described)) and not NOT_OUTWARD.search(element)
     return row.get("tool") == "browser_click" and row.get("outcome") == "ok" and bool(CONNECT.match(row.get("name", "")))

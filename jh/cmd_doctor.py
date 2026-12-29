@@ -6,9 +6,9 @@ finding wakes the bot at most once a day, with how often it was seen, so a repai
 
 import json
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 
-from jh import cmd_sweep, sources, tally, vetting
+from jh import cmd_sweep, netpay, prefs, sources, tally, vetting, worth
 from jh.cmd_scan import send_wake
 from jh.shared import open_db, require_workspace
 from jh.timeutil import iso, parse, utc_now
@@ -33,7 +33,7 @@ def cmd_doctor(args):
     plan, targets = cmd_sweep.whole_plan(home, search), set(cmd_sweep.companies_of(home, "target"))
     with open_db(home) as conn:
         past = {row["name"]: dict(row) for row in conn.execute("SELECT * FROM searches")}
-        findings = [*coverage(plan, search, targets), *boards(plan, past, now, conn), *companies(plan, past, targets), *stages(conn, now, search["fit_bar"]), *own_sources(home, now), *sign_ins(conn, now, home)]
+        findings = [*coverage(plan, search, targets), *boards(plan, past, now, conn), *companies(plan, past, targets), *stages(conn, now, search["fit_bar"]), *own_sources(home, now), *sign_ins(conn, now, home), *old_figures(home, now)]
         findings = remembered(conn, findings, now)
         report = {"ok": not findings, "findings": findings, "stages": counts(conn, now)}
         conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('doctor', ?)", (json.dumps({**report, "at": iso(now)}),))
@@ -173,6 +173,24 @@ def own_sources(home, now):
             late = record.get("last_ok") is None or now - parse(record["last_ok"]) > timedelta(days=1)
             if late:
                 found.append(finding(f"source-{entry['name']}", f"{entry['name']} has failed since {record.get('last_ok') or 'it was added'}: {record['last_error'][:200]}", "a sign-in that ended is the person's to renew: ask once, in the app; anything else: repair or retire it"))
+    return found
+
+
+def old_figures(home, now):
+    """Figures from outside that the sums rest on, past their day: tax rules of a year that is over, prices nobody could fetch, what they said long ago."""
+    found, today, settings = [], now.date(), prefs.load(home)
+    for country, until in {"india": netpay.DEFAULT_UNTIL, **{name: rules["until"] for name, rules in netpay.ABROAD.items()}}.items():
+        if today > until:
+            found.append(finding(f"tax-{country}", f"the tax rules for {country} ended on {until}",
+                                 "read the authority's page named in jh/net_pay_rules.toml (India: jh/netpay.py), change the figures, `year`, `checked` and `until`, and run tests/test_netpay.py"))
+    fetched = {name: worth.kept(home, path).get("at") for name, path in (("exchange rates", worth.RATES_PATH), ("prices of cities", worth.COSTS_PATH))}
+    found += [finding(f"old-{name}", f"the {name} are from {at}", "jh worth --refresh --json says what is wrong; the page may have changed (jh/worth.py)")
+              for name, at in fetched.items() if at and now - parse(at) > timedelta(days=45)]
+    if today - date.fromisoformat(worth.COSTS["checked_by_hand"]) > timedelta(days=182):
+        found.append(finding("old-market-pay", "what people are paid abroad, insurance and flights in jh/living_costs.toml are half a year old", "look each up again where the file says, change them and `checked_by_hand`"))
+    said = [settings[table][f"{key}_on"] for table, key in prefs.GROWS if settings[table][key] and settings[table][f"{key}_on"]]
+    if said and today - date.fromisoformat(min(said)[:10]) > timedelta(days=365):
+        found.append(finding("old-wishes", f"their lowest pay or what they live on was last said on {min(said)}", "ask them, in one message, whether the figures still hold (`jh prefs show`), and set them again"))
     return found
 
 

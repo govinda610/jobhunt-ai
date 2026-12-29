@@ -239,10 +239,10 @@ class Bot:
     def db(self):
         return sqlite3.connect(self.workspace.parent / "bot.sqlite")
 
-    def log(self, text, me, place=None, files=None, channel="terminal", at=None):
+    def log(self, text, me, place=None, files=None, channel="terminal", at=None, raw=None):
         with self.db() as conn:
             conn.execute("INSERT INTO gw_events (channel, kind, at, place, message, person, from_me, text, raw) VALUES (?, 'message', ?, ?, ?, '', ?, ?, ?)",
-                         (channel, at or int(time.time() * 1000), place or f"dm-{self.person}", f"m{time.time_ns()}", int(me), text, json.dumps({"files": files}) if files else None))
+                         (channel, at or int(time.time() * 1000), place or f"dm-{self.person}", f"m{time.time_ns()}", int(me), text, json.dumps(raw or {"files": files}) if raw or files else None))
 
     def work(self, place, steps):
         """What Pots' own tables show while the bot works: where, and its last tool call."""
@@ -418,9 +418,21 @@ class DemoTelegram:
     def chat(self, person):
         return 4242
 
-    def from_app(self, person, chat, text):
+    files = {}  # Telegram's id for a file -> its bytes
+
+    def rings(self, person):
+        return False
+
+    def file(self, file_id):
+        return self.files[file_id]
+
+    def from_app(self, person, chat, text, files=()):
         bot = BOTS[person]
-        bot.log(text, False, "telegram:4242", channel="telegram")
+        for number, (name, kind, content) in enumerate(files):
+            self.files[name] = content
+            bot.log((not number and text) or "(a file)", False, "telegram:4242", channel="telegram", raw={"document": {"file_id": name, "file_name": name, "mime_type": kind}})
+        if not files:
+            bot.log(text, False, "telegram:4242", channel="telegram")
         threading.Thread(target=bot.reply, args=(text, "telegram:4242", "telegram"), daemon=True).start()
 
     def __getattr__(self, name):  # asking, settling, refreshing messages: there is no Telegram to show them in
@@ -573,12 +585,14 @@ def application(person, workspace, job_id):
     resume = workspace / "profile" / "resume" / "main.json"
     content = json.loads(resume.read_text()) if resume.exists() else json.loads((REPO / "jh" / "resume_templates" / "sample.json").read_text())
     (folder / "resume.json").write_text(json.dumps(demo_later.tailored(content), indent=1))
+    (folder / "keywords.md").write_text(f"# Keywords: {job['title']}, {job['company']} (job {job_id})\n")
+    shutil.copyfile(REPO / "jh" / "resume_templates" / "modern" / "preview.png", folder / "resume.png")
     me = content["basics"]
     (folder / "letter.md").write_text(f"Dear hiring team,\n\nI'd like to be your {job['title']}. For the last years I have turned messy exports into numbers people act on.\n\nYour posting asks for clear writing. I explain one finding a week to people who don't like spreadsheets, and they come back for more.\n\nRegards,\n{me['name']}\n")
     form = {"url": job["url"], "template": "modern", "resume": f"out/job-{job_id}/resume.json", "letter": f"out/job-{job_id}/letter.md", "fields": [
         {"q": "Full name", "a": me["name"], "from": "Your resume"}, {"q": "Email", "a": me.get("email", ""), "from": "Your resume"}, {"q": "Phone", "a": me.get("phone", ""), "from": "Your resume"},
         {"q": "Why this role?", "a": f"It is the work I already do, one step up, and {job['company']} seems to read what analysts send.", "from": "I wrote this", "long": True},
-        {"q": "Notice period", "a": ""}, {"q": "Can you start in Pune?", "a": "", "options": ["Yes", "No"]}, {"q": "Anything else?", "a": "", "optional": True}]}
+        {"q": "Notice period", "a": "" if job_id % 2 else "60 days", "from": "Your saved answers"}, {"q": "Can you start in Pune?", "a": "", "options": ["Yes", "No"]}, {"q": "Anything else?", "a": "", "optional": True}]}
     propose(person, workspace, "apply", f"job:{job_id}", f"Apply: {job['title']} at {job['company']}", json.dumps(form), "It fits what you want and closes soon.", {"job": job})
 
 
@@ -604,6 +618,9 @@ def settle_asha(workspace):
     apply_as_before(workspace, jobs[6]["id"])
     demo_later.settle(workspace)
     application("asha", workspace, jobs[0]["id"])
+    for job in jobs[1:4]:  # written for a job, and not asked about yet
+        folder = shutil.copytree(workspace / "out" / f"job-{jobs[0]['id']}", workspace / "out" / f"{job['company'].lower().replace(' ', '-')}-2026-12")
+        (folder / "keywords.md").write_text(f"# Keywords: {job['title']}, {job['company']} (job {job['id']})\n")
 
     def to(name, job):
         p = people[name]

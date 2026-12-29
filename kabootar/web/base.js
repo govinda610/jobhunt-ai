@@ -19,7 +19,9 @@ const Reach = {
     const back = Reach.off;
     Reach.off = false;
     Reach.paint();
-    if (back) for (const key of [...pending.keys()]) keepNow(key);
+    if (!back) return;
+    for (const key of [...pending.keys()]) keepNow(key);
+    if (typeof Talk === "object") sendAgain();
   },
   lost() {
     Reach.off = true;
@@ -68,6 +70,7 @@ const noLine = (path) =>
   );
 
 /* ---------- the server ---------- */
+const QUICK = /^(say|state|pulse|decide|undecide|settings|policy|push)\b/; // a line that hangs for 20 seconds is no line
 async function api(path, body) {
   const options =
     body === undefined
@@ -76,7 +79,7 @@ async function api(path, body) {
   const never = !navigator.onLine; // it can't even have left
   let answer;
   try {
-    answer = await fetch(`/api/${path}`, options);
+    answer = await fetch(`/api/${path}`, QUICK.test(path) && AbortSignal.timeout ? { ...options, signal: AbortSignal.timeout(20000) } : options);
   } catch {
     if (KB.me) Reach.lost();
     throw path === "decide" && !never
@@ -160,6 +163,9 @@ Object.assign(I, {
   night: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.500 10.500z"/>',
   day: '<circle cx="12" cy="12" r="4.500"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500 19 19M5 19l1.500-1.500M17.500 6.500 19 5"/>',
   tick: '<path d="m5 13 4 4L19 7"/>',
+  up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21"/>',
   clip: '<path d="m20 11-8.500 8.500a5 5 0 0 1-7-7L13 4a3.300 3.300 0 0 1 4.700 4.700l-8.500 8.500a1.700 1.700 0 0 1-2.400-2.400L14 7.500"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   browser: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',

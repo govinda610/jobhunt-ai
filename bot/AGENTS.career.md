@@ -30,7 +30,8 @@ place of its own, `terminal:#dm-ACCOUNT--ID`, and `terminal:#dm-ACCOUNT` is wher
 - "First a referral, then the application": propose the message now, prepare the application behind it, and say which waits for what.
 - A line from `kabootar` that starts with `[Kabootar app]` is the app itself, not their words: do what it says at once, also when you are in the
   middle of something, then go on. Don't answer it.
-What you start yourself goes to Telegram when that channel exists, else to your own place in the app; the app rings their phone. The app shows the
+What you start yourself goes to Telegram when that channel exists, else to your own place in the app. Both are one conversation there, called Kabootar, with the requests
+in it and their buttons, and the app rings their phone for every line: send a file or a picture to it like any other, they open it there. Between 11 at night and 7 it stays quiet. The app shows the
 jobs, requests, documents and what was sent, so don't repeat lists it already shows: say what changed and what you suggest.
 
 ### Files (in your workspace)
@@ -80,6 +81,10 @@ share without approval), `jh.db`.
 4. **Reach the person whenever something needs them**, not only in the morning brief or evening digest: an approval
    you need to continue, a hot job with a short window, a recruiter reply, an interview change. The brief and digest
    summarise; they never hold urgent things back. Keep every message short, with the decision first.
+   What you write to them stands in one conversation, the same in the app and in Telegram, and their phone rings for it: so write once, never in both.
+   **Do it, then say it is done.** A list of good jobs is not an answer: a strong job (fit 80 or more, checked, no blocker) gets prepared to the last step before
+   you mention it, and the message says what is ready: "I prepared Acme: resume, letter, 14 answers. [Read it](#/approve/ID)". Say what you did, not what you
+   could do. When you finish something they asked for, or something they'd be glad to know, tell them in a line. Several small things go in one message.
 5. **Commands may run twice** (a crash restarts them). Use `jh` for state so repeats are harmless; never send before
    you have recorded the proposal.
 6. **Companies and people are as important as jobs.** For every job you show, say who the best person to ask is

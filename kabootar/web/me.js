@@ -21,8 +21,8 @@ const FIELDS = [
       ["roles", "Jobs", "list", "Data Analyst, Business Analyst"],
       ["places", "Places, best first", "list", "Pune, Bengaluru"],
       ["remote", "Remote is fine too", "switch"],
-      ["pay", "Lowest pay for a job where you'd go to an office, a year", "money"],
-      ["pay_remote", "Lowest pay for a fully remote job (empty: the same)", "money"],
+      ["pay", "Lowest pay for a job in India where you'd go to an office, a year", "money"],
+      ["pay_remote", "Lowest pay for remote work you can do from India, wherever the company is (empty: the same)", "money"],
       ["skills", "What you're good at", "list", "SQL, Excel, forecasting"],
       ["avoid", "Rank these last", "list", "Night shifts"],
     ],
@@ -31,27 +31,40 @@ const FIELDS = [
     "What you live on",
     [
       ["living_city", "Where you live", "pick"],
-      ["living_people", "How many live on it, you included", "number"],
+      ["living_owns", "I pay no rent: it's our own home", "switch"],
+      ["living_people", "How many of you would move, you included", "number"],
       ["living_rent", "Rent a month, in rupees", "number"],
-      ["living_spend", "Everything else you spend in a month", "number"],
+      ["living_spend", "What those of you spend in a month, without rent", "number"],
     ],
-    "A job in another city should leave you the same savings and the same life. I work out from this what it has to pay.",
+    "A job in another city should leave you the same savings and the same life. I work out from this what it has to pay. What you give your family at home stays the same, so leave it out.",
   ],
   [
     "Answers I may use on forms",
     [
-      ["notice", "Notice period", "text", "60 days"],
+      ["notice", "Notice period (I still ask you on every form)", "text", "60 days"],
       ["current_pay", "Current pay, as you'd say it", "text", ""],
       ["expected_pay", "Expected pay, as you'd say it", "text", ""],
       ["authorised", "Are you allowed to work in India?", "text", "Yes, I'm an Indian citizen"],
       ["relocation", "Would you move?", "text", "Yes, within India"],
     ],
   ],
+  [
+    "Your address",
+    [
+      ["address", "House and street", "text", "12, MG Road"],
+      ["address2", "Area, landmark", "text", ""],
+      ["town", "City", "text", "Pune"],
+      ["state", "State", "text", "Maharashtra"],
+      ["postcode", "PIN code", "text", "411001"],
+    ],
+    "Many company forms don't go on without one. I use it only on an application you approve.",
+  ],
   ["How I write as you", [["voice", "Your voice", "long", "Plain and direct. One specific detail. No flattery."]]],
 ];
 const lakhs = (value, currency) =>
   currency && currency !== "INR" ? `${currency} ${Number(value).toLocaleString("en-US")}` : `${+(value / 1e5).toFixed(1)} lakh`;
 
+const assumed = (key) => (key === "living_people" ? "1" : `I assume ${D.settings.elsewhere[key.slice(7)].toLocaleString("en-IN")}`);
 function field([key, label, kind, hint]) {
   const value = D.settings[key],
     id = `p-${key}`;
@@ -67,30 +80,29 @@ function field([key, label, kind, hint]) {
   if (kind === "pick")
     return `<div class="q"><label for="${id}">${label}</label><select id="${id}" data-set="${key}">${from.cities.map((city) => `<option ${city === from.city ? "selected" : ""}>${city}</option>`).join("")}</select></div>`;
   if (kind === "number")
-    return `<div class="q"><label for="${id}">${label}</label><input type="text" inputmode="numeric" id="${id}" data-set="${key}" data-money="1" value="${value || ""}" placeholder="${{ living_people: "1", living_rent: `I assume ${from.rent.toLocaleString("en-IN")}`, living_spend: `I assume ${from.spend.toLocaleString("en-IN")}` }[key]}"></div>`;
+    return `<div class="q"><label for="${id}">${label}</label><input type="text" inputmode="numeric" id="${id}" data-set="${key}" data-money="1" value="${value || ""}" placeholder="${assumed(key)}"></div>`;
   const shown = Array.isArray(value) ? value.join(", ") : (value ?? "");
   return `<div class="q"><label for="${id}">${label}</label><textarea class="one" rows="1" id="${id}" data-set="${key}" ${kind === "list" ? 'data-list="1"' : ""} placeholder="${hint ? `For example: ${esc(hint)}` : "I'll ask each time until you fill this in"}">${esc(shown)}</textarea></div>`;
 }
 
 /* what a job elsewhere has to pay: abroad first, the nearest to home's lowest pay on top */
 function payElsewhere() {
-  const { rows, source, checked } = D.settings.elsewhere,
+  const { rows, source, checked, from, pay, said_on } = D.settings.elsewhere,
+    abroad = rows.filter((r) => r.currency !== "INR"),
     line = (r) =>
-      `<tr><th scope="row">${esc(r.city)}</th><td>${money(r.pay, r.currency)}</td><td class="soft">${r.currency === "INR" ? "" : money(r.at_home)}</td></tr>`,
+      `<tr><th scope="row">${esc(r.city)}</th><td><b>${money(r.pay, r.currency)}</b>${r.currency === "INR" ? "" : `<br><span class="small soft">${money(r.at_home)}</span>`}</td><td class="soft">${r.market ? `${money(r.market, r.currency)}${r.market < r.pay ? '<br><span class="small warn">Few pay enough</span>' : ""}` : ""}</td></tr>`,
     part = (title, some) =>
       `<tbody><tr><th colspan="3" class="soft small">${title}</th></tr>${some
         .sort((a, b) => a.at_home - b.at_home)
         .map(line)
         .join("")}</tbody>`;
   if (!rows.length) return '<p class="soft">Fill in your lowest pay above, and I\'ll show what a job in other cities has to pay.</p>';
-  return `<table class="worths"><caption>What a job there has to pay, a year before tax</caption>${part(
-    "Abroad",
-    rows.filter((r) => r.currency !== "INR"),
-  )}${part(
-    "In India",
-    rows.filter((r) => r.currency === "INR"),
-  )}</table>
-    <p class="small soft">Your savings stay the same in rupees. What you spend follows the city's prices and rents (<a href="${webLink(source)}" target="_blank" rel="noreferrer">Numbeo</a>, ${day(checked)}), and I add that country's tax for a single person. An estimate: check it before you say yes to an offer.</p>`;
+  return `${pay > D.settings.pay ? `<p class="note">You said ${money(D.settings.pay)} on ${day(said_on)}. Prices rose since, so I use ${money(pay)} now.</p>` : ""}
+    <table class="worths"><caption>The least a job there should pay, a year before tax</caption><thead><tr><th scope="col">City</th><th scope="col">The least</th><th scope="col">What engineers get</th></tr></thead>${part("Abroad", abroad)}${part(
+      "In India",
+      rows.filter((r) => r.currency === "INR"),
+    )}</table>
+    <p class="small soft">Measured against ${money(from.pay)} in ${esc(from.city)}, which leaves about ${money(from.left)} a year after tax and living. In each city I add its prices and rents (<a href="${webLink(source)}" target="_blank" rel="noreferrer">Numbeo</a>, ${day(checked)}), its tax for one person, health cover and a flight home a year. The right column is the median for a machine learning engineer (levels.fyi): ask for that when it's more. Prices, exchange rates and inflation refresh by themselves. It's an estimate: check it before you say yes to an offer.</p>`;
 }
 /* the row for a job's place: its city, or the cheapest city I know in its country */
 const worthIn = (place) =>
@@ -108,9 +120,11 @@ function meView(said) {
   $("#main").innerHTML =
     `<div class="wrap all"><section class="card"><h1>What I go by</h1><p class="soft">Change anything here and I'll use it from the next job on. Saved as you type.</p>
     ${notes[said] ? `<p class="note">${esc(notes[said])}</p>` : ""}
-    ${FIELDS.map(([title, fields, why]) => `<h2>${title}</h2>${why ? `<p class="soft">${why}</p>` : ""}${fields.map(field).join("")}${why ? `<div id="elsewhere">${payElsewhere()}</div>` : ""}`).join("")}
+    ${FIELDS.map(([title, fields, why]) => `<h2>${title}</h2>${why ? `<p class="soft">${why}</p>` : ""}${fields.map(field).join("")}${fields[0][0] === "living_city" ? `<div id="elsewhere">${payElsewhere()}</div>` : ""}`).join("")}
     <h2 id="connections">What I'm connected to</h2><ul class="rows" id="links">${connections()}</ul>
     <label class="switch"><input type="checkbox" data-premium ${me.policy.premium ? "checked" : ""}><span><b>I have LinkedIn Premium</b><br><span class="small soft">Without it, LinkedIn allows ${plural(me.notes.month, "connection note")} a month, and I count them.</span></span></label>
+    <h2>When I ring</h2><label class="switch"><input type="checkbox" data-ring="loud" ${KB.state.loud ? "checked" : ""}><span><b>At night too</b><br><span class="small soft">Off: from 11 at night to 7 in the morning I stay quiet, unless you're up and using me. What came meanwhile rings once in the morning.</span></span></label>
+    ${KB.me.telegram ? `<label class="switch"><input type="checkbox" data-ring="tgring" ${KB.state.tgring ? "checked" : ""}><span><b>In Telegram too</b><br><span class="small soft">Off: Telegram gets everything without a sound once this app rings on a device of yours.</span></span></label>` : ""}
     <h2>What I may do without asking</h2><p class="soft">Everything is off until you turn it on. Money, posts and first messages always ask.</p>
     ${ALONE.map(([kind, label, why]) => `<label class="switch"><input type="checkbox" data-mode="${kind}" ${me.policy.modes[kind] === "auto" ? "checked" : ""}><span><b>${label}</b><br><span class="small soft">${why}</span></span></label>`).join("")}
     ${signingIn(me)}${me.owner ? peopleView() : ""}
@@ -169,8 +183,18 @@ function connections() {
       "Notifications on this device",
       Push.why(),
       Push.on ? '<span class="good small">On</span>' : "",
-      Push.possible() ? `<button class="btn" data-do="push">${Push.on ? "Turn off" : "Turn on"}</button>` : "",
-    )
+      Push.possible()
+        ? `${Push.on ? '<button class="btn bare" data-do="ringtest">Try it</button>' : ""}<button class="btn" data-do="push">${Push.on ? "Turn off" : "Turn on"}</button>`
+        : "",
+    ) +
+    (install
+      ? row(
+          "Kabootar as an app",
+          "An icon of its own, without the browser around it",
+          "",
+          '<button class="btn go" data-do="install">Install</button>',
+        )
+      : "")
   );
 }
 /* lending the server a device's internet: Tailscale on the device, once, and a yes in the network owner's list */
@@ -236,7 +260,7 @@ async function connectTelegram() {
   try {
     const { link } = await api("telegram/link", {});
     sheet(
-      `<div class="stack"><h2 id="sheet-title">Connect Telegram</h2><p>Telegram opens with my chat. Press <b>Start</b> there, then come back.</p><div class="row"><a class="btn go" href="${esc(link)}" target="_blank" rel="noreferrer" data-do="telegram-wait">Open Telegram</a><button class="btn" data-do="close">Not now</button></div><p class="small soft" id="tg" role="status"></p></div>`,
+      `<div class="stack"><h2 id="sheet-title">${KB.me.telegram ? "Telegram" : "Connect Telegram"}</h2><p>Telegram opens with my chat. Press <b>Start</b> there, then come back.</p><div class="row"><a class="btn go" href="${esc(link)}" target="_blank" rel="noreferrer" data-do="telegram-wait">Open Telegram</a><button class="btn" data-do="close">Not now</button></div>${KB.me.telegram ? `<p>Or do without it: everything I'd write there comes here, and rings here.${Push.on ? "" : " Turn notifications on first, or you won't hear me."}</p><div class="row"><button class="btn" data-do="tgoff">Turn Telegram off</button></div>` : ""}<p class="small soft" id="tg" role="status"></p></div>`,
     );
   } catch (error) {
     toast(error.message);
@@ -257,13 +281,20 @@ async function waitForTelegram() {
 }
 
 /* ---------- notifications ---------- */
+const isApple = () => /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1); // an iPad says it is a Mac
+/* Android's and the desktop's own "install" question comes when the person asks for it */
+let install = null;
+addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  install = e;
+  if (location.hash === "#/me") $("#links").innerHTML = connections();
+});
 const Push = {
   on: false,
   possible: () => !!("serviceWorker" in navigator && "PushManager" in window && window.Notification && Notification.permission !== "denied"),
   why() {
     if (this.possible()) return "I ring when something needs you";
-    const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1); // an iPad says it is a Mac
-    if (apple && !navigator.standalone) return "On an iPhone or iPad, first add me to your Home Screen: tap Share, then Add to Home Screen";
+    if (isApple() && !navigator.standalone) return "On an iPhone or iPad, first add me to your Home Screen: tap Share, then Add to Home Screen";
     return window.Notification?.permission === "denied"
       ? "Your browser blocks them. You can allow them from the lock icon next to the address"
       : "This browser can't ring";
@@ -271,7 +302,41 @@ const Push = {
   async look() {
     if (!("serviceWorker" in navigator)) return;
     const worker = await navigator.serviceWorker.register("/worker.js");
-    if (window.Notification?.permission === "granted") this.on = !!(await worker.pushManager.getSubscription());
+    navigator.serviceWorker.addEventListener("message", (e) => e.data?.go && go(e.data.go));
+    if (window.Notification?.permission !== "granted") return;
+    let made = await worker.pushManager.getSubscription();
+    if (!made && localStorage.getItem("kb.rings"))
+      made = await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: KB.push }); // the phone dropped it; they didn't
+    this.on = !!made;
+    if (made) await api("push", { endpoint: made.endpoint }); // the server may have lost it
+    this.tidy();
+  },
+  /* what was dealt with since goes from the phone's list, and the number on the app's icon is right */
+  async tidy() {
+    const waits = forYou(),
+      reg = await navigator.serviceWorker?.ready;
+    waits.length ? navigator.setAppBadge?.(waits.length) : navigator.clearAppBadge?.();
+    for (const shown of (await reg?.getNotifications?.()) || []) {
+      const { event, page } = shown.data || {};
+      if ((event && !waits.some((x) => x.id === String(event))) || (page?.startsWith("#/chat") && chatting())) shown.close();
+    }
+  },
+  /* offered once on Today, Approve and the chat, until it is on or they say later */
+  offer() {
+    if (this.on || KB.state.ringlater > Date.now() || window.TelegramWebviewProxy) return "";
+    const words = this.possible()
+      ? [
+          "Shall I ring this phone?".replace("phone", SMALL() ? "phone" : "computer"),
+          "When something needs your yes, and when I have news. Like Telegram does.",
+          `<button class="btn go" data-do="push">Yes, ring</button>`,
+        ]
+      : isApple() && !navigator.standalone
+        ? ["Put me on your Home Screen", "Then I'm an app of my own, and I can ring. Tap Share below, then Add to Home Screen.", ""]
+        : null;
+    return (
+      words &&
+      `<div class="offer card"><div><b>${words[0]}</b><p class="small soft">${words[1]}</p></div><div class="row">${words[2]}<button class="btn bare" data-do="ringlater">Later</button></div></div>`
+    );
   },
   async turn() {
     const worker = await navigator.serviceWorker.ready,
@@ -282,9 +347,10 @@ const Push = {
     } else {
       if ((await Notification.requestPermission()) !== "granted") throw new Error("Your browser said no to notifications.");
       const made = await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: KB.push });
-      await api("push", { endpoint: made.endpoint });
+      await api("push", { endpoint: made.endpoint, first: true });
     }
     this.on = !now;
+    this.on ? localStorage.setItem("kb.rings", "1") : localStorage.removeItem("kb.rings");
   },
 };
 Push.look().catch(() => {});

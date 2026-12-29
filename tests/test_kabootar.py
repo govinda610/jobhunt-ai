@@ -136,7 +136,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         with ledger.opened("asker") as conn:
             conn.execute("DELETE FROM events")
-        for table in ("releases", "telegram_asks", "telegram_updates", "telegram_links", "sessions", "tries", "codes", "state"):
+        for table in ("releases", "telegram_asks", "telegram_updates", "telegram_links", "sessions", "tries", "codes", "state", "push", "notices"):
             store.run(f"DELETE FROM {table}")
         store.run("DELETE FROM logins")
         store.set_person("asker", policy="{}")
@@ -345,6 +345,9 @@ class GateTests(Base):
         with mock.patch.object(self.hub, "desk", side_effect=lambda person, path, body=None, **_: made if path == "doc/finish" else {}):
             self.assertEqual(self.post("decide", {"id": event, "yes": True, "body": json.dumps(shown)})[0], 400)
             shown["fields"][1]["a"] = "60 days"
+            status, said = self.post("decide", {"id": event, "yes": True, "body": json.dumps(shown)})
+            self.assertEqual((status, "still right" in said["error"]), (400, True))
+            shown["fields"][1]["sure"] = True
             self.assertEqual(self.post("decide", {"id": event, "yes": True, "body": json.dumps(shown)})[0], 200)
         sent = json.loads(ledger.get("asker", event)["body"])
         self.assertEqual((sent["fields"][1]["a"], sent["resume_sha256"]), ("60 days", "f" * 64))
@@ -454,8 +457,8 @@ class GateTests(Base):
     def test_something_left_empty_is_asked_even_when_that_kind_goes_by_itself(self):
         store.set_person("asker", policy=json.dumps({"modes": {"apply": "auto"}}))
         card = json.dumps({"job": {"id": 1, "title": "Engineer"}})
-        for number, answer, state in ((1, "", "proposed"), (2, "60 days", "approved")):
-            body = json.dumps({"fields": [{"q": "Notice period", "a": answer}]})
+        for number, question, answer, state in ((1, "City", "", "proposed"), (2, "City", "Pune", "approved"), (3, "What is your notice period?", "30 days", "proposed")):
+            body = json.dumps({"fields": [{"q": question, "a": answer, "sure": True}]})  # the notice period is asked every time, and a bot can't be sure for them
             self.assertEqual(ledger.propose("asker", "apply", f"job:{number}", "Apply", None, body, "It fits.", card)["state"], state)
 
     def test_a_request_put_together_wrongly_is_refused_and_one_that_breaks_holds_up_nobody(self):
@@ -496,6 +499,95 @@ class GateTests(Base):
         self.assertTrue(self.hub.covers("asker", send)["allow"])
 
 
+class RingTests(Base):
+    """What a phone shows when it rings."""
+    PHONE = "https://fcm.googleapis.com/fcm/send/phone"
+
+    def setUp(self):
+        super().setUp()
+        self.who = self.signed_in()
+        self.pushed = []
+        ring = mock.patch.object(hubs.push, "send", side_effect=lambda person, url: self.pushed.append(person))
+        ring.start()
+        self.addCleanup(ring.stop)
+        self.hub.here.clear()
+        self.hub.active["asker"] = time.time()  # awake, whatever the hour of the test
+        self.post("push", {"endpoint": self.PHONE}, self.who)
+
+    def shown(self, device=PHONE):
+        return self.http("GET", f"/api/notice?to={signin.digest(device)}", None, *self.who)[1]
+
+    def test_a_short_message_can_be_answered_on_the_notification(self):
+        event = self.ask()
+        said = self.shown()
+        [notice] = said["notices"]
+        self.assertEqual((notice["body"], notice["event"], notice["act"], notice["page"]), (NOTE, event, "Send", f"#/approve/{event}"))
+        self.assertEqual(said["waiting"], 1)
+        self.assertEqual(self.shown()["notices"], [])  # each device shows it once
+        self.assertEqual(self.http("POST", "/api/decide", {"id": event, "yes": True}, self.who[0], said["csrf"])[0], 200)
+        self.assertEqual(ledger.get("asker", event)["state"], "approved")
+
+    def test_long_words_and_forms_are_opened_first(self):
+        self.ask("A long story. " * 40)
+        self.assertIsNone(self.shown()["notices"][0]["act"])
+        self.assertLessEqual(len(self.shown()["notices"] or [""]), 1)
+
+    def test_an_answered_request_rings_nowhere_else(self):
+        event = self.ask()
+        self.post("decide", {"id": event, "yes": False}, self.who)
+        self.assertEqual(self.shown()["notices"], [])
+
+    def test_what_the_bot_writes_rings_unless_they_are_reading_along(self):
+        self.hub.act("asker", "said", {"text": "**Two** jobs are [ready](#/jobs)", "chat": "home"})
+        [notice] = self.shown()["notices"]
+        self.assertEqual((notice["body"], notice["page"], notice["event"]), ("Two jobs are ready", "#/chat/home", None))
+        self.hub.here["asker"] = time.time()
+        self.hub.act("asker", "said", {"text": "More", "chat": "home"})
+        self.assertEqual(self.shown()["notices"], [])
+
+    def test_many_at_once_ring_as_one(self):
+        for number in range(5):
+            self.hub.notify("asker", f"Thing {number}", "It is here.", "#/today", f"t{number}")
+        [notice] = self.shown()["notices"]
+        self.assertEqual(notice["title"], "5 new things")
+
+    def test_a_request_about_to_run_out_is_said_once(self):
+        event = self.ask()
+        self.shown()
+        with ledger.opened("asker") as conn:
+            conn.execute("UPDATE events SET expires_at = ? WHERE id = ?", (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 3600)), event))
+        self.hub.running_out("asker")
+        self.hub.running_out("asker")
+        self.assertEqual([notice["tag"] for notice in self.shown()["notices"]], ["ending"])
+
+    def test_the_night_is_quiet_and_the_morning_rings_once(self):
+        self.hub.active.clear()
+        self.pushed.clear()
+        night, morning = (mock.Mock(wraps=hubs.datetime, **{"now.return_value": hubs.datetime(2026, 12, 30, hour, 30, tzinfo=hubs.IST)}) for hour in (2, 7))
+        store.run("DELETE FROM meta WHERE key LIKE 'woken:%'")
+        with mock.patch.object(hubs, "datetime", night):
+            self.hub.notify("asker", "News", "It is here.", "#/today", "n")
+            self.hub.wake_up("asker")
+            self.assertEqual(self.pushed, [])
+            self.hub.active["asker"] = time.time()  # they are up
+            self.assertFalse(self.hub.asleep("asker"))
+            self.hub.active.clear()
+        with mock.patch.object(hubs, "datetime", morning):
+            self.hub.wake_up("asker")
+            self.hub.wake_up("asker")
+        wait_for(lambda: self.pushed)
+        self.assertEqual(self.pushed, ["asker"])
+
+    def test_telegram_is_quiet_when_the_app_rings(self):
+        self.connect_telegram()
+        silent = lambda: next(call[1] for call in reversed(FakeTelegram.calls) if call[0] == "sendMessage")["disable_notification"]  # noqa: E731
+        self.telegram_ask(self.ask())
+        self.assertTrue(silent())
+        self.post("state", {"key": "tgring", "value": True}, self.who)
+        self.telegram_ask(self.ask("Another word", "Bela Rao"))
+        self.assertFalse(silent())
+
+
 class TelegramTests(Base):
     def test_a_tap_on_the_services_own_message_counts(self):
         self.connect_telegram()
@@ -509,6 +601,11 @@ class TelegramTests(Base):
         self.assertEqual((row["state"], row["approved_by"]), ("approved", f"telegram:@{CHAT}"))
         self.tap(f"jh:{event}:u", shown)
         self.assertEqual(ledger.get("asker", event)["state"], "proposed")
+
+    def test_dollars_are_money_and_not_a_formula(self):
+        token = self.connect_telegram()
+        self.bot(token, "sendRichMessage", chat_id=CHAT, rich_message={"markdown": "$30 to $50, `$HOME`, \\$9"})
+        self.assertEqual(FakeTelegram.calls[-1][1]["rich_message"]["markdown"], "\\$30 to \\$50, `$HOME`, \\$9")
 
     def test_a_tap_on_any_other_message_does_not(self):
         self.connect_telegram()
@@ -665,6 +762,40 @@ class TelegramTests(Base):
 
         for given, wanted in ((data(CHAT, TOKEN), 200), (data(CHAT, "12345:made-up"), 400), (data(STRANGER, TOKEN), 400), (data(CHAT, TOKEN, 7200), 400)):
             self.assertEqual(self.http("POST", "/api/telegram/app", {"data": given}, {})[0], wanted)
+
+
+class OneConversationTests(Base):
+    """The app and Telegram are the same conversation, files too."""
+
+    def test_a_message_sent_twice_counts_once(self):
+        self.connect_telegram()
+        for _ in range(2):
+            self.assertEqual(self.post("say", {"id": "m1", "chat": "home", "text": "hello\n\n(I'm looking at Today)"})[0], 200)
+        sent = [call[1]["text"] for call in FakeTelegram.calls if call[0] == "sendMessage"]
+        self.assertEqual((len(sent), "looking at" in sent[0]), (1, False))
+        [update] = store.every("SELECT body FROM telegram_updates WHERE person = 'asker'")
+        self.assertIn("looking at Today", json.loads(update["body"])["message"]["text"])
+
+    def test_without_telegram_it_goes_to_the_bots_own_channel(self):
+        self.post("say", {"id": "m2", "chat": "home", "text": "hello there"})
+        line = json.loads(self.channel.read_text().splitlines()[-1])
+        self.assertEqual((line["text"], "--" in line["place"]), ("hello there", False))
+
+    def test_files_of_both_channels_can_be_opened_and_nothing_else(self):
+        telegram_line = json.dumps({"document": {"file_id": "ID9", "file_name": "resume.pdf", "mime_type": "application/pdf"}})
+        self.assertEqual(workspace.files_in("telegram", telegram_line), [{"name": "resume.pdf", "type": "application/pdf", "telegram": "ID9"}])
+        kept = self.post("attach", {"name": "a.png", "type": "image/png", "content": "aGk="})[1]
+        self.assertEqual(workspace.kept(self.workspace.parent, kept["url"]), b"hi")
+        for bad in ("../bot.json", "uploads/../../bot.json", "platform.jsonl"):
+            with self.assertRaises(workspace.NotFound):
+                workspace.kept(self.workspace.parent, bad)
+
+    def test_telegram_can_be_turned_off(self):
+        self.connect_telegram()
+        with mock.patch.object(self.hub, "desk", return_value={}) as desk:
+            self.assertEqual(self.post("telegram/off", {})[0], 200)
+        desk.assert_called_once_with("asker", "telegram/off", {})
+        self.assertIsNone(self.hub.telegram.chat("asker"))
 
 
 class SignInTests(Base):

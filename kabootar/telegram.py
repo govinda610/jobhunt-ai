@@ -26,12 +26,14 @@ RINGS = 3  # with this many requests open already, the next ones come without a 
 AT_ONCE = 5  # how many that never got their message are sent in one go
 MINE = re.compile(r"[jn]h:(\d+)(?:,\d+)*:(\w+)")  # nh: and several ids are on buttons the bot made itself, before this service
 APP_LINK = re.compile(r"\[([^\[\]\n]*)\]\(#/([\w/.%-]+)\)")  # [words](#/approve/80): the app's own pages, which Telegram can't open
+LOOKING = re.compile(r"\n\n\(I'm looking at [^)]*\)$")  # what was on their screen in the app: for the bot, not for the chat (withLook in talk.js)
 UPDATES = ["message", "edited_message", "message_reaction", "my_chat_member", "callback_query"]
 WITHOUT_CHAT = ("getMe", "getFile", "answerCallbackQuery")
 IN_THEIR_CHAT = {"sendMessage", "sendRichMessage", "sendPhoto", "sendDocument", "sendVoice", "sendAudio", "sendVideo", "sendAnimation", "sendMediaGroup", "sendChatAction",
                  "editMessageText", "editMessageCaption", "editMessageReplyMarkup", "editMessageMedia", "deleteMessage", "setMessageReaction", "getChat", "getChatMember"}
 PART_NAME = re.compile(r'name="([^"\r\n]+)"(?:; filename="([^"\r\n]*)")?')
 NAMES = {"connect": "Connection request", "email_send": "Email", "apply": "Job application", "referral_ask": "Referral ask"}
+DOLLAR = re.compile(r"(`[^`\n]*`|```.*?```)|(?<!\\)\$", re.DOTALL)  # Telegram reads "$30 to $50" as a formula, except in code
 IST = timezone(timedelta(hours=5, minutes=30))
 ARRIVED = threading.Condition()
 
@@ -128,10 +130,36 @@ class Telegram:
             store.run("INSERT INTO telegram_updates VALUES (?, ?, ?)", person, number, json.dumps({**update, "update_id": number}))
             ARRIVED.notify_all()
 
-    def from_app(self, person, chat, text):
-        shown = self.call("sendMessage", chat_id=chat, text=f"<b>You, in the app</b>\n<blockquote>{html.escape(text)}</blockquote>", parse_mode="HTML", disable_notification=True)
+    def from_app(self, person, chat, text, files=()):
+        """What they wrote or attached in the app, into their Telegram chat and on to their bot. `files`: (name, type, bytes)."""
         me = {"id": chat, "is_bot": False, "first_name": store.person(person)["name"]}
-        self.hand_on(person, {"message": {"message_id": shown["message_id"], "from": me, "chat": {"id": chat, "type": "private", "first_name": me["first_name"]}, "date": int(time.time()), "text": text}})
+        about = {"from": me, "chat": {"id": chat, "type": "private", "first_name": me["first_name"]}, "date": int(time.time())}
+        seen = LOOKING.sub("", text)
+        for number, (name, kind, content) in enumerate(files):
+            sent = self.send_file(chat, name, kind, content, f"You, in the app{f': {seen}' if seen and not number else ''}"[:1000])
+            part = next(key for key in ("document", "audio", "video", "animation") if key in sent)
+            self.hand_on(person, {"message": {**about, "message_id": sent["message_id"], part: sent[part], "caption": (text or "(a file)") if not number else "(a file)"}})
+        if not files:
+            shown = self.call("sendMessage", chat_id=chat, text=f"<b>You, in the app</b>\n<blockquote>{html.escape(cut(seen))}</blockquote>", parse_mode="HTML", disable_notification=True)
+            self.hand_on(person, {"message": {**about, "message_id": shown["message_id"], "text": text}})
+
+    def send_file(self, chat, name, kind, content, caption):
+        """A file as it is, without Telegram making a smaller picture of it."""
+        line = secrets.token_hex(16)
+        fields = {"chat_id": chat, "caption": caption, "disable_notification": "true", "disable_content_type_detection": "true"}
+        body = b"".join(f'--{line}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode() for key, value in fields.items())
+        safe, kind = re.sub(r'[\r\n"]', "", name), kind if re.fullmatch(r"[\w.+-]+/[\w.+-]+", kind) else "application/octet-stream"
+        body += f'--{line}\r\nContent-Disposition: form-data; name="document"; filename="{safe}"\r\nContent-Type: {kind}\r\n\r\n'.encode() + content + f"\r\n--{line}--\r\n".encode()
+        answer = json.loads(raw(self.token, "sendDocument", body, f"multipart/form-data; boundary={line}")[1])
+        if not answer.get("ok"):
+            raise TelegramError(f"sendDocument: {answer.get('description')}")
+        return answer["result"]
+
+    def file(self, file_id):
+        """The bytes of a file from this bot's chats."""
+        path = self.call("getFile", file_id=file_id)["file_path"]
+        with urllib.request.urlopen(f"{API}/file/bot{self.token}/{path}", timeout=120) as answer:
+            return answer.read()
 
     def begin(self, code, sender, link):
         """/start CODE: connect this Telegram account to a person."""
@@ -195,10 +223,14 @@ class Telegram:
         read = {"text": "Open and edit" if whole else "Read it in the app", "web_app": {"url": f"{self.url}/tg/approve/{event['id']}"}}
         rows = [[{"text": f"✅ {verb(event)}", "callback_data": f"jh:{event['id']}:a"}, {"text": "Skip", "callback_data": f"jh:{event['id']}:r"}]] if whole else []
         sent = self.call("sendMessage", chat_id=chat, text=text, parse_mode="HTML", link_preview_options={"is_disabled": True},
-                         disable_notification=others >= RINGS and not again, reply_markup={"inline_keyboard": [*rows, [read]]})
+                         disable_notification=(others >= RINGS and not again) or not self.rings(person), reply_markup={"inline_keyboard": [*rows, [read]]})
         store.run("INSERT OR REPLACE INTO telegram_asks VALUES (?, ?, ?, ?)", person, event["id"], sent["message_id"], text)
         if old:
             self.quietly("deleteMessage", chat_id=chat, message_id=old["message"])
+
+    def rings(self, person):
+        """The phone rings once for each thing: Telegram comes without a sound to someone whose app rings, unless they want both."""
+        return not self.hub.asleep(person) and (not store.one("SELECT 1 FROM push WHERE person = ?", person) or bool(store.get_state(person).get("tgring")))
 
     def catch_up(self, person):
         """Close the messages of requests that ran out of time, and send the ones that never got their message, a few at a time."""
@@ -241,6 +273,10 @@ class Telegram:
             self.call(method, **fields)
         except TelegramError as error:  # the message was deleted, or already says this
             print(f"telegram: {error}", flush=True)
+
+
+def cut(text):
+    return text if len(text) <= LONGEST_ASK else f"{text[:LONGEST_ASK]}..."
 
 
 def expired(event):
@@ -311,6 +347,11 @@ class ForBots(BaseHTTPRequestHandler):
             problem = str(error)
         if problem:
             return self.reply(403, {"ok": False, "error_code": 403, "description": f"Forbidden: {problem}"})
+        if isinstance(fields.get("rich_message"), dict) and isinstance(fields["rich_message"].get("markdown"), str):
+            fields["rich_message"]["markdown"] = DOLLAR.sub(lambda found: found[1] or "\\$", fields["rich_message"]["markdown"])
+        if kind == "application/json" and method.startswith("send") and not self.server.rings(link["person"]):
+            fields["disable_notification"] = True
+            body = json.dumps(fields).encode()
         if kind == "application/json" and method in ("sendMessage", "sendRichMessage", "editMessageText"):
             body = json.dumps(open_in_app(fields, self.server.url, link["person"])).encode()
         status, answer = raw(self.server.token, method, body, kind)
@@ -451,8 +492,8 @@ def not_allowed(link, method, fields):
     return None
 
 
-def serve_bots(token, port, url):
+def serve_bots(token, port, url, rings=lambda person: True):
     server = ThreadingHTTPServer(("127.0.0.1", port), ForBots)
-    server.token, server.url, server.daemon_threads = token, url, True
+    server.token, server.url, server.rings, server.daemon_threads = token, url, rings, True
     threading.Thread(target=server.serve_forever, daemon=True, name="telegram for bots").start()
     return server

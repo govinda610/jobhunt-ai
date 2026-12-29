@@ -3,6 +3,7 @@
 
 import math
 import tomllib
+from datetime import date
 from pathlib import Path
 
 from jh.shared import UsageError
@@ -22,6 +23,7 @@ gratuity_rate = 0.0481
 slabs = [[0, 0.0], [400000, 0.05], [800000, 0.10], [1200000, 0.15], [1600000, 0.20], [2000000, 0.25], [2400000, 0.30]]
 """
 DEFAULTS = tomllib.loads(DEFAULT_RULES)
+DEFAULT_UNTIL = date(2027, 3, 31)  # the last day of the tax year these rules are for
 RULES_RELATIVE_PATH = Path("pay") / "india_rules.toml"
 ABROAD = tomllib.loads((Path(__file__).parent / "net_pay_rules.toml").read_text(encoding="utf-8"))
 COUNTRIES = ("india", *ABROAD)

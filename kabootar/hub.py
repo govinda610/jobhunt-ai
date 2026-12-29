@@ -9,19 +9,24 @@ import secrets
 import socket
 import threading
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.parse import quote
 
 from jh import audit
-from jh.timeutil import parse, utc_now
-from kabootar import ledger, push, store
+from jh.timeutil import iso, parse, utc_now
+from kabootar import ledger, notices, push, store
 from kabootar.signin import Codes
-from kabootar.telegram import IST, clock, describe, expired
+from kabootar.telegram import IST, clock, describe, expired, title, verb
 
 DESKS = Path(os.environ.get("KABOOTAR_DESKS", "/run/kabootar-desk"))
 MOST_PEOPLE = int(os.environ.get("KABOOTAR_MOST_PEOPLE", "5"))
 AUDIT_EVERY = 15 * 60
 SIGN_IN_AGAIN = 120  # seconds between looks whether they are signed in, for a yes that waits for it
+HERE = 7  # seconds since a device last had the conversation on screen: then nothing rings for a line in it
+NIGHT, MORNING = 23, 7  # hours, Indian time
+UP = 20 * 60  # seconds since a device last asked for something: they are awake
+SOON = 3  # hours before requests run out of time that the person is told, once
 SITES = {"linkedin": "LinkedIn", "naukri": "Naukri", "indeed": "Indeed", "glassdoor": "Glassdoor"}
 
 
@@ -49,6 +54,8 @@ class Hub:
         self.url = public_url
         self.codes = Codes()
         self.telegram = None  # set when there is a Telegram bot
+        self.active = {}  # person -> when a device of theirs last asked for anything
+        self.here = {}  # person -> when a device last showed them the conversation
 
     # ------------------------------------------------------------ the person's desk
 
@@ -75,7 +82,7 @@ class Hub:
     def act(self, person, op, fields):
         """One request from a bot through the socket."""
         if op == "said":
-            return self.notify(person)
+            return self.said(person, str(fields["text"]), str(fields.get("chat") or "home"))
         if op == "covers":
             return self.covers(person, fields["what"])
         if op not in ledger.ASKED_BY_BOT:
@@ -85,13 +92,18 @@ class Hub:
             result["link"] = f"#/approve/{result['id']}"  # what the bot can link to in a chat of the app
             if "replaced" in result:
                 self.in_telegram("settle", person, result["replaced"], "Replaced by a newer version.")
+                notices.settled(person, result["replaced"])
             if result["needs_approval"] and not result["existing"]:
-                self.in_telegram("ask", person, ledger.get(person, result["id"]))
-                self.notify(person)
+                event = ledger.get(person, result["id"])
+                self.in_telegram("ask", person, event)
+                self.ring_for(person, event)
         elif op == "done":
             self.in_telegram("settle", person, int(fields["id"]), f"✅ Sent, {clock()}")
+            event = ledger.get(person, int(fields["id"]))
+            self.notify(person, f"Sent: {title(event)}", "It went out as you approved it.", f"#/approve/{event['id']}", f"ask-{event['id']}")
         elif op == "withdraw":
             self.in_telegram("settle", person, int(fields["id"]), "I took this one back: it no longer makes sense.")
+            notices.settled(person, int(fields["id"]))
         return result
 
     def covers(self, person, what):
@@ -109,9 +121,56 @@ class Hub:
             except Exception as error:  # noqa: BLE001
                 print(f"telegram {what}: {error}", flush=True)
 
-    def notify(self, person):
-        threading.Thread(target=push.send, args=(person, self.url), daemon=True).start()
+    def notify(self, person, title, body, page, tag, event=None, act=None):
+        """Ring every device of theirs that asked for it."""
+        notices.add(person, title, body, page, tag, event, act)
+        if not self.asleep(person):
+            threading.Thread(target=push.send, args=(person, self.url), daemon=True).start()
         return {}
+
+    def asleep(self, person):
+        """At night nothing rings, unless they are up, or want it to. What came meanwhile rings once in the morning (`wake_up`)."""
+        hour = datetime.now(IST).hour
+        return (hour >= NIGHT or hour < MORNING) and time.time() - self.active.get(person, 0) > UP and not store.get_state(person).get("loud")
+
+    def wake_up(self, person):
+        """What arrived in the night and no device has shown yet."""
+        today = datetime.now(IST).strftime("%Y-%m-%d")
+        if self.asleep(person) or store.get_meta(f"woken:{person}") == today or datetime.now(IST).hour < MORNING:
+            return
+        store.put_meta(f"woken:{person}", today)
+        newest = store.one("SELECT MAX(id) FROM notices WHERE person = ? AND at > ?", person, time.time() - 12 * 3600)[0]
+        if newest and store.one("SELECT 1 FROM push WHERE person = ? AND told < ?", person, newest):
+            threading.Thread(target=push.send, args=(person, self.url), daemon=True).start()
+
+    def interviews(self, person):
+        """The evening before an interview and an hour before it."""
+        for soon in self.desk(person, "interviews", {"hours": 16})["coming"]:
+            at = parse(soon["at"])
+            left = at - utc_now()
+            when = "hour" if left < timedelta(minutes=75) else "day"
+            name = f"interview:{person}:{soon['id']}:{soon['at']}:{when}"
+            if store.get_meta(name) or (when == "day" and datetime.now(IST).hour < 17 and left > timedelta(hours=6)):
+                continue
+            store.put_meta(name, "told")
+            local = at.astimezone(IST)
+            self.notify(person, f"Interview at {local.strftime('%-I:%M %p').lower()}{'' if local.date() == datetime.now(IST).date() else ' tomorrow'}: {soon['company'] or soon['title']}",
+                        "Your brief is ready: who you meet, what they ask, what to say.", f"#/round/{soon['id']}", f"interview-{soon['id']}")
+
+    def ring_for(self, person, event):
+        """A request, with its exact words; a short message can be answered on the notification itself."""
+        words = event["body"] or ""
+        short = event["kind"] != "apply" and bool(words) and len(words) <= notices.SHORT and not event["card"].get("attachments") and not self.before_yes(person, event)
+        body = words if short else notices.plain(event["reason"] or event["summary"] or words)[:300]
+        if short and event["card"].get("subject"):
+            body = f"{event['card']['subject']}\n{words}"
+        self.notify(person, title(event), body, f"#/approve/{event['id']}", f"ask-{event['id']}", event["id"], verb(event) if short else None)
+
+    def said(self, person, text, chat):
+        """The bot wrote something, in the app or in Telegram: the phone rings, unless they are reading along."""
+        if time.time() - self.here.get(person, 0) < HERE:
+            return {}
+        return self.notify(person, "Kabootar", notices.plain(text)[:400], f"#/chat/{chat}", f"chat-{chat}")
 
     # ------------------------------------------------------------ the person's side
 
@@ -126,6 +185,7 @@ class Hub:
         return event
 
     def tell_decided(self, person, event, yes):
+        notices.settled(person, event["id"])
         where = "in the app" if (event["approved_by"] or "").startswith("app") else "here"
         changed = " with your changes" if event["card"].get("changed_by_person") else ""
         line = f"✅ You said yes {where}{changed}, {clock()}" if yes else f"Skipped, {clock()}"
@@ -199,13 +259,20 @@ class Hub:
             row = store.one("SELECT token FROM telegram_links WHERE person = ?", person)
         return row["token"]
 
-    def say_in_telegram(self, person, text):
+    def say_in_telegram(self, person, text, files=()):
         """The person writes in their Telegram chat from the app. A bot can't post as them, so the chat shows what they wrote as
         a quote, and their bot gets it like any other message of theirs."""
         chat = self.telegram and self.telegram.chat(person)
-        if not chat or not text:
-            raise ledger.Refused("Telegram isn't connected yet" if text else "nothing to say")
-        self.telegram.from_app(person, chat, text)
+        if not chat or not (text or files):
+            raise ledger.Refused("nothing to say" if chat else "Telegram isn't connected yet")
+        self.telegram.from_app(person, chat, text, [(str(file["name"]), str(file.get("type") or ""), self.desk(person, f"kept/{quote(str(file['url']))}")) for file in files])
+        return {}
+
+    def telegram_off(self, person):
+        """Only the app from now on. Connecting it again is the same as the first time."""
+        self.desk(person, "telegram/off", {})
+        store.run("UPDATE telegram_links SET chat = NULL WHERE person = ?", person)
+        store.run("DELETE FROM telegram_asks WHERE person = ?", person)
         return {}
 
     def telegram_linked(self, person, chat):
@@ -253,11 +320,27 @@ class Hub:
             words.append(f"LinkedIn's {ledger.NOTES_A_MONTH} notes for this month are used. Open the app to send this one without a note.")
         return " ".join(words)
 
+    def running_out(self, person):
+        """Requests that end within a few hours: said once, together."""
+        told = json.loads(store.get_meta(f"running-out:{person}") or "[]")
+        limit = iso(utc_now() + timedelta(hours=SOON))
+        ending = [event for event in ledger.list(person, state="proposed")["events"] if ledger.ready(event) and not expired(event) and event["expires_at"] and event["expires_at"] < limit]
+        if any(event["id"] not in told for event in ending):
+            many = len(ending) > 1
+            self.notify(person, f"{len(ending)} requests run out soon" if many else f"Runs out soon: {title(ending[0])}", "; ".join(title(event) for event in ending[:6]),
+                        "#/approve/all" if many else f"#/approve/{ending[0]['id']}", "ending")
+            store.put_meta(f"running-out:{person}", json.dumps([event["id"] for event in ending]))
+
     def watch(self):
         """The audit: outward steps in the browser with no yes behind them go to the person directly."""
         while True:
             for person in store.people():
                 self.in_telegram("catch_up", person["id"])
+                for look in (self.running_out, self.wake_up, self.interviews):
+                    try:
+                        look(person["id"])
+                    except Exception as error:  # noqa: BLE001 - tried again next time
+                        print(f"{look.__name__} {person['id']}: {error}", flush=True)
                 settings = json.loads(store.get_meta(f"audit:{person['id']}") or "{}")
                 if not settings:
                     continue
@@ -268,6 +351,7 @@ class Hub:
                     if found.get("uncovered") and self.telegram and self.telegram.chat(person["id"]):
                         self.telegram.call("sendMessage", chat_id=self.telegram.chat(person["id"]), text=audit.summary(found))
                     if found.get("uncovered"):
+                        self.notify(person["id"], "I did something without your yes", audit.summary(found), "#/chat/home", "audit")
                         self.desk(person["id"], "wake", {"id": f"audit-{int(time.time())}", "note": audit.summary(found)})
                     audit.mark_read(folder, found)
                 except Exception as error:  # noqa: BLE001 - tried again next time: the lines are not marked as read

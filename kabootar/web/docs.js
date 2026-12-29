@@ -208,7 +208,7 @@ async function undoDoc(k) {
 /* every document by name, beside the open one; on a narrow screen a row above it */
 const shelf = (k) =>
   Object.keys(D.docs).length > 1
-    ? `<nav class="shelf card" aria-label="All documents"><ul>${Object.values(D.docs)
+    ? `<nav class="shelf card" aria-label="All documents"><ul><li><a href="#/docs">All resumes</a></li>${Object.values(D.docs)
         .map((doc) => `<li><a href="#/docs/${doc.id}" ${doc.id === k ? 'aria-current="page"' : ""}>${esc(doc.name)}</a></li>`)
         .join("")}</ul></nav>`
     : "";
