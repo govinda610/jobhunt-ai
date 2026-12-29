@@ -6,7 +6,7 @@ import json
 import math
 import tomllib
 import urllib.request
-from functools import cache
+from functools import lru_cache
 from pathlib import Path
 
 from jh import netpay
@@ -48,7 +48,7 @@ def spending(living):
     return rent, other
 
 
-@cache
+@lru_cache(maxsize=5000)
 def in_hand(country, state, gross):
     """A year's pay after tax. In India the provident fund counts: it is saved, not spent."""
     if country == "india":

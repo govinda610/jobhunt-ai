@@ -6,6 +6,7 @@ profile/synonyms.toml and are merged in by load_groups."""
 import copy
 import re
 import tomllib
+from functools import lru_cache
 from pathlib import Path
 
 SYNONYMS_RELATIVE_PATH = Path("profile") / "synonyms.toml"
@@ -77,7 +78,13 @@ def merge_groups(defaults, user_groups):
 def canonical(text, groups):
     """The lowercased text with every term replaced by its group's canonical form. Whole words only; the longest
     term wins; a replacement is never replaced again."""
+    mapping, pattern = prepared(tuple(map(tuple, groups)))
+    return pattern.sub(lambda found: mapping[found.group(0)], text.lower())
+
+
+@lru_cache(maxsize=8)
+def prepared(groups):
+    """({term: its canonical form}, the pattern that finds any term): the same for thousands of jobs in a row."""
     mapping = {term.lower(): group[0] for group in groups for term in group}
     alternatives = sorted(mapping, key=len, reverse=True)
-    pattern = r"(?<!\w)(?:" + "|".join(re.escape(term) for term in alternatives) + r")(?!\w)"
-    return re.sub(pattern, lambda found: mapping[found.group(0)], text.lower())
+    return mapping, re.compile(r"(?<!\w)(?:" + "|".join(re.escape(term) for term in alternatives) + r")(?!\w)")
