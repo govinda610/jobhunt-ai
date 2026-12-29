@@ -108,7 +108,7 @@ class ActTests(unittest.TestCase):
         event_id = self.propose()["id"]
         self.act("approve", event_id, "--by", APPROVER)
         self.act("start", event_id)
-        code, _ = self.act("done", event_id)
+        code, _ = self.act("done", event_id, "--seen", "it is there")
         self.assertEqual(code, 0)
         row = self.event(event_id)
         self.assertEqual(row["state"], "done")
@@ -116,7 +116,7 @@ class ActTests(unittest.TestCase):
 
     def test_done_on_proposed_exits_2(self):
         event_id = self.propose()["id"]
-        code, _ = self.act("done", event_id)
+        code, _ = self.act("done", event_id, "--seen", "it is there")
         self.assertEqual(code, 2)
         self.assertEqual(self.event(event_id)["state"], "proposed")
 
@@ -155,12 +155,12 @@ class ActTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("already started", data["error"])  # a crash in between must not send twice
         self.assertEqual(self.act("start", event_id, "--not-sent", "the thread has no message from us")[0], 0)
-        self.assertEqual(self.act("done", event_id)[0], 0)
+        self.assertEqual(self.act("done", event_id, "--seen", "it is there")[0], 0)
         self.assertEqual(self.act("start", event_id, "--not-sent", "x")[0], 2)
 
     def test_done_needs_a_start(self):
         event_id = self.approved()
-        code, data = self.act("done", event_id)
+        code, data = self.act("done", event_id, "--seen", "it is there")
         self.assertEqual(code, 2)
         self.assertIn("jh act start", data["error"])
 
@@ -194,7 +194,7 @@ class ActTests(unittest.TestCase):
         self.assertEqual(self.act("approve", first, "--by", APPROVER)[0], 2)
         self.act("approve", second, "--by", APPROVER)
         self.assertEqual(json.loads(self.act("start", second)[1]["body"]), {"notice": "60 days"})
-        self.act("done", second)
+        self.act("done", second, "--seen", "it is there")
         form.write_text('{"notice": "90 days"}')
         self.assertEqual((ask()[1]["id"], ask()[1]["state"]), (second, "done"))
 

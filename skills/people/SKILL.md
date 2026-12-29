@@ -92,9 +92,9 @@ After a yes to a referral: when they answer, prepare the application at once and
    person, what we want from it, which job (with its id). Both are saved with the request and shown in it. Changed words
    make a new request with a new id; the old one is marked as replaced for you.
    Then stop (AGENTS rule 2): the person sees the exact text and answers.
-10. **After approval, send it yourself** (AGENTS rule 2): `jh act start ID --json` returns `body`, the approved words, once;
-    send exactly those: a LinkedIn message, or a Gmail draft sent by `gws gmail users drafts send`; check its
-    `--help` for the body shape). Then `jh act done ID`, then `jh contact touch CONTACT_ID`, then tell the person.
+10. **After approval.** A LinkedIn message goes by itself: a program sends it and checks whose thread it is in (AGENTS rule 2). You only see to it, before you propose, that the contact has their
+    `profile_url`, or give `--thread URL` when they aren't connected. An email or a connection request you send: `jh act start ID --json` returns `body`, the approved words, once;
+    send exactly those (an email: a Gmail draft sent by `gws gmail users drafts send`; a request: on the profile whose name you just read). Then `jh act done ID --seen "WHAT SHOWS IT"`, then `jh contact touch CONTACT_ID`.
 11. **People who post openings** (from the discover skill's LinkedIn posts step) hire again. Connect with a note
     that names their post (or, if already connected, write to them about it), thank them after any reply, and keep them in the keep-in-touch list (`jh contact touch ID`
     after each exchange). Message them directly with the resume when the post says "DM me" or the role fits well;

@@ -32,7 +32,7 @@ os.environ.update(HOME=str(TOP), JH_HOME=str(TOP / "nowhere"), KABOOTAR_HOME=str
 from jh import act, prefs, remote  # noqa: E402
 from jh.shared import open_db  # noqa: E402
 from kabootar import hub as hubs  # noqa: E402
-from kabootar import ledger, push, signin, store, telegram, web, words, workspace  # noqa: E402
+from kabootar import carry, ledger, push, signin, store, telegram, web, words, workspace  # noqa: E402
 from kabootar.gate import Gate  # noqa: E402
 
 ME = getpass.getuser()
@@ -113,7 +113,7 @@ class Base(unittest.TestCase):
             tool.chmod(0o755)
         cls.gate_path = str(TOP / "gate.sock")
         cls.env = {**os.environ, "PATH": f"{cls.bin}:{os.environ['PATH']}", "JH_HOME": str(cls.workspace), "JH_GATE": cls.gate_path, "JH_GATE_HOME": str(cls.workspace),
-                   "KABOOTAR_DESK": str(TOP / "desks" / ME / "desk.sock"), "KABOOTAR_USER": ME, "PYTHONPATH": str(REPO), "HOME": str(TOP)}
+                   "KABOOTAR_DESK": str(TOP / "desks" / ME / "desk.sock"), "KABOOTAR_USER": ME, "PYTHONPATH": str(REPO), "HOME": str(TOP), "JH_CHROME_CDP": "http://127.0.0.1:9"}
         subprocess.run([sys.executable, "-m", "jh.cli", "init"], cwd=REPO, env=cls.env, check=True, capture_output=True)
         store.prepare()
         if not store.person("asker"):
@@ -125,6 +125,7 @@ class Base(unittest.TestCase):
         cls.patch.start()
         cls.port, cls.bots_port = free_port(), free_port()
         cls.hub = hubs.Hub(f"http://127.0.0.1:{cls.port}")
+        cls.hub.deliver = lambda person, event, name, note: cls.hub.desk(person, "wake", {"id": name, "note": note})  # never a real browser
         cls.hub.telegram = telegram.Telegram(cls.hub, TOKEN, cls.hub.url)
         telegram.serve_bots(TOKEN, cls.bots_port, cls.hub.url)
         for work in (Gate(cls.gate_path, cls.hub.act).serve_forever, cls.hub.telegram.run, cls.hub.release):
@@ -253,7 +254,7 @@ class GateTests(Base):
         self.assertEqual(self.jh("act", "start", str(event))["body"], NOTE)
         self.jh("act", "start", str(event), expect=2)
         self.assertEqual(self.post("undecide", {"id": event})[0], 400)
-        self.assertEqual(self.jh("act", "done", str(event))["state"], "done")
+        self.assertEqual(self.jh("act", "done", str(event), "--seen", "last in the thread")["state"], "done")
 
     def test_the_bot_is_woken_after_the_wait_and_not_before(self):
         event = self.ask()
@@ -762,6 +763,130 @@ class TelegramTests(Base):
 
         for given, wanted in ((data(CHAT, TOKEN), 200), (data(CHAT, "12345:made-up"), 400), (data(STRANGER, TOKEN), 400), (data(CHAT, TOKEN, 7200), 400)):
             self.assertEqual(self.http("POST", "/api/telegram/app", {"data": given}, {})[0], wanted)
+
+
+class FakeTab:
+    """LinkedIn as carry.py sees it: which thread opens, and what Send does."""
+
+    def __init__(self, thread="Vasudha Tucker", member_="ACoAAB1", profile="vasudhatucker", lands=True, turns_into=None):
+        self.thread, self.member, self.profile, self.lands, self.turns_into = thread, member_, profile, lands, turns_into
+        self.typed, self.said, self.at, self.clicks = "", [{"from": "Vasudha", "text": "Hi Govind"}], "", 0
+
+    def open(self, url):
+        self.at = url
+
+    def read(self, script=carry.LOOK):
+        if script == "location.href":
+            return f"https://www.linkedin.com/in/{self.profile}/"
+        return {"at": self.at, "names": [self.thread], "links": [f"https://www.linkedin.com/in/{self.member}"], "box": [1, 1], "typed": self.typed, "send": [9, 9] if self.typed else None, "said": list(self.said)}
+
+    def until(self, fits, seconds=0, script=carry.LOOK):
+        return self.read(script)
+
+    def click(self, spot):
+        if spot == [9, 9]:
+            self.clicks += 1
+            if self.lands:
+                self.said.append({"from": "Govind", "text": self.typed})
+            self.typed = ""
+
+    def call(self, method, **params):
+        if method == "Input.insertText":
+            self.typed = params["text"]
+            self.thread = self.turns_into or self.thread
+        elif "selectAll" in str(params):
+            self.typed = ""
+
+
+class CarryTests(unittest.TestCase):
+    """2026-12-29: words for one person went into another's thread. Never again."""
+    THREAD, WORDS = "https://www.linkedin.com/messaging/thread/2-abc==/", "Hi Vasudha, doing well!\n\nGovind"
+
+    def setUp(self):
+        quiet = mock.patch.object(carry.time, "sleep")
+        quiet.start()
+        self.addCleanup(quiet.stop)
+
+    def carry(self, tab, stopped=lambda: False, approved=None, **card):
+        return carry.send(tab, {"who": "Vasudha Tucker", "thread": self.THREAD, **card}, self.WORDS, lambda: approved or self.WORDS, stopped)
+
+    def test_it_goes_into_the_right_thread_once(self):
+        tab = FakeTab()
+        self.assertIn("Vasudha Tucker", self.carry(tab, url="https://www.linkedin.com/in/vasudhatucker"))
+        self.assertIn("already", self.carry(tab))
+        self.assertEqual(tab.clicks, 1)
+
+    def test_whatever_does_not_match_stops_it_before_send(self):
+        for tab, more in ((FakeTab(thread="Linnea Zhang"), {}), (FakeTab(thread="Vasudha Tucker, Linnea Zhang"), {}), (FakeTab(turns_into="Linnea Zhang"), {}),
+                          (FakeTab(profile="another-vasudha"), {"url": "https://www.linkedin.com/in/vasudhatucker"}), (FakeTab(), {"approved": "other words"}), (FakeTab(), {"thread": "https://evil.example/x"})):
+            with self.assertRaises(carry.NotSent):
+                self.carry(tab, **more)
+            self.assertEqual((tab.clicks, tab.typed), (0, ""))  # and nothing half written is left in their box
+
+    def test_the_person_can_stop_it(self):
+        tab = FakeTab()
+        with self.assertRaises(carry.Stopped):
+            self.carry(tab, stopped=lambda: True)
+        self.assertEqual((tab.clicks, tab.typed), (0, ""))
+
+    def test_a_message_that_is_not_seen_afterwards_is_never_called_sent(self):
+        with self.assertRaises(carry.Unsure):
+            self.carry(FakeTab(lands=False))
+
+    def test_names_are_compared_as_people_write_them(self):
+        self.assertEqual(carry.plain("Zoë  Müller (She/Her) 🚀"), carry.plain("Zoe Muller"))
+        self.assertNotEqual(carry.plain("Vasudha Tucker"), carry.plain("Vasudha T"))
+
+
+class YesTests(Base):
+    """Nothing outward without a yes that is under way, and a yes doesn't get lost."""
+
+    def may(self, action, site="jobs.acme.test"):
+        return self.hub.covers("asker", f"Allow this on {site}?\n\n{action}")["allow"]
+
+    def test_the_browser_sends_only_what_was_approved_and_only_there(self):
+        self.assertTrue(self.may('click [3] link "Apply now"'))
+        self.assertTrue(self.may('send the file resume.pdf (from this machine) to the website with [3] button "Upload"'))
+        for action in ('click [3] button "Submit"', 'click [3] button "Send"', 'click [3] button "Connect"', 'click [3] button "Post"'):
+            self.assertFalse(self.may(action), action)
+        event = ledger.propose("asker", "apply", "job:1", "Apply", None, json.dumps({"url": "https://apply.acme.test/1", "fields": [{"q": "City", "a": "Pune"}]}), "It fits.", json.dumps({"job": {"id": 1, "title": "x"}}))["id"]
+        self.assertFalse(self.may('click [3] button "Submit"'))
+        ledger.decide("asker", event, True, "app")
+        with ledger.opened("asker") as conn:
+            conn.execute("UPDATE events SET hold_until = NULL")
+        self.assertFalse(self.may('click [3] button "Submit"'))  # a yes that nobody started
+        ledger.start("asker", event)
+        self.assertTrue(self.may('click [3] button "Submit"'))
+        self.assertFalse(self.may('click [3] button "Submit"', "jobs.other.test"))
+        ledger.done("asker", event, "Thank you page")
+        self.assertFalse(self.may('click [3] button "Submit"'))
+
+    def test_a_yes_that_nobody_acts_on_is_chased_and_the_person_hears_of_it(self):
+        event = self.ask()
+        ledger.decide("asker", event, True, "app")
+        store.run("DELETE FROM releases")
+        with ledger.opened("asker") as conn:
+            conn.execute("UPDATE events SET hold_until = '2020-01-01T00:00:00Z' WHERE id = ?", (event,))
+        with mock.patch.object(self.hub, "deliver") as deliver, mock.patch.object(self.hub, "notify") as notify:
+            for _ in range(6):
+                self.hub.late("asker")
+        self.assertEqual((deliver.call_count, notify.call_count), (hubs.NUDGES, 1))
+
+    def test_a_stopped_message_waits_for_a_yes_again(self):
+        event = self.ask()
+        ledger.decide("asker", event, True, "app")
+        self.hub.act("asker", "stopped", {"id": event})
+        self.assertEqual(ledger.get("asker", event)["state"], "proposed")
+
+    def test_done_needs_what_was_seen(self):
+        event = self.ask()
+        ledger.decide("asker", event, True, "app")
+        with ledger.opened("asker") as conn:
+            conn.execute("UPDATE events SET hold_until = NULL")
+        ledger.start("asker", event)
+        self.assertIn("--seen", self.jh("act", "done", str(event), expect=2)["error"])
+        self.jh("act", "done", str(event), "--seen", "last in the thread")
+        self.assertEqual(ledger.get("asker", event)["card"]["seen"], "last in the thread")
 
 
 class OneConversationTests(Base):

@@ -59,7 +59,7 @@ Onboarding asks the questions; this section is what it sets up.
    then `jh act start EVENT_ID` and `ws browse click REF` on submit. The browser gate passes because the approval is recorded. After a clean submit
    on a platform, save the open-and-fill steps as a procedure (AGENTS rule 14) and replay them next time; keep the
    submit click out of it. Then
-   `jh act done EVENT_ID` and `jh gig set ID status=proposed`.
+   `jh act done EVENT_ID --seen "WHAT SHOWS IT"` and `jh gig set ID status=proposed`.
 8. **Client replies** arrive by email (inbox skill) or on the platform (`ws browse read`). Draft the reply in voice and propose it
    as kind `message` (platform) or `email_send` (email).
 9. **Won.** `jh gig set ID status=won`. Fill `templates/contract-scope-and-payment.md` from the agreed scope (advance 30-40% for an
@@ -72,7 +72,7 @@ Onboarding asks the questions; this section is what it sets up.
     Propose the send: `jh act propose --kind email_send --target gig:ID --summary "Invoice INV-NO to CLIENT, AMOUNT CURRENCY" --why "REASON" --payload out/gig-ID/invoice-email.txt --json`.
 12. **Send, then record.** On approve: `jh act start EVENT_ID`, then `gws gmail +send --to CLIENT_EMAIL --subject "Invoice INV-NO" --body "$(cat out/gig-ID/invoice-email.txt)" -a out/gig-ID/invoice.pdf`.
     Then `jh gig invoice ID --no INV-NO --amount AMOUNT --currency CUR --due YYYY-MM-DD --json` (this sets status `invoiced`),
-    then `jh act done EVENT_ID`, then tell the person.
+    then `jh act done EVENT_ID --seen "WHAT SHOWS IT"`, then tell the person.
 13. **Paid.** When the money lands: `jh gig paid ID`. Note the route and its fees in the reply to the person (Wise, Payoneer, PayPal).
 14. **Chase.** `jh due --json` lists `overdue_invoices`. Chase on 1, 7 and 14 days past due, each a 3-line email
     (`Hi NAME, invoice INV-NO for AMOUNT was due DATE. When can I expect payment? Thank you, NAME.`). Kind `follow_up`.

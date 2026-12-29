@@ -19,7 +19,7 @@ ONLY_BY = ((re.compile(r"\b(connect|invite)\b", re.IGNORECASE), ("connect",)),
            (re.compile(r"\b(post|publish)\b", re.IGNORECASE), ("public_post", "profile_edit", "proposal")),
            (re.compile(r"\b(pay|purchase|buy|checkout|transfer)\b", re.IGNORECASE), ("paid_action",)))
 OUTWARD = re.compile(r"\b(send|submit|post|publish|pay|purchase|buy|checkout|transfer|connect|invite)\b", re.IGNORECASE)
-NOT_OUTWARD = re.compile(r"\b(search|filters?|sort|show results|log ?in|sign ?in)\b", re.IGNORECASE)
+NOT_OUTWARD = re.compile(r"\b(search|filters?|sort|show results|log ?in|sign ?in|send (?:me )?(?:a |the )?(?:new )?code)\b", re.IGNORECASE)
 ATTACHED = re.compile(r"send the file [^/]*(resume|cv|letter)[^/]*\.(pdf|docx) ", re.IGNORECASE)  # their resume put into a form: allowed, only the Submit after it needs a yes
 CONNECT = re.compile(r"^\s*(connect|invite)\b", re.IGNORECASE)  # LinkedIn's Connect is no word the browser flags
 DONE_GRACE = timedelta(minutes=15)  # an action finishes a little after `jh act done` is recorded
@@ -45,12 +45,17 @@ def run(home, settings, now):
         else:
             offset = int(saved[0]) if int(saved[0]) <= size else 0  # a smaller file was rotated: read all of it
         rows, end = read_rows(log, offset)
-        outward = [row for row in rows if row.get("client") == settings["client"] and is_outward(row)]
+        outward = [row for row in rows if is_ours(row.get("client") or "", settings["client"]) and is_outward(row)]
         uncovered = [{"time": row["time"], "site": urlsplit(row.get("url", "")).hostname or "",
                       "what": what(row)}
                      for row in outward if not covered(conn, datetime.fromisoformat(row["time"]), what(row))]
     return {"log": str(log), "started": started, "checked": len(rows), "outward": len(outward),
             "uncovered": uncovered, "at": iso(now), "read_to": end}
+
+
+def is_ours(client, name):
+    """The bot, or one of its children: each has tabs of its own, under the bot's name and its number."""
+    return client == name or client.startswith(f"{name}-")
 
 
 def mark_read(home, result):

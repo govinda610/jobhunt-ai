@@ -311,7 +311,10 @@ function drawPage() {
         PDF[k] = made;
         if (DOC === k) paintPage();
       } catch (error) {
-        say(`<span class="warn">I couldn't make the PDF: ${esc(error.message)}</span>`);
+        say("");
+        if (DOC === k && $(".fitpage"))
+          $(".fitpage").innerHTML =
+            `<div class="nopage"><p><b>I couldn't draw this resume.</b></p><p class="soft">${esc(error.message)}</p><button class="btn" data-do="redraw">Try again</button></div>`;
       }
     },
     shown ? 100 : 0,

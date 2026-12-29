@@ -45,6 +45,7 @@ def run():
     threading.Thread(target=Gate(GATE, hub.act).serve_forever, daemon=True, name="gate").start()
     threading.Thread(target=hub.release, daemon=True, name="release").start()
     threading.Thread(target=hub.watch, daemon=True, name="audit").start()
+    threading.Thread(target=hub.chase, daemon=True, name="late").start()
     web.serve(hub, int(os.environ.get("KABOOTAR_PORT", "8790")), os.environ.get("KABOOTAR_ADDRESS", "127.0.0.1"))
     print(f"kabootar: {URL}, telegram {'on' if token else 'off'}", flush=True)
     while True:

@@ -58,6 +58,7 @@ function heard(news) {
     awake: news.awake !== false,
     working: news.chats || [],
     doing: news.doing || "",
+    browser: news.browser || null,
   });
   for (const line of news.said || []) add(line, Talk.heardOnce);
   if (!Talk.read) {
@@ -373,6 +374,8 @@ function status(chat) {
   const mine = Talk.sending.some((s) => s.c === chat && !s.failed);
   if (!Talk.awake && (mine || chat === Talk.at)) return `${pg("sleep")}<span>I'm asleep. What you write waits for me.</span>`;
   if (Talk.stuck && (mine || Talk.working.includes(chat))) return `${pg("look")}<span>${esc(cap(Talk.stuck))}</span>`;
+  if (Talk.working.includes(chat) && botBrowses())
+    return `${pg("look")}<span>${doingThere()}</span><a class="btn" href="#/browser">Watch</a><button class="btn" data-drive="take">Take control</button>`;
   if (Talk.working.includes(chat)) return `${pg("read")}<span>${esc(Talk.doing || "Thinking")}<span class="wait"></span></span>`;
   if (mine)
     return `${pg("letter")}<span>${Talk.sending.some((s) => s.c === chat && !s.failed && !s.gone) ? "Sending" : "Sent. I pick it up in a moment"}<span class="wait"></span></span>`;
@@ -433,7 +436,9 @@ async function listen() {
       /* offline for a moment: try again later */
     }
   }
-  listening = setTimeout(listen, chatting() ? 2500 : 15000);
+  paintLive();
+  const leaving = D.items?.some((x) => x.state === "approved" && !x.stuck && Date.now() - x.yesAt < 6e5);
+  listening = setTimeout(listen, chatting() || leaving || botBrowses() ? 2500 : 15000);
 }
 const deciding = () => Object.keys(DECIDING).some((id) => itemById(id)?.state !== "proposed" && Date.now() - itemById(id)?.at < 4000);
 /* the box where a message is written doesn't count: what was sent must still come back */

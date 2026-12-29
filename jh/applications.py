@@ -111,6 +111,8 @@ def record(conn, app_id, stage, source, at=None, when=None, note=None, mail=None
     store.update_row(conn, "applications", app_id, {**changes, "updated_at": now})
     if new != "preparing":
         store.update_row(conn, "jobs", app["job_id"], {"status": "applied"})
+    elif app["stage"] != "preparing":
+        store.update_row(conn, "jobs", app["job_id"], {"status": "applying"})
     return {"event": event_id, "stage": new}
 
 
@@ -120,6 +122,8 @@ def changes_for(app, stage, source, at, when, by):
     old_news = source != "person" and stage in ("applied", "seen") and app["stage"] != "ghosted" and (app["stage"] not in FORWARD or FORWARD.index(app["stage"]) > FORWARD.index(stage))
     if stage != app["stage"] and not old_news:  # a receipt or "viewed" that comes late never pushes it back
         changes["stage"] = stage
+    if changes.get("stage") == "preparing":  # it was never finished: nothing was sent, nobody is asked for an answer
+        changes |= {"applied_at": None, "next_action_at": None}
     if stage != "preparing" and not app["applied_at"]:
         changes |= {"applied_at": at, "sent_by": by or ("person" if source == "person" else "agent")}
     elif by and by != app["sent_by"]:
@@ -180,6 +184,8 @@ def undo(conn, event_id):
         store.update_row(conn, "jobs", job_id, {"status": card["made"]["job_was"]})
         return {"id": app_id, "gone": True}
     store.update_row(conn, "applications", app_id, {**card.get("before", {}), "updated_at": iso(utc_now())})
+    if card.get("before", {}).get("stage", "preparing") != "preparing":
+        store.update_row(conn, "jobs", store.get_row(conn, "applications", app_id, "application")["job_id"], {"status": "applied"})
     return {"id": app_id, "gone": False, **({"file": card["talk"]["file"]} if card.get("talk") else {})}
 
 

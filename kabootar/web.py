@@ -324,6 +324,8 @@ class Web(BaseHTTPRequestHandler):
             return self.reply(200, hub.desk(person, path), kind, "private, max-age=600", **extra)
         if re.fullmatch(r"sent/\d+/(resume|letter)", path):
             return self.reply(200, hub.desk(person, path[::-1].replace("/", "-", 1)[::-1]), "application/pdf", "private, max-age=600")
+        if re.fullmatch(r"proof/\d{1,9}", path):
+            return self.reply(200, hub.desk(person, path), "image/png", "private, max-age=600")
         if re.fullmatch(r"resume/[\w.-]+", path):
             return self.reply(200, hub.desk(person, path), "image/png", "private, max-age=600")
         if re.fullmatch(r"look/[\w-]+", path):
@@ -352,12 +354,13 @@ class Web(BaseHTTPRequestHandler):
         """What waits, and what was decided lately, newest first."""
         since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - PAST_DAYS * 86400))
         found = ledger.list(person)["events"]
-        return [event for event in found if event["direction"] == "out" and event["kind"] != "test"
-                and (event["state"] == "proposed" or event["state"] in DECISIONS) and event["created_at"] > since]
+        shown = [event for event in found if event["direction"] == "out" and event["kind"] != "test"
+                 and (event["state"] == "proposed" or event["state"] in DECISIONS) and event["created_at"] > since]
+        return [{**event, "stuck": store.get_meta(f"stuck:{person}:{event['id']}")} if event["state"] == "approved" else event for event in shown]
 
     def stamp(self, person):
         """Changes whenever anything about a request does."""
-        return signin.digest(json.dumps([[event["id"], event["state"], event["started_at"]] for event in self.events(person)]))[:12]
+        return signin.digest(json.dumps([[event["id"], event["state"], event["started_at"], event.get("stuck")] for event in self.events(person)]))[:12]
 
     def say(self, person, asked):
         """One message to the bot. The app names each: when the line dropped after it arrived, the app sends it again, and it counts once."""

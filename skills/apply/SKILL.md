@@ -46,6 +46,10 @@ Nobody asked for these; the person sees them in Approve, ready to send, and says
    **Notice period, the day they can start:** fill in what `answers.toml` says; the app asks them on every form whether that still holds, and it can't be
    sent before they answer. Never call it settled, and never explain it in a letter or a message unless they said how. A form that asks what the contract
    says is another question: ask them.
+   **Which city:** where the form asks only for a city, a current or preferred location, or whether they would move: the job's own city, and yes to moving; a free text gets
+   "CITY (moving for this job)". The resume's header names the same city. A remote job, and one abroad: where they live now. **A full postal address** (street and PIN) is their real one, all of it, never their street with another
+   city: employers check it against documents. "Do you live in CITY now?" as a yes or no gets the truth.
+   **`template`** in the form file is the design the resume was made with (`jh resume templates`), never the name of the employer's site.
    **Address, date of birth:** from `answers.toml`, only where the form demands it, and only on the employer's own form: its address is linked from the company's
    own site, or it is a known system (Workday, Greenhouse, Lever, Ashby, SmartRecruiters, Oracle, SuccessFactors) under the company's name, and the posting is
    there too. City, state and PIN go together with the street. A form that wants an Aadhaar, PAN, passport or bank number, a copy of such a card, or money
@@ -71,6 +75,8 @@ Nobody asked for these; the person sees them in Approve, ready to send, and says
    March, rejected", and carry on: a past rejection does not block.
 8. **Then stop** (AGENTS rule 2). The person reads the form, the resume and the letter in the app, may change any of them, and you are
    woken when they say yes.
+   **A company or platform mails "complete your application" or "next step" with a link:** nothing has been sent yet. Do steps 4 to 7 with that link the same day: open it, sign in, fill in everything, propose.
+   A step only the person can do (an interview on camera, a test in their name): prepare everything up to it, then tell them the link, how long it takes and until when it is open.
 9. **On a yes.** Re-check the posting with `jh verify JOB_ID --json`. If it is no longer `verified_open`, do not submit:
    tell the person.
 10. **Submit.** If the filled form is no longer open (a late tap, a restart, a logged-out site), open the posting
@@ -82,7 +88,7 @@ Nobody asked for these; the person sees them in Approve, ready to send, and says
     `ws browse state` to find the submit button, `ws browse click REF`. Read the confirmation with
     `ws browse read`. Save it: `ws browse shot` to `out/<application>/submitted.png`, and write the confirmation text
     (or the reference number) to `out/<application>/confirmation.txt`.
-11. **Record.** `jh act done EVENT_ID` (it marks the application as applied, sent by you), then `jh app note APP_ID "portal confirmation: REF"`, then
+11. **Record.** `jh act done EVENT_ID --seen "the thank-you page: Application received, REF" --shot out/<application>/submitted.png` (the person reads and sees that; it marks the application as applied, sent by you), then `jh app note APP_ID "portal confirmation: REF"`, then
     `jh app set APP_ID next_action_at=YYYY-MM-DD archive_path=out/<application>`. The follow-up date is 7 days out
     unless the company card says otherwise. Only then tell the person.
 

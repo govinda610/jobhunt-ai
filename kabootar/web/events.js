@@ -309,6 +309,7 @@ const DO = {
   back: (d) => undecide(d.id),
   reply: () => (WIDE() ? openAsk(HOME, true) : go("#/chat/home")),
   ringlater: () => (save("ringlater", Date.now() + 3 * 864e5), $$(".offer").forEach((box) => box.remove())),
+  redraw: () => drawPage(),
   ringtest: () => api("push/test", {}).then(() => toast("On its way to this device.")),
   install: () => install?.prompt(),
   restall: () =>

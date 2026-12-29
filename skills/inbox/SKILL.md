@@ -39,6 +39,7 @@ to start"), and tell the person.
    | The mail says | Command |
    |---|---|
    | we got your application | `jh app stage APP_ID applied --mail MSG_ID` |
+   | finish it: "complete your application", "one more step", a link to another portal | `jh app stage APP_ID preparing --mail MSG_ID --note "finish it at LINK"`, then do it at once (apply skill, before step 9): it is NOT applied yet |
    | a recruiter viewed it, it is under review | `jh app stage APP_ID seen --mail MSG_ID` |
    | a first call, a screen, "are you free to talk" | `jh app stage APP_ID screening --mail MSG_ID --when 2026-01-05T15:30+05:30` |
    | a test, a take-home task | `jh app stage APP_ID assessment --mail MSG_ID --when 2026-01-05 --note "LINK, about two hours"` |
@@ -73,7 +74,7 @@ to start"), and tell the person.
    Then stop (AGENTS rule 2): the person sees the exact text and answers.
 10. **On a yes** (AGENTS rule 2): re-check the thread: if the last message is ours, or the
     thread has changed since the draft, stop and tell the person. Otherwise `jh act start EVENT_ID --json`, and send the `body` it returns on the
-    same thread: `gws gmail +reply --message-id MSG_ID --body "BODY"`. Then `jh act done EVENT_ID`, then tell the person.
+    same thread: `gws gmail +reply --message-id MSG_ID --body "BODY"`. Then `jh act done EVENT_ID --seen "it is in the sent folder, TO, HH:MM"`, then tell the person.
 11. **Follow-ups from `jh due --json`.** Each `follow_ups` entry is an application whose `next_action_at` has passed. Send one
     follow-up (`templates/reply-drafts.md`, follow-up shape) through steps 8-10 with kind `follow_up`. After it goes out,
     move `next_action_at` out with `jh app set APP_ID next_action_at=YYYY-MM-DD` so no second nudge is due.

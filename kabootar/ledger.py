@@ -204,9 +204,9 @@ def start(person, id, not_sent=None):
         return act.start(conn, policy(person), int(id), not_sent)
 
 
-def done(person, id):
+def done(person, id, seen=None, shot=False):
     with opened(person) as conn:
-        return act.done(conn, int(id))
+        return act.done(conn, int(id), seen, shot)
 
 
 def withdraw(person, id):
@@ -317,6 +317,15 @@ def undecide(person, event_id):
             raise Refused(f"it is {row['state']}: nothing to take back")
         act.move(conn, event_id, row["state"], {"state": "proposed", "approved_by": None, "approved_at": None, "hold_until": None})
     store.run("DELETE FROM releases WHERE person = ? AND event = ?", person, event_id)
+
+
+def stopped(person, event_id):
+    """The person stopped it before Send was pressed: it waits for their yes again."""
+    with opened(person) as conn:
+        row = act.get_event(conn, event_id)
+        if row["state"] != "approved" or row["started_at"]:
+            raise Refused("too late to stop it")
+        act.move(conn, event_id, "approved", {"state": "proposed", "approved_by": None, "approved_at": None, "hold_until": None})
 
 
 def send_own(person, by, kind, target, body, reason, card, subject=None, plain=False):

@@ -12,7 +12,7 @@ import importlib
 from contextlib import closing
 from pathlib import Path
 
-from jh import act, audit, cmd_mail, db, prefs, remote, vetting
+from jh import act, audit, cmd_mail, db, prefs, remote, resume, vetting
 from jh.cmd_scan import send_wake
 from jh.cmd_tools import print_and_exit
 from jh.timeutil import utc_now
@@ -73,9 +73,19 @@ def cmd_act_propose(args):
         require_ready(home, job_id)
     elif job_id is not None:
         summary = f"{summary or ''} [not ready, forced: {args.force}]".strip()
+    if args.kind == "apply" and args.payload:
+        require_design(home, args.payload)
     with open_db(home) as conn:
         return act.propose(conn, prefs.load(home), args.kind, args.target, summary, args.payload, args.why, args.job,
-                           {"subject": args.subject, "to": args.to, "attachments": args.attach})
+                           {"subject": args.subject, "to": args.to, "attachments": args.attach, "thread": args.thread})
+
+
+def require_design(home, payload_path):
+    """`template` is the design of the resume, not the site's name: with a wrong one the person sees no resume."""
+    wanted = json.loads(act.read_form(payload_path)).get("template")
+    known = [folder.name for _, folder in resume.template_folders(home)]
+    if wanted and wanted not in known:
+        raise act.Refused(f"the form's template {wanted!r} is no resume design: it is the one this resume was made with, one of {', '.join(known)}")
 
 
 def require_ready(home, job_id):
@@ -105,8 +115,24 @@ def cmd_act_reject(args):
 
 
 def cmd_act_done(args):
-    with open_db(require_workspace(args)) as conn:
-        return act.done_remote(conn, args.id) if remote.on() else act.done(conn, args.id)
+    home = require_workspace(args)
+    with open_db(home) as conn:
+        event = remote.call("get", id=args.id) if remote.on() else act.get_event(conn, args.id)
+        if event["started_at"] and (event["kind"] in act.WORDED or event["kind"] == "apply") and not (args.seen or "").strip():
+            raise act.Refused(f'look at the page first and say what shows that it went out: jh act done {args.id} --seen "my message stands last in the thread, 11:52 pm" --shot PICTURE')
+        if args.shot:
+            keep_shot(home, args.id, Path(args.shot))
+        return act.done_remote(conn, args.id, args.seen, bool(args.shot)) if remote.on() else act.done(conn, args.id, args.seen, bool(args.shot))
+
+
+def keep_shot(home, event_id, picture):
+    """The picture of what went out, where the app finds it."""
+    data = picture.read_bytes() if picture.is_file() else b""
+    if not data.startswith((b"\x89PNG", b"\xff\xd8")):
+        raise UsageError(f"{picture} is not a PNG or JPEG picture")
+    folder = home / "out" / "sent"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{event_id}.png").write_bytes(data)
 
 
 def cmd_act_check(args):
@@ -193,6 +219,7 @@ def build_parser():
     propose.add_argument("--subject", help="email_send: the exact subject")
     propose.add_argument("--to", metavar="ADDRESS", help="email_send: the exact address")
     propose.add_argument("--attach", action="append", metavar="FILE", help="email_send: a file that goes with it (repeat for more)")
+    propose.add_argument("--thread", metavar="URL", help="message: the LinkedIn thread it answers (https://www.linkedin.com/messaging/thread/...), for somebody who isn't a connection")
     propose.add_argument("--force", metavar="REASON", help="apply: propose a job that is not ready (the person asked)")
     propose.set_defaults(handler=cmd_act_propose)
 
@@ -205,6 +232,9 @@ def build_parser():
     for verb, handler in [("done", cmd_act_done), ("check", cmd_act_check), ("withdraw", cmd_act_withdraw)]:
         event_step = actions.add_parser(verb, parents=[common])
         event_step.add_argument("id", type=int)
+        if verb == "done":
+            event_step.add_argument("--seen", metavar="WORDS", help="what on the page shows that it went out; the person reads it")
+            event_step.add_argument("--shot", metavar="PICTURE", help="a screenshot of it (ws browse shot); the person sees it")
         event_step.set_defaults(handler=handler)
 
     starter = actions.add_parser("start", parents=[common], help="right before the action: the approved text, given once")

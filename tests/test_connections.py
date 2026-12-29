@@ -142,7 +142,7 @@ class ConnectionTests(unittest.TestCase):
         event_id = self.propose(f"contact:{ravi}")["id"]
         self.jh("act", "approve", str(event_id), "--by", APPROVER)
         self.jh("act", "start", str(event_id))
-        self.jh("act", "done", str(event_id))
+        self.jh("act", "done", str(event_id), "--seen", "pending on the profile")
         self.assertEqual(self.jh("contact", "show", str(ravi))["contact"]["connected"], "pending")
         self.note.write_text("Another try")
         self.assertIn("already sent", self.propose(f"contact:{ravi}", expect=2)["error"])

@@ -496,10 +496,10 @@ def doc_file(home, doc):
     if kind == "cv":
         path = home / "profile" / "resume" / f"{name}.json"
         about = library(home).get(name, {})
-        return path, about.get("template") or guess_template(home, name), about.get("name") or pretty(name)
+        return path, known_look(home, about.get("template")) or guess_template(home, name), about.get("name") or pretty(name)
     if kind == "made":
         path = inside(home, f"out/{name}/resume.json")
-        return path, library(home).get(doc, {}).get("template") or written_form(path.parent).get("template") or guess_template(home, name), f"Resume for {made_for(home, path.parent)['company']}"
+        return path, known_look(home, library(home).get(doc, {}).get("template"), written_form(path.parent).get("template")) or guess_template(home, name), f"Resume for {made_for(home, path.parent)['company']}"
     event = remote.call("get", id=int(name))
     form, job = json.loads(event["body"] or "{}"), event["card"].get("job") or {}
     wanted = form.get("resume" if kind == "app" else "letter")
@@ -550,6 +550,14 @@ def resume_picture(home, name):
     return path.read_bytes()
 
 
+def proof(home, event):
+    """The picture the bot took when a request had gone out (`jh act done --shot`)."""
+    path = home / "out" / "sent" / f"{int(event)}.png"
+    if not path.is_file():
+        raise NotFound("no picture")
+    return path.read_bytes()
+
+
 def coming_interviews(home, hours):
     """Interviews that begin within so many hours: [{"id": application, "at", "title", "company"}]."""
     with open_db(home) as conn:
@@ -560,7 +568,13 @@ def coming_interviews(home, hours):
 
 def look_of(home, event_id, form):
     """The design of an application's resume: the person's choice, else the bot's."""
-    return library(home).get(f"app-{event_id}", {}).get("template") or form.get("template") or guess_template(home, "")
+    return known_look(home, library(home).get(f"app-{event_id}", {}).get("template"), form.get("template")) or guess_template(home, "")
+
+
+def known_look(home, *wanted):
+    """The first of these designs that exists: the bot may name one that doesn't, and the person must still see the resume."""
+    there = [folder.name for _, folder in resume.template_folders(home)]
+    return next((name for name in wanted if name in there), None)
 
 
 def inside(home, path):

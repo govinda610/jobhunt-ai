@@ -348,12 +348,14 @@ def start(conn, prefs, event_id, not_sent=None):
     return {**result, "started_at": iso(now)}
 
 
-def done(conn, event_id):
+def done(conn, event_id, seen=None, shot=False):
+    """`seen`: what on the page shows that it went out; `shot`: there is a picture of it in out/sent/."""
     row = get_event(conn, event_id)
     require_state(row, "approved")
     if not row["started_at"]:
         raise Refused(f"event {event_id} was never started: run jh act start {event_id} right before the action, then done after it")
-    move(conn, event_id, "approved", {"state": "done", "done_at": iso(utc_now())})
+    card = json.loads(row["card"] or "{}") | ({"seen": seen.strip()[:400]} if seen else {}) | ({"shot": True} if shot else {})
+    move(conn, event_id, "approved", {"state": "done", "done_at": iso(utc_now()), "card": json.dumps(card, ensure_ascii=False)})
     note_sent(conn, row)
     return {"id": event_id, "state": "done"}
 
@@ -380,9 +382,9 @@ def start_remote(conn, event_id, not_sent=None):
     return remote.call("start", id=event_id, not_sent=not_sent)
 
 
-def done_remote(conn, event_id):
+def done_remote(conn, event_id, seen=None, shot=False):
     row = remote.call("get", id=event_id)
-    result = remote.call("done", id=event_id)
+    result = remote.call("done", id=event_id, seen=seen, shot=shot)
     note_sent(conn, row)
     return result
 

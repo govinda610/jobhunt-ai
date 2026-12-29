@@ -147,6 +147,9 @@ class FakeBrowser(BaseHTTPRequestHandler):
 
     def do_GET(self):
         tab, page = self.tab(), self.page()
+        if self.path.endswith("/driving"):
+            at_work = next((t for t in page["tabs"] if t["id"] == page.get("bot")), None)
+            return self.reply(json.dumps({"held": page.get("held", False), "bot": page.get("bot", ""), "url": at_work["url"] if at_work else "", "ago": 1 if at_work else None}).encode(), "application/json")
         from jh import cdp
         with urllib.request.urlopen(f"http://127.0.0.1:{CDP}/json/version") as answer:
             address = json.load(answer)["webSocketDebuggerUrl"]
@@ -160,14 +163,16 @@ class FakeBrowser(BaseHTTPRequestHandler):
             tab["boxes"] = json.loads(found["result"]["value"])  # where each box is, for clicks
             picture = base64.b64decode(chrome.call("Page.captureScreenshot", session=session, format="jpeg", quality=70)["data"])
             chrome.call("Target.closeTarget", targetId=target)
-        info = {"width": 1280, "height": 760, "url": tab["url"], "title": tab["title"], "tab": tab["id"], "tabs": [{"id": t["id"], "title": t["title"]} for t in page["tabs"]], "bot": page.get("bot", "")}
+        info = {"width": 1280, "height": 760, "url": tab["url"], "title": tab["title"], "tab": tab["id"], "tabs": [{"id": t["id"], "title": t["title"]} for t in page["tabs"]], "bot": page.get("bot", ""), "held": page.get("held", False)}
         self.reply(picture, "image/jpeg", json.dumps(info))
 
     def do_POST(self):
         asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         page, kind = self.page(), asked["type"]
         tab = self.tab()
-        if kind == "open":
+        if kind == "hold":
+            page["held"] = asked["on"]
+        elif kind == "open":
             open_tab(page, asked["url"])
         elif kind == "tab":
             page["at"] = asked["id"] if any(t["id"] == asked["id"] for t in page["tabs"]) else page["at"]
@@ -391,8 +396,12 @@ class Bot:
         if done:
             event = int(done[1])
             ledger.start(self.person, event)
-            time.sleep(3)
-            HUB.act(self.person, "done", {"id": event})
+            page = FakeBrowser.people.setdefault(self.person, {"tabs": [{"id": "t1", "url": "about:blank", "title": "New tab", "kind": "blank"}], "at": "t1"})
+            open_tab(page, "https://www.example.com/messages")
+            page["bot"] = page["at"]
+            time.sleep(12)
+            page["bot"] = ""
+            HUB.act(self.person, "done", {"id": event, "seen": "It stands last in the thread."})
             job = ledger.get(self.person, event)["target"].partition("job:")[2]
             if job:  # what `jh act done` records on a server
                 with db.connect(self.workspace / "jh.db") as conn:
@@ -708,6 +717,7 @@ def main():
     if CHROME:
         beside([CHROME, "--headless=new", f"--remote-debugging-port={CDP}", f"--user-data-dir={TOP / 'chrome'}", "--no-first-run", "--mute-audio", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", FAKE_BROWSER), FakeBrowser).serve_forever, daemon=True).start()
+    HUB.deliver = lambda person, event, name, note: HUB.desk(person, "wake", {"id": name, "note": note})  # never the real program: it would go to the real LinkedIn
     threading.Thread(target=HUB.release, daemon=True).start()
     HUB.telegram = DemoTelegram()
     store.add_person("asha", "Asha Verma", "kb-asha", owner=True, state="ready")

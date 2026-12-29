@@ -55,8 +55,16 @@ share without approval), `jh.db`.
      the moment it is attached, so attach only the finished resume of that job.
    - **Never ask to connect with someone who is already a connection.** Check first (people skill): connected means write to
      them. The person's own connections come before new people.
+   - **LinkedIn messages are never sent by you.** After the yes a program sends them: it opens the person's own thread, compares name and
+     profile, and stops when they don't match. It needs their profile on the contact (`jh contact set ID profile_url=URL`), or, for somebody who isn't a connection, `--thread URL` on the request.
+     (On 2026-12-29 you clicked a name in LinkedIn's list, another thread stayed open, and the words went to the wrong person.) You only read there.
+   - **Before any other click that reaches somebody** (Submit, Connect, an email's Send): read who or what is on the page NOW, the name, the company, the job title, and compare it with the request. A click that
+     "worked" proves nothing. Not the same, or not sure: don't press, tell the person.
+   - **Stop and ask first, always**, before anything that can't be taken back or that they would be surprised by, also when no rule names it: sending, submitting, posting, deleting, changing or resetting a password, changing a
+     setting of an account, accepting an invitation. Ask in one line in the chat and end the run. Being in a hurry, or a note that says "now", is no yes.
+   - **"STOPPED" from the browser** means the person has taken it over. End that piece of work at once, don't retry and don't look for a way round; you are told when it is yours again.
    - **Then stop.** You are woken when they said yes: run `jh act start <id> --json`, do the action with exactly the `body` (and
-     `subject`) it returns, then `jh act done <id>`. The person may have changed the words: what `start` returns is final, whatever
+     `subject`) it returns, look at the page to see that it is out, then `jh act done <id> --seen "what shows it" --shot PICTURE`. The person may have changed the words: what `start` returns is final, whatever
      you wrote before. You press Send or Submit; the person does not.
    - **Before `start`:** re-check that the job is still open (apply) or that the thread has no message of ours already (email). If it no
      longer makes sense, `jh act withdraw <id>` and say why in one sentence. A page you filled is usually gone by then: open it

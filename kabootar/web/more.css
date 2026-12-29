@@ -233,3 +233,28 @@ html.stale #nav .wrap {
 .tailored :is(img, .blank) { width: 100%; aspect-ratio: 210 / 297; object-fit: cover; object-position: top; background: #fff; border: 2px solid var(--edge); border-radius: 8px; margin-bottom: 6px; }
 .tailored .blank { display: grid; place-items: center; color: #14264d; } .tailored .blank .i { width: 40px; height: 40px; } .tailored a:hover img { border-color: var(--ink); }
 @media (max-width: 480px) { .resumes { grid-template-columns: 1fr 1fr; gap: 18px 12px; } }
+
+/* an approved request, step by step */
+.went { list-style: none; margin: 18px 0; padding: 0; display: grid; gap: 10px; }
+.went li { position: relative; padding-left: 30px; color: var(--soft); }
+.went li::before { content: ""; position: absolute; left: 4px; top: .35em; width: 12px; height: 12px; border: 2px solid currentColor; border-radius: 50%; box-sizing: border-box; }
+.went .ok, .went .now, .went .bad { color: var(--ink); }
+.went .ok::before { background: #2f9e63; border-color: #2f9e63; }
+.went .now::before { background: #ffc42e; border-color: #ffc42e; }
+.went .bad::before { background: #d9503f; border-color: #d9503f; }
+.proofshot { display: block; margin: 6px 0 16px; }
+.proofshot img { display: block; width: 100%; max-width: 640px; height: auto; border-radius: 10px; border: 1px solid var(--line); }
+.nopage { padding: 40px 24px; text-align: center; color: #1d2340; }
+.nopage .soft { color: #555c78; overflow-wrap: anywhere; }
+/* what I'm doing in their browser, on every page */
+#live { position: fixed; z-index: 45; left: 50%; top: calc(var(--bar) - 56px); translate: -50% 0; display: flex; align-items: center; gap: 10px; max-width: min(560px, calc(100vw - 24px)); padding: 2px 2px 2px 14px;
+  background: var(--page); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; }
+#live:empty { display: none; }
+#live span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#live .btn { min-height: 44px; flex: none; }
+#live .dot { flex: none; }
+/* it has a row of its own under the bar (paintLive makes the bar that much higher), so it never lies over a button */
+body.live #nav .wrap { padding-bottom: 58px; }
+@media (max-width: 720px) { #live { width: calc(100vw - 24px); } }
+#live .btn { padding-inline: 12px; }
+#driver { padding: 4px 2px 6px; } @media (pointer: coarse) { #driver .btn { min-height: 44px; } }

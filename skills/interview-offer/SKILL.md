@@ -66,7 +66,7 @@ steps 9 and 10 are left.
 16. Propose: `jh act propose --kind negotiate --target app:APP_ID --summary "Counter on ROLE: ask X fixed, Y joining" --payload out/<application>/negotiation.txt --json`.
     Follow the approval flow in AGENTS.md. `negotiate` is never auto.
 17. On a yes (AGENTS rule 2): re-check the thread for a reply from the company, `jh act start EVENT_ID`, send the same file on
-    the recruiter's thread (`gws gmail +reply --message-id MSG_ID --body "$(cat FILE)"`), then `jh act done EVENT_ID`.
+    the recruiter's thread (`gws gmail +reply --message-id MSG_ID --body "$(cat FILE)"`), then `jh act done EVENT_ID --seen "WHAT SHOWS IT"`.
 
 ### E. Pacing parallel processes and deadlines
 18. The person sees this in `#/offers` too, with a "Write to them" button for each. `jh app list --stage interview --json` and `jh app list --stage offer --json` show every live process. When one offer

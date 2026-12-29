@@ -17,7 +17,7 @@ const STAGE = {
   withdrawn: "Withdrawn",
 };
 const HAPPENED = {
-  preparing: "Not sent after all",
+  preparing: "Not finished yet",
   applied: "Sent",
   seen: "They opened it",
   screening: "They want to talk first",
@@ -115,6 +115,7 @@ function grouped(all) {
 function nextWords(a) {
   if (a.stage === "yes") return old(a.request) ? "It fell asleep waiting for you" : "Read it and say yes";
   if (a.stage === "flying") return "On its way";
+  if (a.stage === "preparing" && a.last?.stage === "preparing" && a.last.from === "mail") return "They want you to finish it";
   const n = a.next;
   if (!n)
     return a.stage === "assessment"
@@ -248,7 +249,7 @@ function paintApplication(a, more) {
     <p class="soft">${a.company ? companyLink(a) : "Company not known yet"}${a.where ? `, ${esc(a.where)}` : ""}</p><h1>${esc(a.title)}</h1>
     <p class="now">${stageMark(a, next)}${next ? `<b class="${needsThem(a) ? "due" : ""}">${next}</b>` : ""}</p>
     ${isGuess(a) ? `<p class="note">My guess from ${a.last.from === "mail" ? `their email${a.last.mail?.subject ? `, "${esc(a.last.mail.subject)}"` : ""}` : "their site"}. <button class="link" data-do="appundo" data-event="${a.undo}">That's wrong, put it back</button></p>` : ""}
-    <div class="row">${stepButton(a).replace('"btn"', '"btn go"')}<button class="btn ${stepButton(a) ? "" : "go"}" data-do="appstage" data-id="${a.id}">Something happened</button><button class="btn" data-do="appnote" data-id="${a.id}">Add a note</button>${isOver(a) ? "" : `<button class="btn" data-do="appnudge" data-id="${a.id}">Write to them</button>`}<a class="btn bare" href="#/jobs/${a.job}">See the job</a></div>
+    <div class="row">${stepButton(a).replace('"btn"', '"btn go"')}${a.stage === "preparing" ? `<button class="btn go" data-do="appfinish" data-id="${a.id}">Finish it for me</button>` : ""}<button class="btn ${stepButton(a) || a.stage === "preparing" ? "" : "go"}" data-do="appstage" data-id="${a.id}">Change the stage</button><button class="btn" data-do="appnote" data-id="${a.id}">Add a note</button>${isOver(a) ? "" : `<button class="btn" data-do="appnudge" data-id="${a.id}">Write to them</button>`}<a class="btn bare" href="#/jobs/${a.job}">See the job</a></div>
     ${more ? restOfApplication(a, more) : `<p class="fetching soft">Fetching the rest</p>`}</section></div>`;
 }
 function restOfApplication(a, more) {
@@ -396,6 +397,12 @@ const APP_DO = {
     changeApp({ act: "stage", id: d.id, stage: "ghosted" }, `${appById(d).company || "It"} is folded away. If they write, it comes back.`).catch(
       (error) => toast(error.message),
     ),
+  appfinish(d) {
+    const a = appById(d);
+    say(
+      `Finish my application ${a.id}, ${a.title} at ${a.company || "that company"}: open the link they gave, fill in everything, and show me the whole form before the last Submit.`,
+    );
+  },
   appnudge(d) {
     const a = appById(d);
     say(

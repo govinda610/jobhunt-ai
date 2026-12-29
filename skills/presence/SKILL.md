@@ -37,7 +37,7 @@ description: "Makes the person findable and attractive to recruiters and clients
 7. **Apply after approval.** `jh act start ID --json` must succeed; use its `body`. Then `ws browse open URL`,
    `ws browse state --find WORD` for the field's [number], `ws browse type REF "TEXT"`, then the Save control's
    [number] with `ws browse click REF`. If the browser refuses a click, stop and tell the person; never use `--force`.
-   Re-read the page to confirm the new text is live, then `jh act done ID`. Report only after `done`. The same edit
+   Re-read the page to confirm the new text is live, then `jh act done ID --seen "WHAT SHOWS IT"`. Report only after `done`. The same edit
    flow on the same surface is worth a recorded procedure (AGENTS rule 14): replay the approach next time, and save
    again whenever a replay stops partway.
 8. **Portfolio.** If none exists, build a one-page site from `templates/portfolio/index.html`, filled only from

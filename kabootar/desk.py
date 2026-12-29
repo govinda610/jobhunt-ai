@@ -22,10 +22,10 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import unquote
 
-from jh import add_link, cmd_app, offers, remote, vetting, week, wsparse
+from jh import act as acts, add_link, cmd_app, offers, profiles, remote, vetting, week, wsparse
 from jh.shared import UsageError, open_db
 from jh.timeutil import iso, utc_now
-from kabootar import asks, company, interview, words, workspace
+from kabootar import asks, carry, company, interview, words, workspace
 from kabootar.gate import peer_user
 
 HOME = Path(os.environ["JH_HOME"]).resolve()
@@ -76,7 +76,7 @@ def change_application(asked):
 
 def chat(asked):
     """What is new: lines of the conversation, what the bot is doing, and `jobs`, which changes when the jobs do."""
-    return {"said": workspace.talk(BOT_DIR, int(asked.get("after") or 0)), **bot_status(), **workspace.doing(BOT_DIR), "jobs": workspace.jobs_stamp(HOME), "written": workspace.written_by_bot(HOME)}
+    return {"said": workspace.talk(BOT_DIR, int(asked.get("after") or 0)), **bot_status(), **workspace.doing(BOT_DIR), "browser": cached("driving", 2, driving), "jobs": workspace.jobs_stamp(HOME), "written": workspace.written_by_bot(HOME)}
 
 
 def me():
@@ -180,6 +180,91 @@ def site_status():
     return {site: True if site in signed_in else False if site in signed_out else None for site in SITES}
 
 
+CARRYING = {}  # the message on its way right now: {"id", "to", "tab"}
+ONE_AT_A_TIME = threading.Lock()
+
+
+def driving():
+    """Who has the person's browser: {"held": by the person, "bot": the tab the agent works in, "url", "ago", "doing"}. None: there is no such browser."""
+    try:
+        with ws("/ui/api/driving", timeout=4) as answer:
+            found = json.load(answer)
+    except (OSError, ValueError, UsageError):
+        return None
+    if CARRYING.get("tab"):
+        found |= {"bot": CARRYING["tab"], "url": "https://www.linkedin.com/messaging/", "ago": 0, "doing": f"Sending your message to {CARRYING['to']}"}
+    return found
+
+
+def carry_message(asked):
+    """Send an approved LinkedIn message, in a thread of this server: {"taken"}, or why it can't."""
+    event = remote.call("get", id=int(asked["id"]))
+    with open_db(HOME) as conn:
+        contact = profiles.contact_for(conn, event["target"] or "")
+    card = {**event["card"], "url": event["card"].get("url") or (contact["profile_url"] if contact else None)}
+    if not card.get("who") or not carry.way_to(card):
+        return {"taken": False, "why": f"neither the profile nor the thread of {card.get('who') or 'this person'} is known"}
+    threading.Thread(target=deliver, args=(event, card), daemon=True).start()
+    return {"taken": True}
+
+
+def held():
+    return bool((driving() or {}).get("held"))
+
+
+def deliver(event, card):
+    number, started, tab = event["id"], [], None
+
+    def go():
+        with open_db(HOME) as conn:
+            started.append(True)
+            return acts.start_remote(conn, number)["body"]
+
+    with ONE_AT_A_TIME:
+        try:
+            if remote.call("get", id=number)["started_at"]:
+                return
+            tab = carry.Tab()
+            CARRYING.update(id=number, to=card["who"], tab=tab.id)
+            if held():
+                raise carry.Stopped("you have the browser")
+            seen = carry.send(tab, card, event["body"], go, held)
+            keep(number, tab)
+            with open_db(HOME) as conn:
+                acts.done_remote(conn, number, seen, True)
+        except carry.Stopped:
+            remote.call("stopped", id=number)
+        except Exception as error:  # noqa: BLE001 - whatever it was, somebody must hear of it
+            print(f"message {number}: {error!r}", flush=True)
+            if started:
+                keep(number, tab)
+                tell_stuck(number, f"I pressed Send for {card['who']}, but I can't see the message in the thread ({error}). Please look at the thread.", "look in the thread, read only, whether it stands there, and close it with `jh act done` or tell the person")
+            else:
+                tell_stuck(number, f"Your message to {card['who']} hasn't gone out: {error}.", "find out why, read only. Nothing was sent, and you never send it yourself: when the profile was wrong, correct it with `jh contact set`, and it is tried again")
+        finally:
+            if tab and started:
+                time.sleep(4)  # whoever watches sees it land
+            CARRYING.clear()
+            SEEN.pop("driving", None)
+            if tab:
+                try:
+                    tab.close()
+                except (OSError, RuntimeError, ConnectionError):
+                    pass
+
+
+def keep(number, tab):
+    """What the thread looked like, for the person."""
+    folder = HOME / "out" / "sent"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{number}.png").write_bytes(tab.picture())
+
+
+def tell_stuck(number, words_, task):
+    remote.call("stuck", id=number, text=words_)
+    wake({"id": f"stuck-{number}-{int(time.time())}", "note": f"[Kabootar app] Request {number}: {words_} The person has been told. Your part: {task}."})
+
+
 def site(asked):
     """The window on the person's browser: open a site or a web address, switch tabs, see it, click and type in it."""
     act = asked.get("act")
@@ -188,6 +273,10 @@ def site(asked):
         if not re.fullmatch(r"https?://[^\s/]+\S*", url):
             raise UsageError("that isn't a web address")
         with ws("/ui/api/signin", {"type": "open", "url": url}):
+            return {}
+    if act == "hold":
+        SEEN.pop("driving", None)
+        with ws("/ui/api/signin", {"type": "hold", "on": bool(asked.get("on"))}):
             return {}
     if act == "tab":
         with ws("/ui/api/signin", {"type": "tab", "id": str(asked["id"])[:80]}):
@@ -204,7 +293,8 @@ def site(asked):
             content, info = answer.read(), json.loads(answer.headers["x-info"])
     except OSError:  # no picture while a page is loading: the app asks again
         return {"loading": True}
-    return {"picture": base64.b64encode(content).decode(), "width": info["width"], "height": info["height"], **{key: info[key] for key in ("url", "title", "tab", "tabs", "bot") if key in info}}
+    return {"picture": base64.b64encode(content).decode(), "width": info["width"], "height": info["height"], **{key: info[key] for key in ("url", "title", "tab", "tabs", "bot", "held") if key in info},
+            **({"bot": CARRYING["tab"]} if CARRYING.get("tab") else {})}
 
 
 # ---------------------------------------------------------------- a job the person found themselves
@@ -422,7 +512,7 @@ ROUTES = {
     "data": data, "chat": chat, "say": say, "status": status, "site": site, "upload": upload, "begin": begin, "wake": wake, "google": google, "telegram": telegram,
     "attach": attach, "history": lambda asked: {"said": workspace.talk(BOT_DIR, chat=str(asked["chat"]), before=asked.get("before"), limit=60)},
     "resumes": lambda asked: workspace.resumes(HOME), "doc/open": lambda asked: {"id": str(asked["id"]), "kind": "resume", **workspace.read_doc(HOME, str(asked["id"]))},
-    "interviews": lambda asked: {"coming": workspace.coming_interviews(HOME, float(asked["hours"]))}, "telegram/off": telegram_off,
+    "carry": carry_message, "interviews": lambda asked: {"coming": workspace.coming_interviews(HOME, float(asked["hours"]))}, "telegram/off": telegram_off,
     "chatfile": lambda asked: workspace.chat_file(BOT_DIR, asked["line"], asked["number"]),
     "found": lambda asked: {"said": workspace.find_said(BOT_DIR, asked["words"])},
     "ask": lambda asked: {"text": words.ask(asked)}, "title": lambda asked: {"title": words.title(str(asked["text"])[:2000])},
@@ -458,7 +548,7 @@ def look_picture(template):
 class Answer(BaseHTTPRequestHandler):
     def do_GET(self):
         folder, _, name = self.path.strip("/").partition("/")
-        self.work({"made": workspace.made, "look": look_picture, "sent": lambda name: workspace.sent_file(HOME, name), "resume": lambda name: workspace.resume_picture(HOME, name), "kept": lambda name: workspace.kept(BOT_DIR, unquote(name))}.get(folder), name)
+        self.work({"made": workspace.made, "look": look_picture, "sent": lambda name: workspace.sent_file(HOME, name), "resume": lambda name: workspace.resume_picture(HOME, name), "proof": lambda name: workspace.proof(HOME, name), "kept": lambda name: workspace.kept(BOT_DIR, unquote(name))}.get(folder), name)
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)

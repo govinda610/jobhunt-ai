@@ -44,6 +44,10 @@ A durable career agent per person, hosted on Pots (pi-durable-bot). This repo ho
 - One conversation: `home` is the Telegram chat and the bot's own place together (`workspace.chat_of`); the app must be able to do all that Telegram does there. Notifications: `kabootar/notices.py`
   keeps what each device has not shown yet, the push itself stays empty, `web/worker.js` shows it. Buttons on one only when all the words fit on it.
 - A form's notice period is asked anew each time (`EACH_TIME` in `ledger.py` and `pages.js`); only the person's own device may mark a field `sure`.
+- **Nothing outward by a model's word alone** (after 2026-12-29, when a message went to the wrong person): LinkedIn messages are sent only by `kabootar/carry.py`, which compares the name and the profile on top of the open
+  thread right before Send. The server's browser asks the service before every Submit, Send, Post or Connect (`KABOOTAR_RELAY=1`, `hub.covers`: a started yes, and for an application its own site), and `BROWSER_OFF_LIMITS` there
+  refuses LinkedIn's Send and every password reset. A yes nobody acts on is chased (`hub.late`); `jh act done` needs `--seen`.
+- The person's brake: `hold` in the browser server refuses every step of every agent at once (`site` with `act: hold`; "Stop" and "Take control" in the app). Keep it reachable from every page.
 - Telegram: only `kabootar/telegram.py` sends requests, each with its own buttons, and every tap must get an answer. Links the bot writes as `(#/page)` are given their address there.
 - Tests never use the real workspace: `tests/test_kabootar.py` drops every `JH_*` and `KABOOTAR_*` of whoever runs it. Keep it that way in new test files.
 - Resume rendering needs, on the host: Chrome with DevTools (`JH_CHROME_CDP`, server 127.0.0.1:9333), poppler-utils,

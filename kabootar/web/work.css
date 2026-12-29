@@ -915,7 +915,7 @@ body.asking .sums [aria-selected="true"] {
     border-bottom: 0;
     padding-bottom: 0;
   }
-  .browser #driver:not(:has(.dot)) {
+  .browser #driver:not(:has(.dot, .btn)) {
     display: none;
   }
   .desk > .dock {

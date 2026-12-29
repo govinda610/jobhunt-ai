@@ -341,7 +341,7 @@ function delivered() {
   const flown = decidedOf(true).slice(0, 4);
   if (!flown.length && !D.applied.length) return "";
   return `<section class="card sent"><div class="between"><h2>Delivered</h2><a href="#/sent">Everything I carried</a></div><ul class="rows">
-    ${flown.map((x) => `<li><a href="#/approve/${x.id}">${esc(isApp(x) ? `Application to ${titleOf(x)}` : `${kindName(x)} to ${nameOf(x)}`)}</a><br><span class="small soft">${x.state === "done" ? ago(x.at) : "On its way"}</span></li>`).join("")}
+    ${flown.map((x) => `<li><a href="#/approve/${x.id}">${esc(isApp(x) ? `Application to ${titleOf(x)}` : `${kindName(x)} to ${nameOf(x)}`)}</a><br><span class="small soft">${x.state === "done" ? `Sent, ${ago(x.at).toLowerCase()}` : stateOf(x)}</span></li>`).join("")}
     ${D.applied.length ? `<li><a href="#/applied"><b>${plural(D.applied.length, "application")}</b></a> out in the world</li>` : ""}</ul></section>`;
 }
 /* the ones that ran out of time sleep on a parapet; others live on the roofs and the pavement, on every page */
@@ -378,7 +378,7 @@ function sent() {
     jobsNo = D.jobs.filter((job) => job.no && hit(job.title, job.company)),
     apps = D.applied.filter((a) => hit(a.title, a.company || ""));
   const row = (x) =>
-    `<li class="it"><div><b><a href="#/approve/${x.id}">${esc(titleOf(x))}</a></b><p class="soft">${kindName(x)}, ${lower(stateOf(x))} ${ago(x.at).toLowerCase()}</p>${!isApp(x) && x.text ? `<details><summary>What it said</summary><p>${esc(x.text)}</p></details>` : ""}</div>${canCallBack(x) || x.state === "rejected" ? `<button class="btn" data-do="back" data-id="${x.id}">${x.state === "rejected" ? "Put it back" : "Call it back"}</button>` : ""}</li>`;
+    `<li class="it"><div><b><a href="#/approve/${x.id}">${esc(titleOf(x))}</a></b><p class="soft">${kindName(x)}, ${lower(stateOf(x))}${x.state === "approved" ? "" : ` ${ago(x.at).toLowerCase()}`}</p>${!isApp(x) && x.text ? `<details><summary>What it said</summary><p>${esc(x.text)}</p></details>` : ""}</div>${canCallBack(x) || x.state === "rejected" ? `<button class="btn" data-do="back" data-id="${x.id}">${x.state === "rejected" ? "Put it back" : "Call it back"}</button>` : ""}</li>`;
   const part = (title, rows) => (rows.length ? `<h2>${title}</h2><ul class="rows">${rows.join("")}</ul>` : "");
   $("#main").innerHTML =
     `<div class="wrap all"><section class="card"><h1>Everything I carried</h1><input type="search" id="sq" aria-label="Search what was sent" placeholder="A person, company or job" value="${esc(S.sent)}">
@@ -403,7 +403,15 @@ const lower = (words) => words[0].toLowerCase() + words.slice(1);
 const stateOf = (x) =>
   ({
     done: "Sent",
-    approved: signedOut(x) ? `Waits for you to sign in to ${SITES[siteOf(x)]}. You said yes` : canCallBack(x) ? "Leaving" : "On its way",
+    approved: signedOut(x)
+      ? `Waits for you to sign in to ${SITES[siteOf(x)]}. You said yes`
+      : canCallBack(x)
+        ? "Leaving"
+        : x.stuck
+          ? "Not sent"
+          : x.started
+            ? "Sending now"
+            : "Next in line",
     rejected: "You skipped it",
   })[x.state];
 
@@ -477,8 +485,29 @@ function gone(x) {
     ? `<dl class="facts sentform">${x.form.map((f) => `<div><dt>${esc(f.q)}</dt><dd>${esc(f.a)}</dd></div>`).join("")}</dl>${sentFiles(x)}`
     : `${x.subject ? `<p class="soft">Subject: ${esc(x.subject)}</p>` : ""}<div class="prose note plain">${esc(x.text) || esc(x.about)}</div>`;
   $("#main").innerHTML =
-    `<div class="wrap all"><section class="card"><p class="soft">${kindName(x)}, ${lower(stateOf(x))} ${ago(x.at).toLowerCase()}</p><h1>${esc(titleOf(x))}</h1><p><b>${yes ? "You said yes." : "You skipped this."}</b> ${said}</p>${what}
-    ${x.state === "approved" ? signLine(x) : ""}<div class="row after">${back ? `<button class="btn" data-do="back" data-id="${x.id}">${yes ? "Call it back" : "Put it back"}</button>` : ""}<a class="btn go" href="#/approve">Next one</a></div></section></div>`;
+    `<div class="wrap all"><section class="card"><p class="soft">${kindName(x)}, ${lower(stateOf(x))}${x.state === "approved" ? "" : ` ${ago(x.at).toLowerCase()}`}</p><h1>${esc(titleOf(x))}</h1><p><b>${yes ? "You said yes." : "You skipped this."}</b> ${said}</p>${what}
+    ${yes ? wentSoFar(x) : ""}${x.state === "approved" ? signLine(x) : ""}<div class="row after">${x.state === "approved" && x.started && !x.stuck ? '<a class="btn" href="#/browser">Watch me do it</a>' : ""}${back ? `<button class="btn" data-do="back" data-id="${x.id}">${yes ? "Call it back" : "Put it back"}</button>` : ""}<a class="btn go" href="#/approve">Next one</a></div></section></div>`;
+}
+
+/* where an approved one is: each step with its hour, and at the end what I saw, with the picture */
+function wentSoFar(x) {
+  const at = (when) => (when ? `, ${clock(new Date(when))}` : ""),
+    sent = x.state === "done",
+    row = (state, words) => `<li class="${state}">${words}</li>`;
+  const last = sent
+    ? row("ok", `<b>Sent${at(x.at)}.</b> ${esc(x.seen) || "I didn't write down what I saw."}`)
+    : x.stuck
+      ? row("bad", `<b>Not sent.</b> ${esc(x.stuck)}`)
+      : row(
+          x.started ? "now" : "",
+          isApp(x)
+            ? "Press Submit, and look that it arrived"
+            : x.kind === "email"
+              ? "Send it, and look that it's in your sent folder"
+              : "Press Send, and look that it's with the right person",
+        );
+  return `<ol class="went">${row("ok", `You said yes${at(x.yesAt)}`)}${sent || x.started ? row("ok", `I started${at(x.started)}`) : x.stuck ? "" : row("now", signedOut(x) ? "Waiting for you to sign in" : canCallBack(x) ? "Leaving in a moment" : "Next in line")}${last}</ol>
+    ${x.shot ? `<a class="proofshot" href="/api/proof/${x.id}" target="_blank" rel="noreferrer"><img src="/api/proof/${x.id}" alt="What the page looked like right after" loading="lazy"></a>` : ""}`;
 }
 
 /* why it can't be sent as it is, or nothing */

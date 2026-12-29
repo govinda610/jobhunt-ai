@@ -11,17 +11,19 @@ import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from jh import audit
 from jh.timeutil import iso, parse, utc_now
-from kabootar import ledger, notices, push, store
+from kabootar import carry, ledger, notices, push, store
 from kabootar.signin import Codes
 from kabootar.telegram import IST, clock, describe, expired, title, verb
 
 DESKS = Path(os.environ.get("KABOOTAR_DESKS", "/run/kabootar-desk"))
 MOST_PEOPLE = int(os.environ.get("KABOOTAR_MOST_PEOPLE", "5"))
 AUDIT_EVERY = 15 * 60
+LATE = {None: 3, "started": 12, "apply": 30}  # minutes after a yes until the bot is asked why nothing happened: not started, started, a long form
+NUDGES = 4  # then the person has been told and nothing more is said
 SIGN_IN_AGAIN = 120  # seconds between looks whether they are signed in, for a yes that waits for it
 HERE = 7  # seconds since a device last had the conversation on screen: then nothing rings for a line in it
 NIGHT, MORNING = 23, 7  # hours, Indian time
@@ -83,6 +85,15 @@ class Hub:
         """One request from a bot through the socket."""
         if op == "said":
             return self.said(person, str(fields["text"]), str(fields.get("chat") or "home"))
+        if op == "stopped":  # the person took the browser over while it was being sent
+            ledger.stopped(person, int(fields["id"]))
+            self.in_telegram("refresh", person, int(fields["id"]))
+            return {}
+        if op == "stuck":  # their own desk could not send what they approved
+            event = ledger.get(person, int(fields["id"]))
+            store.put_meta(f"stuck:{person}:{event['id']}", str(fields["text"])[:400])
+            self.in_telegram("settle", person, event["id"], str(fields["text"])[:400], final=False)
+            return self.notify(person, f"Not sent: {title(event)}", str(fields["text"])[:400], f"#/approve/{event['id']}", f"ask-{event['id']}")
         if op == "covers":
             return self.covers(person, fields["what"])
         if op not in ledger.ASKED_BY_BOT:
@@ -100,7 +111,7 @@ class Hub:
         elif op == "done":
             self.in_telegram("settle", person, int(fields["id"]), f"✅ Sent, {clock()}")
             event = ledger.get(person, int(fields["id"]))
-            self.notify(person, f"Sent: {title(event)}", "It went out as you approved it.", f"#/approve/{event['id']}", f"ask-{event['id']}")
+            self.notify(person, f"Sent: {title(event)}", event["card"].get("seen") or "It went out as you approved it.", f"#/approve/{event['id']}", f"ask-{event['id']}")
         elif op == "withdraw":
             self.in_telegram("settle", person, int(fields["id"]), "I took this one back: it no longer makes sense.")
             notices.settled(person, int(fields["id"]))
@@ -108,10 +119,15 @@ class Hub:
 
     def covers(self, person, what):
         """May the browser do this now? Only an outward step needs a yes, and then one that was started and fits."""
-        if not audit.is_outward({"outcome": "unasked", "action": what}):
+        asked = re.match(r"Allow this on (\S+)\?\s+(.*)", what, re.DOTALL)
+        site, step = (asked[1], asked[2]) if asked else ("", what)
+        if not audit.is_outward({"outcome": "unasked", "action": step}) and not audit.CONNECT.match(re.sub(r'^.*?"', "", step)):
             return {"allow": True}
         with ledger.opened(person) as conn:
-            return {"allow": audit.covered(conn, utc_now(), what)}
+            if not audit.covered(conn, utc_now(), step):
+                return {"allow": False}
+        under_way = [event for event in ledger.list(person, state="approved")["events"] if event["started_at"]]
+        return {"allow": any(event["kind"] != "apply" or same_site(site, form_address(event)) for event in under_way)}  # an application's yes is for its own form
 
     def in_telegram(self, what, *args, **more):
         """Telegram is a second window on the ledger: if it is down, nothing else stops."""
@@ -291,13 +307,56 @@ class Hub:
                         store.run("UPDATE releases SET at = ? WHERE person = ? AND event = ?", time.time() + SIGN_IN_AGAIN, row["person"], row["event"])
                         continue
                     if event["state"] == "approved" and not event["started_at"]:
-                        self.desk(row["person"], "wake", {"id": f"yes-{row['event']}-{event['approved_at']}", "note": yes_note(event)})
+                        self.deliver(row["person"], event, f"yes-{row['event']}-{event['approved_at']}", yes_note(event))
                     store.run("DELETE FROM releases WHERE person = ? AND event = ?", row["person"], row["event"])
                     self.in_telegram("settle", row["person"], row["event"], f"✅ You said yes, {clock()}. I'm on it.", final=False)
                 except Exception as error:  # noqa: BLE001 - one request that can't be told must not keep everyone else's waiting
                     print(f"release {row['person']} {row['event']}: {error}", flush=True)
                     store.run("UPDATE releases SET at = ? WHERE person = ? AND event = ?", time.time() + 60, row["person"], row["event"])
             time.sleep(1)
+
+    def deliver(self, person, event, name, note):
+        """A LinkedIn message is sent by a program that checks whose thread it is in (kabootar/carry.py); all else by the bot."""
+        if event["kind"] in carry.KINDS:
+            answer = self.desk(person, "carry", {"id": event["id"]})
+            if answer["taken"]:
+                return
+            note = (f"[Kabootar app] The person said yes to request {event['id']} ({event['target']}), but {answer['why']}. Messages on LinkedIn are sent by a program, never by you: find the right profile or thread "
+                    f"(read only), write it down with `jh contact set CONTACT_ID profile_url=URL`, and it goes by itself within minutes. For somebody who isn't a connection, `jh act withdraw {event['id']}` and propose the same words again with --thread URL.")
+        self.desk(person, "wake", {"id": name, "note": note})
+
+    def chase(self):
+        """A yes must not get lost: the bot is asked again, and the person hears that it has not gone out yet."""
+        while True:
+            for person in store.people():
+                try:
+                    self.late(person["id"])
+                except Exception as error:  # noqa: BLE001 - tried again in a minute
+                    print(f"late {person['id']}: {error}", flush=True)
+            time.sleep(60)
+
+    def late(self, person):
+        held = {row["event"] for row in store.every("SELECT event FROM releases WHERE person = ?", person)}  # called back in time, or waiting for a sign-in
+        oldest = iso(utc_now() - timedelta(hours=ledger.policy(person)["approval_ttl_hours"]))
+        for event in ledger.list(person, state="approved")["events"]:
+            since = event["started_at"] or event["hold_until"] or event["approved_at"]
+            if event["id"] in held or event["direction"] != "out" or (event["approved_at"] or "") < oldest:
+                continue
+            limit = LATE["apply" if event["kind"] == "apply" else "started"] if event["started_at"] else LATE[None]
+            name = f"late:{person}:{event['id']}:{'started' if event['started_at'] else 'waiting'}"
+            asked = int(store.get_meta(name) or 0)
+            minutes = (utc_now() - parse(since)).total_seconds() / 60
+            if asked >= NUDGES or minutes < limit * 2 ** asked:
+                continue
+            store.put_meta(name, str(asked + 1))
+            name = f"late-{event['id']}-{'s' if event['started_at'] else 'w'}{asked}"
+            if event["started_at"]:
+                self.desk(person, "wake", {"id": name, "note": late_note(event, round(minutes))})
+            else:
+                self.deliver(person, event, name, late_note(event, round(minutes)))
+            if asked == 1:
+                self.notify(person, f"Not sent yet: {title(event)}", f"You said yes {round((utc_now() - parse(event['approved_at'])).total_seconds() / 60)} minutes ago. I'm still at it, and I'll tell you when it's out.",
+                            f"#/approve/{event['id']}", f"ask-{event['id']}")
 
     def signed_out(self, person, site, fresh=False):
         """Whether their browser is signed out of a site for certain: when nobody knows, nothing waits for it."""
@@ -359,12 +418,35 @@ class Hub:
             time.sleep(AUDIT_EVERY)
 
 
+def form_address(event):
+    try:
+        return json.loads(event["body"] or "{}").get("url") or ""
+    except ValueError:
+        return ""
+
+
+def same_site(site, address):
+    """The form's own site: jobs.acme.com and apply.acme.com are one, acme.wd5.myworkdayjobs.com and other.wd5.myworkdayjobs.com are not."""
+    host = urlsplit(address).hostname or ""
+    shared = any(name in host for name in ("myworkdayjobs", "greenhouse", "lever", "ashbyhq", "smartrecruiters", "oraclecloud", "successfactors"))
+    return bool(site and host) and (site == host if shared else site.split(".")[-2:] == host.split(".")[-2:])
+
+
 def yes_note(event):
     text, _ = describe(event)
     plain = html.unescape(re.sub(r"<[^>]+>", "", text))[:1500]
     changed = " Send the request without a note." if event["card"].get("without_note") else " They changed the wording, so use exactly what start returns." if event["card"].get("changed_by_person") else ""
     return (f"[Kabootar app] The person said yes to request {event['id']} ({event['kind']}, {event['target']}).{changed} Run `jh act start {event['id']} --json` now, do exactly what it returns, "
-            f"then `jh act done {event['id']}`. Say nothing unless it fails or something came of it: they see the result in the app.\n\n{plain}")
+            f"look at the page to see that it is out, and close it with `jh act done {event['id']} --seen \"what shows it\" --shot PICTURE`. It comes before whatever else you do: your browser tab is your own, "
+            f"no child can be in the way, so never put it off with a timer. The app shows them each step, and what you saw. Say something only if it fails, or if they asked to be told.\n\n{plain}")
+
+
+def late_note(event, minutes):
+    if event["started_at"]:
+        return (f"[Kabootar app] Request {event['id']} ({event['kind']}, {event['target']}) was started {minutes} minutes ago and never closed. Look now whether it went out (the thread, the sent folder, the application). "
+                f"It did: `jh act done {event['id']} --seen \"what shows it\" --shot PICTURE`. It did not: `jh act start {event['id']} --not-sent \"what you saw\"`, then send it. You can't: tell them why, in the chat.")
+    return (f"[Kabootar app] They said yes to request {event['id']} ({event['kind']}, {event['target']}) {minutes} minutes ago and nothing happened. Do it now, before anything else: `jh act start {event['id']} --json`, send it, "
+            f"look that it is out, `jh act done {event['id']} --seen \"what shows it\" --shot PICTURE`. If it can't go, tell them why, in the chat.")
 
 
 __all__ = ["Hub", "DeskError", "IST"]

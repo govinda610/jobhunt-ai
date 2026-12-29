@@ -14,49 +14,86 @@ function browserPane(form) {
       <form id="goto"><input type="text" id="where" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Type a web address" aria-label="Web address" value="${esc(bareUrl(Browse.url))}"></form>
       <span id="btabs"></span>${form ? `<button class="btn" data-do="openform" data-url="${esc(form)}" ${form === Browse.url ? "hidden" : ""}>Open the form</button>` : ""}${form ? `<button class="btn go" data-do="fill">Fill it in for me</button>` : ""}
       <button class="btn bare" data-site="big">${BIGGER[Site.big]}</button></div>
+    <p class="small" id="driver">${driver()}</p>
     <p class="small warn" id="otherpage" role="status" hidden>This page isn't the form of this application.</p>
     <div class="screen ${Site.big ? "big" : ""}" style="--zoom: ${ZOOM[Site.big]}" tabindex="0" role="application" aria-label="Your browser. Click in the picture, then type."><p class="empty">Looking at your browser</p></div>
     <form id="typing" class="only-touch"><input type="text" id="keys" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Tap a box, type here" aria-label="Text to type"><button class="btn">Type</button>${key("Tab", "Next")}${key("Enter", "Enter")}${key("Backspace", "Delete")}<button type="button" class="btn" data-site="scrollup">Up</button><button type="button" class="btn" data-site="scroll">Down</button></form>
-    <p class="small" id="driver">${driver()}</p><p class="small warn" id="sitesay" role="status"></p></div>`;
+    <p class="small warn" id="sitesay" role="status"></p></div>`;
 }
 /* who is moving the mouse: the bot while it says it is using the browser, else the person */
-const botBrowses = () => !!Talk.working.length && (!!Browse.bot || /browser/i.test(Talk.doing));
+const STILL_AT_IT = 45; // seconds since its last step that still count as working in the browser
+const botBrowses = () => !!Talk.browser?.bot && !Talk.browser.held && Talk.browser.ago < STILL_AT_IT;
+const whereBot = () => {
+  try {
+    return new URL(Talk.browser.url).hostname.replace(/^www\./, "");
+  } catch {
+    return "a page";
+  }
+};
+const doingThere = () => esc(Talk.browser?.doing || `Working on ${whereBot()}`);
 function driver() {
-  if (Browse.mine) return `<b>You have control.</b> I wait until you give it back. <button class="btn" data-drive="back">Give it back</button>`;
+  if (Talk.browser?.held)
+    return `<b>You have control.</b> I can't touch the browser until you hand it back. <button class="btn go" data-drive="back">Hand it back</button>`;
   if (!botBrowses()) return `<b>You're driving.</b> Click in the picture and type. The last Submit is yours.`;
   const away = Browse.bot && Browse.bot !== Site.info?.tab ? ` <button class="btn" data-drive="there">Show me where</button>` : "";
-  return `<i class="dot"></i><b>Kabootar has control.</b> ${esc(Talk.doing || "Working in this browser")} <button class="btn" data-drive="take">Take over</button>${away}`;
+  return `<i class="dot"></i><b>${doingThere()}.</b> <button class="btn" data-drive="take">Take control</button>${away}`;
 }
-/* the bot has no brake: taking over asks it, in the chat it is working in, to stop at its next step */
+/* the brake is in the browser itself: from that moment every step of the bot is refused, whatever it had in mind */
+async function holdBrowser(on) {
+  const busy = botBrowses();
+  await api("site", { act: "hold", on });
+  Talk.browser = { ...Talk.browser, held: on };
+  Object.assign(Browse, on ? { mine: true, stopped: busy } : { mine: false, follow: true, went: "" });
+  paintLive();
+  if ($("#driver")) $("#driver").innerHTML = driver();
+}
 const DRIVE = {
-  take() {
-    Browse.mine = true;
-    send(
-      Talk.working[0] || Talk.at,
-      "I'm taking over the browser. Stop at your next step and leave the page as it is. I'll tell you when it's yours again.",
-    );
+  async take() {
+    await holdBrowser(true);
+    if (!location.hash.startsWith("#/browser") && !$(".screen")) go("#/browser");
+    toast("Stopped. The browser is yours.");
   },
-  back() {
-    Object.assign(Browse, { mine: false, follow: true, went: "" });
-    send(Talk.used?.chat || Talk.at, "The browser is yours again. Look at the page as it is now, then go on.");
+  async back() {
+    const { stopped } = Browse;
+    await holdBrowser(false);
+    if (stopped) send(HOME, "The browser is yours again. Look at the page as it is now, then go on.");
+    Browse.stopped = false;
   },
   there: () => Object.assign(Browse, { follow: true, went: "" }),
 };
 document.addEventListener("click", (e) => {
   const button = e.target.closest("[data-drive]");
   if (!button) return;
-  DRIVE[button.dataset.drive]();
-  $("#driver").innerHTML = driver();
+  button.disabled = true;
+  Promise.resolve(DRIVE[button.dataset.drive]())
+    .catch((error) => toast(error.message))
+    .finally(() => (button.disabled = false));
 });
+/* on every page but the browser's own: what I'm doing in their browser, to watch or to stop */
+function paintLive() {
+  let bar = $("#live");
+  if (!bar) document.body.append((bar = Object.assign(document.createElement("div"), { id: "live", role: "status" })));
+  const held = Talk.browser?.held,
+    on = (held || botBrowses()) && !$(".screen"),
+    words = !on
+      ? ""
+      : held
+        ? '<span>You have the browser</span><a class="btn" href="#/browser">Open it</a><button class="btn go" data-drive="back">Hand it back</button>'
+        : `<i class="dot"></i><span>${SMALL() && !Talk.browser.doing ? esc(whereBot()) : doingThere()}</span><a class="btn" href="#/browser">Watch</a><button class="btn" data-drive="take">Stop</button>`;
+  if (bar._html !== words) bar.innerHTML = bar._html = words;
+  document.body.classList.toggle("live", on);
+  document.body.style.setProperty("--bar", on ? `${parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bar")) + 58}px` : "");
+}
+addEventListener("hashchange", () => setTimeout(paintLive, 50));
 /* the picture goes to the tab the bot works in, until the person picks another tab themselves */
 function followBot() {
-  if (!Browse.bot || !Browse.follow || Browse.mine || Browse.bot === Site.info.tab || Browse.went === Browse.bot) return;
+  if (!Browse.bot || !Browse.follow || Talk.browser?.held || Browse.bot === Site.info.tab || Browse.went === Browse.bot) return;
   Browse.went = Browse.bot;
   siteAct({ act: "tab", id: Browse.bot });
 }
 /* the bot started to use the browser in the chat on screen: it opens beside the chat, once each time it works */
 function offerBrowser() {
-  const using = Talk.working.includes(Talk.at) && /browser/i.test(Talk.doing);
+  const using = Talk.working.includes(Talk.at) && botBrowses();
   if (!Talk.working.includes(Talk.at)) Browse.offered = false;
   if (!using || Browse.offered || !WIDE() || !chatting() || Talk.drafts[Talk.at]) return;
   Browse.offered = true;
@@ -76,6 +113,7 @@ function paintBrowser(shot) {
   if (!$("#driver")) return;
   Browse.url = shot.url || Browse.url;
   Browse.bot = shot.bot || "";
+  if (Talk.browser && "held" in shot) Talk.browser.held = shot.held;
   followBot();
   const words = driver();
   if ($("#driver")._html !== words) $("#driver").innerHTML = $("#driver")._html = words;
