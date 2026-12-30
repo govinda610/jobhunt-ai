@@ -140,7 +140,15 @@ function openForm() {
                   ? "ready"
                   : "next";
   if (state === "filling") Browse.ran.add(app.id);
-  return { app, state, all, lacks, done, odd, fields };
+  return { app, state, all, lacks, done, odd, fields, older: olderFile(app, fields) };
+}
+/* the resume on the page is the one from before the last change: only noticed while this page is open; the bot attaches the approved one before Submit anyway */
+function olderFile(app, fields) {
+  const now = D.docs[`app-${app.id}`]?.rev,
+    file = fields.find((field) => field.kind === "file" && !/letter/i.test(field.q));
+  if (!file?.v || (atWork() && Watch.page.box?.q === file.q)) delete Browse.attached[app.id];
+  else Browse.attached[app.id] ??= now;
+  return !!file?.v && !!now && Browse.attached[app.id] !== now;
 }
 
 /* ---------- the card ---------- */
@@ -200,8 +208,10 @@ const ticks = (now) => {
   const boxes = now.all.length ? now.all : now.fields;
   return boxes.length && boxes.length < 40 ? `<div class="ticks" aria-hidden="true">${boxes.map((field) => `<i class="${field.v ? "in" : now.state === "filling" && field.q === Watch.page.box?.q ? "now" : ""}"></i>`).join("")}</div>` : "";
 };
+const olderNote = (now) =>
+  now.older && ["asks", "ready", "next", "yours"].includes(now.state) ? `<p class="small">You changed your resume after I attached it. <button class="link" data-run="attach">Attach the new one</button></p>` : "";
 const runBody = (now) =>
-  `${runHead(now, true)}${["filling", "asks", "yours", "ready", "next"].includes(now.state) ? ticks(now) : ""}${now.state === "asks" ? now.lacks.slice(0, 8).map((field) => askBox(now, field)).join("") : ""}${["ready", "next", "asks"].includes(now.state) ? oddList(now) : ""}${now.state === "ready" && oddOf(now.app) ? `<p class="small">${oddOf(now.app)}</p>` : ""}<div class="row">${runButtons(now, true)}</div>`;
+  `${runHead(now, true)}${["filling", "asks", "yours", "ready", "next"].includes(now.state) ? ticks(now) : ""}${now.state === "asks" ? now.lacks.slice(0, 8).map((field) => askBox(now, field)).join("") : ""}${["ready", "next", "asks"].includes(now.state) ? oddList(now) : ""}${olderNote(now)}${now.state === "ready" && oddOf(now.app) ? `<p class="small">${oddOf(now.app)}</p>` : ""}<div class="row">${runButtons(now, true)}</div>`;
 /* as a piece of the conversation (linesOf): the last thing in it while a form is open */
 function runPiece(chat) {
   const now = openForm();
@@ -218,7 +228,7 @@ function paintRun() {
   paintDriver();
   if (!chatting()) return;
   const lines = $(".convo .lines"),
-    now = JSON.stringify([openForm()?.state, openForm()?.done, openForm()?.lacks.length, openForm()?.odd.length, Watch.page?.box?.q, !!$(".screen"), openForm()?.app.state]);
+    now = JSON.stringify([openForm()?.state, openForm()?.done, openForm()?.lacks.length, openForm()?.odd.length, openForm()?.older, Watch.page?.box?.q, !!$(".screen"), openForm()?.app.state]);
   if (lines && lines._run !== now) ((lines._run = now), painted(), paintLive());
 }
 
@@ -249,6 +259,12 @@ const RUNDO = {
     said.forEach(([field, v]) => keepAnswer(now.app, field.q, v));
     document.activeElement?.blur();
     tellBot(`Put these into the open form, then read it back: ${said.map(([field, v]) => `${field.q}: ${v}`).join("; ")}\n\nDon't submit.`);
+  },
+  attach() {
+    const { app } = openForm();
+    Browse.attached[app.id] = D.docs[`app-${app.id}`].rev;
+    tellBot("I changed the resume of this application. In the open form, take the old file out and attach the new one, then look that its name is there. Don't submit.");
+    paintRun();
   },
   fix() {
     const now = openForm();

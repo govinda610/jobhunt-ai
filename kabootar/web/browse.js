@@ -3,7 +3,8 @@
    in a form there; the last Submit is always the person's: their yes (Approve and apply), or their own click.
    One row on top, the picture takes the rest. On a laptop you click in the picture and type, as in any browser; on a phone a
    box under the picture brings up the keyboard. */
-const Browse = { url: "", bot: "", follow: true, mine: false, went: "", offered: false, opened: new Set(), thanked: new Set(), filling: "", ran: new Set(), typed: {}, chat: "", changed: null }; // bot: the tab it works in; mine: the person took over; filling: the application I was asked to fill in
+const Browse = { url: "", bot: "", follow: true, mine: false, went: "", offered: false, opened: new Set(), thanked: new Set(), filling: "", attached: {}, // application -> the version of its resume that is on the page
+  ran: new Set(), typed: {}, chat: "", changed: null }; // bot: the tab it works in; mine: the person took over; filling: the application I was asked to fill in
 const LOOKS_SENT =
   /thank[- _]?you|application[- _](?:received|submitted|sent|complete)|successfully[- _](?:applied|submitted)|\/(?:confirmation|success|submitted)\b/i;
 const bareUrl = (url) => url.replace(/^https?:\/\//, ""); // the row is short
