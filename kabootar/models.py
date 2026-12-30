@@ -17,9 +17,9 @@ from pathlib import Path
 from jh import prefs
 from kabootar import workspace
 
-BEST, SPARE = "anthropic/claude-opus-5-6", "zai/glm-5.3-flash"
 KINDS = ("chat", "write", "quick", "work", "sort")
-USUAL = {"chat": BEST, "write": BEST, "quick": BEST, "work": BEST, "sort": SPARE, "spare": SPARE, "thinking": "medium", "cap_usd": 100}
+USUAL = prefs.DEFAULTS["models"]
+BEST, SPARE = USUAL["chat"], USUAL["spare"]
 THINKING = ("low", "medium", "high")
 FIRST_TO_SAVE = ("work", "sort")  # these change to the spare model at SAVE_AT of the month's money, the others only when it is gone
 SAVE_AT = 0.7

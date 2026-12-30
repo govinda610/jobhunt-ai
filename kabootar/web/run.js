@@ -27,7 +27,13 @@ function followBrowser() {
       return;
     }
     Watch.page = said;
-    Object.assign(Talk.browser ?? (Talk.browser = {}), { bot: said.bot, held: said.held, url: said.url, ...(said.ago === null ? {} : { ago: said.ago }), doing: said.doing });
+    Object.assign(Talk.browser ?? (Talk.browser = {}), {
+      bot: said.bot,
+      held: said.held,
+      url: said.url,
+      ...(said.ago === null ? {} : { ago: said.ago }),
+      doing: said.doing,
+    });
     paintBrowser(said);
     paintRun();
   };
@@ -49,7 +55,8 @@ async function drawShot(shot) {
     pic = $(".pic", screen);
   }
   const canvas = $("canvas", pic);
-  if (canvas.width !== picture.naturalWidth || canvas.height !== picture.naturalHeight) Object.assign(canvas, { width: picture.naturalWidth, height: picture.naturalHeight });
+  if (canvas.width !== picture.naturalWidth || canvas.height !== picture.naturalHeight)
+    Object.assign(canvas, { width: picture.naturalWidth, height: picture.naturalHeight });
   canvas.getContext("2d").drawImage(picture, 0, 0);
   Watch.size = { width: shot.width, height: shot.height, top: shot.top || 0 };
   if (!Site.centred) ((Site.centred = true), enlarge(screen));
@@ -75,30 +82,51 @@ function paintThere() {
   if (Site.big && Watch.box !== box.q) {
     Watch.box = box.q; // a phone shows part of the page: that part
     const pic = $(".pic", screen);
-    screen.scrollTo({ left: ((box.x + box.w / 2) / width) * pic.offsetWidth - screen.clientWidth / 2, top: ((box.y + box.h / 2) / height) * pic.offsetHeight - screen.clientHeight / 2, behavior: CALM.matches ? "auto" : "smooth" });
+    screen.scrollTo({
+      left: ((box.x + box.w / 2) / width) * pic.offsetWidth - screen.clientWidth / 2,
+      top: ((box.y + box.h / 2) / height) * pic.offsetHeight - screen.clientHeight / 2,
+      behavior: CALM.matches ? "auto" : "smooth",
+    });
   }
 }
 
 /* ---------- the application whose form it is ---------- */
-const words_ = (text) => (text || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-const barePath = (url) => bareUrl(url || "").split(/[?#]/)[0].replace(/\/$/, "");
+const words_ = (text) =>
+  (text || "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+const barePath = (url) =>
+  bareUrl(url || "")
+    .split(/[?#]/)[0]
+    .replace(/\/$/, "");
 /* the field of the application that a question on the page stands for */
 function fieldFor(app, q) {
   const asked = words_(q);
   return (
     app.form.find((field) => words_(field.q) === asked) ||
-    (asked.length > 3 ? app.form.find((field) => words_(field.q).length > 3 && (words_(field.q).includes(asked) || asked.includes(words_(field.q)))) : undefined)
+    (asked.length > 3
+      ? app.form.find((field) => words_(field.q).length > 3 && (words_(field.q).includes(asked) || asked.includes(words_(field.q))))
+      : undefined)
   );
 }
 function sourceOf(app, field) {
   if (!field) return "";
   if (S.form[`${app.id}:${field.id}`] !== undefined) return "your own words";
-  return { "Your resume": "from your resume", "I wrote this": "I wrote this one", "Your saved answers": "from your saved answers" }[field.from] || (field.from ? cut(field.from, 40) : "");
+  return (
+    { "Your resume": "from your resume", "I wrote this": "I wrote this one", "Your saved answers": "from your saved answers" }[field.from] ||
+    (field.from ? cut(field.from, 40) : "")
+  );
 }
 function sameAnswer(there, mine) {
   const [a, b] = [words_(there), words_(mine)],
     digits = (text) => text.replace(/\D/g, "");
-  return a === b || (b.length > 1 && a.includes(b) && a.length < 80) || (a.length > 1 && b.includes(a) && b.length < 80) || (digits(a).length > 6 && (digits(a).endsWith(digits(b)) || digits(b).endsWith(digits(a))));
+  return (
+    a === b ||
+    (b.length > 1 && a.includes(b) && a.length < 80) ||
+    (a.length > 1 && b.includes(a) && b.length < 80) ||
+    (digits(a).length > 6 && (digits(a).endsWith(digits(b)) || digits(b).endsWith(digits(a))))
+  );
 }
 /* found by the address of the page; a form of several pages stays theirs as long as it is the same site */
 function runApp() {
@@ -121,7 +149,9 @@ function openForm() {
     all = fields.filter((field) => field.must),
     lacks = all.filter((field) => !field.v),
     done = fields.filter((field) => field.v).length,
-    odd = fields.map((field) => ({ ...field, mine: fieldFor(app, field.q) })).filter(({ v, mine, kind }) => v && kind !== "file" && mine && answer(app, mine) && !sameAnswer(v, String(answer(app, mine))));
+    odd = fields
+      .map((field) => ({ ...field, mine: fieldFor(app, field.q) }))
+      .filter(({ v, mine, kind }) => v && kind !== "file" && mine && answer(app, mine) && !sameAnswer(v, String(answer(app, mine))));
   const state = LOOKS_SENT.test(`${page.title} ${page.url}`)
     ? "sent"
     : page.held
@@ -129,7 +159,9 @@ function openForm() {
       : app.state === "approved"
         ? "sending"
         : atWork()
-          ? fields.length ? "filling" : "opening"
+          ? fields.length
+            ? "filling"
+            : "opening"
           : !fields.length
             ? "waits"
             : !Browse.ran.has(app.id) && done < fields.length / 2
@@ -163,13 +195,29 @@ function runWords({ app, state, all, lacks, done, odd }) {
     opening: ["look", "Opening the form", host],
     waits: ["look", "This page has no form yet", host],
     open: ["look", `The form of ${app.job?.company || nameOf(app)}`, "I can fill it in while you watch, or you do it yourself"],
-    filling: ["pencil", !box ? "Filling in the form" : /resume|cv\b/i.test(box) ? "Attaching your resume" : `Filling in: ${cut(box, 60)}`, changed || of],
-    asks: ["look", lacks.length === 1 ? "One thing only you know" : `${cap(count(lacks.length))} things only you know`, "Answer here, or type it into the form yourself"],
+    filling: [
+      "pencil",
+      !box ? "Filling in the form" : /resume|cv\b/i.test(box) ? "Attaching your resume" : `Filling in: ${cut(box, 60)}`,
+      changed || of,
+    ],
+    asks: [
+      "look",
+      lacks.length === 1 ? "One thing only you know" : `${cap(count(lacks.length))} things only you know`,
+      "Answer here, or type it into the form yourself",
+    ],
     yours: ["chai", "It's all yours. My wings are folded.", "I can't touch the page until you give it back"],
-    ready: ["letter", "Filled in. Nothing is sent.", odd.length ? "Look at this before you say yes" : changed || `${plural(done, "answer")} on the page, and they match yours`],
+    ready: [
+      "letter",
+      "Filled in. Nothing is sent.",
+      odd.length ? "Look at this before you say yes" : changed || `${plural(done, "answer")} on the page, and they match yours`,
+    ],
     next: ["read", "This page is filled in", `There is another one after it. ${of}`],
     sending: ["letter", app.started ? "Pressing Submit" : canCallBack(app) ? "It leaves in a moment" : "Next in line", "Because you said so"],
-    sent: ["fly", app.state === "done" ? "It arrived" : "Their page says it was received", app.state === "done" ? app.seen || "" : app.state === "approved" ? "I'm writing it down" : cut(Watch.page.title, 80)],
+    sent: [
+      "fly",
+      app.state === "done" ? "It arrived" : "Their page says it was received",
+      app.state === "done" ? app.seen || "" : app.state === "approved" ? "I'm writing it down" : cut(Watch.page.title, 80),
+    ],
   }[state];
 }
 function runButtons(now, card) {
@@ -193,25 +241,44 @@ const runHead = (now, card) => {
   const [bird, title, more] = runWords(now);
   return `<div class="runhead">${pg(bird)}<div><b>${esc(title)}</b><span class="small soft">${esc(!card && now.state === "asks" ? "Type them into the form, or answer in our chat" : more)}</span></div></div>`;
 };
-const typedFor = (now, field) => Browse.typed[`${now.app.id}:${field.q}`] ?? String((fieldFor(now.app, field.q) && answer(now.app, fieldFor(now.app, field.q))) || "");
+const typedFor = (now, field) =>
+  Browse.typed[`${now.app.id}:${field.q}`] ?? String((fieldFor(now.app, field.q) && answer(now.app, fieldFor(now.app, field.q))) || "");
 function askBox(now, field) {
-  const options = fieldFor(now.app, field.q)?.options || (EACH_TIME.test(field.q) && /notice/i.test(field.q) ? ["15 days", "30 days", "60 days"] : []),
+  const options =
+      fieldFor(now.app, field.q)?.options || (EACH_TIME.test(field.q) && /notice/i.test(field.q) ? ["15 days", "30 days", "60 days"] : []),
     has = typedFor(now, field),
     closed = fieldFor(now.app, field.q)?.options?.length;
   return `<fieldset><legend>${esc(field.q)}</legend><div class="picks">${options.length > 6 ? "" : options.map((one) => `<button type="button" class="btn" data-run="say" data-q="${esc(field.q)}" data-v="${esc(one)}" aria-pressed="${has === one}">${esc(one)}</button>`).join("")}${closed && options.length <= 6 ? "" : field.kind === "file" ? '<span class="small">A file: put it in on the page.</span>' : `<input type="text" data-runbox="${esc(field.q)}" value="${esc(has)}" placeholder="${options.length ? "Or type it" : ""}" aria-label="${esc(field.q)}">`}</div></fieldset>`;
 }
 const oddList = (now) =>
   now.odd.length
-    ? `<ul class="oddin">${now.odd.slice(0, 4).map(({ q, v, mine }) => `<li><b>${esc(cut(q, 60))}</b>: the page says "${esc(cut(v, 60))}", your answer is "${esc(cut(String(answer(now.app, mine)), 60))}".</li>`).join("")}</ul><button class="link" data-run="fix">Put mine in</button>`
+    ? `<ul class="oddin">${now.odd
+        .slice(0, 4)
+        .map(
+          ({ q, v, mine }) =>
+            `<li><b>${esc(cut(q, 60))}</b>: the page says "${esc(cut(v, 60))}", your answer is "${esc(cut(String(answer(now.app, mine)), 60))}".</li>`,
+        )
+        .join("")}</ul><button class="link" data-run="fix">Put mine in</button>`
     : "";
 const ticks = (now) => {
   const boxes = now.all.length ? now.all : now.fields;
-  return boxes.length && boxes.length < 40 ? `<div class="ticks" aria-hidden="true">${boxes.map((field) => `<i class="${field.v ? "in" : now.state === "filling" && field.q === Watch.page.box?.q ? "now" : ""}"></i>`).join("")}</div>` : "";
+  return boxes.length && boxes.length < 40
+    ? `<div class="ticks" aria-hidden="true">${boxes.map((field) => `<i class="${field.v ? "in" : now.state === "filling" && field.q === Watch.page.box?.q ? "now" : ""}"></i>`).join("")}</div>`
+    : "";
 };
 const olderNote = (now) =>
-  now.older && ["asks", "ready", "next", "yours"].includes(now.state) ? `<p class="small">You changed your resume after I attached it. <button class="link" data-run="attach">Attach the new one</button></p>` : "";
+  now.older && ["asks", "ready", "next", "yours"].includes(now.state)
+    ? `<p class="small">You changed your resume after I attached it. <button class="link" data-run="attach">Attach the new one</button></p>`
+    : "";
 const runBody = (now) =>
-  `${runHead(now, true)}${["filling", "asks", "yours", "ready", "next"].includes(now.state) ? ticks(now) : ""}${now.state === "asks" ? now.lacks.slice(0, 8).map((field) => askBox(now, field)).join("") : ""}${["ready", "next", "asks"].includes(now.state) ? oddList(now) : ""}${olderNote(now)}${now.state === "ready" && oddOf(now.app) ? `<p class="small">${oddOf(now.app)}</p>` : ""}<div class="row">${runButtons(now, true)}</div>`;
+  `${runHead(now, true)}${["filling", "asks", "yours", "ready", "next"].includes(now.state) ? ticks(now) : ""}${
+    now.state === "asks"
+      ? now.lacks
+          .slice(0, 8)
+          .map((field) => askBox(now, field))
+          .join("")
+      : ""
+  }${["ready", "next", "asks"].includes(now.state) ? oddList(now) : ""}${olderNote(now)}${now.state === "ready" && oddOf(now.app) ? `<p class="small">${oddOf(now.app)}</p>` : ""}<div class="row">${runButtons(now, true)}</div>`;
 /* as a piece of the conversation (linesOf): the last thing in it while a form is open */
 function runPiece(chat) {
   const now = openForm();
@@ -228,7 +295,16 @@ function paintRun() {
   paintDriver();
   if (!chatting()) return;
   const lines = $(".convo .lines"),
-    now = JSON.stringify([openForm()?.state, openForm()?.done, openForm()?.lacks.length, openForm()?.odd.length, openForm()?.older, Watch.page?.box?.q, !!$(".screen"), openForm()?.app.state]);
+    now = JSON.stringify([
+      openForm()?.state,
+      openForm()?.done,
+      openForm()?.lacks.length,
+      openForm()?.odd.length,
+      openForm()?.older,
+      Watch.page?.box?.q,
+      !!$(".screen"),
+      openForm()?.app.state,
+    ]);
   if (lines && lines._run !== now) ((lines._run = now), painted(), paintLive());
 }
 
@@ -263,12 +339,16 @@ const RUNDO = {
   attach() {
     const { app } = openForm();
     Browse.attached[app.id] = D.docs[`app-${app.id}`].rev;
-    tellBot("I changed the resume of this application. In the open form, take the old file out and attach the new one, then look that its name is there. Don't submit.");
+    tellBot(
+      "I changed the resume of this application. In the open form, take the old file out and attach the new one, then look that its name is there. Don't submit.",
+    );
     paintRun();
   },
   fix() {
     const now = openForm();
-    tellBot(`In the open form, put my answers in, then read it back: ${now.odd.map(({ q, mine }) => `${q}: ${answer(now.app, mine)}`).join("; ")}\n\nDon't submit.`);
+    tellBot(
+      `In the open form, put my answers in, then read it back: ${now.odd.map(({ q, mine }) => `${q}: ${answer(now.app, mine)}`).join("; ")}\n\nDon't submit.`,
+    );
   },
   /* the yes to this form, as it stands on the page */
   submit() {

@@ -84,6 +84,16 @@ template = ""             # your usual template id (jh resume templates); empty 
 page = "template"         # "template" (its own size), "A4", "Letter", or "by-country" (A4 except US and Canada)
 overflow = "ask"          # past one page: "ask" (show the options), "drop-bullets" (weakest first) or "shrink" (smaller type)
 
+[models]                  # which model does what; the person picks them in the app (kabootar/models.py carries it out)
+chat = "anthropic/claude-opus-5-6"   # the bot itself
+write = "anthropic/claude-opus-5-6"  # what other people read: resumes, letters, first messages
+quick = "anthropic/claude-opus-5-6"  # a highlighted line made shorter, a wording changed
+work = "anthropic/claude-opus-5-6"   # the routines' helpers
+sort = "zai/glm-5.3-flash"           # reading and grading found jobs and mails: hundreds of small calls a day
+spare = "zai/glm-5.3-flash"          # when the money is gone or the chosen one doesn't answer
+thinking = "medium"                  # low, medium, high
+cap_usd = 100                        # a month, for models that are paid by use; 0: none of those
+
 [audit]                   # approvals audit (jh act audit): outward browser actions with no approval behind them
 action_log = ""           # the browser's action log (web-search-mcp state/browser-actions.jsonl); "" = off
 client = "career"         # this bot's name in that log: WS_SESSION in the bot's environment
@@ -112,7 +122,7 @@ def load(home):
     with (home / PREFERENCES_RELATIVE_PATH).open("rb") as file:
         user = tomllib.load(file)
     merged = {**DEFAULTS, **user}
-    for table in ("modes", "caps", "search", "weights", "places", "living", "fx", "resume", "audit"):
+    for table in ("modes", "caps", "search", "weights", "places", "living", "fx", "resume", "models", "audit"):
         merged[table] = {**DEFAULTS[table], **user.get(table, {})}
     merged["fx"] = {**worth.rates(home, merged["search"]["comp_currency"]), **merged["fx"]}
     merged["cities"] = worth.cities(home)

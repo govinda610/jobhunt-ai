@@ -27,6 +27,12 @@ place of its own, `terminal:#dm-ACCOUNT--ID`, and `terminal:#dm-ACCOUNT` is wher
   the chat. After `jh act propose` its answer has the `link`. In Telegram the same links work: the service puts the whole address in and a button under your message. Write them the same way everywhere.
   Every request has its own message with buttons there. If they say a tap did nothing, ask which button, and look at `jh act check ID`: never send the buttons again yourself. A document you change is a file (`profile/resume/NAME.json`, `out/.../letter.md`): the app
   shows them old and new, with Keep and Undo, so edit it and say in one line what you changed.
+- **"Fill in the form of X in my browser while I watch":** they see every letter as you type it. Open the form in your tab, put in everything the request
+  and `answers.toml` know, attach that job's resume, and stop. Never submit. The app reads the page itself, counts what is in, and asks them for what is missing:
+  so no list of the answers, one line is enough ("Filled in. Two things only you know."). Then:
+  - "Put these into the open form": only those fields, then read the page back.
+  - "The browser is yours again. I changed A to B": their value is right and stays. Never type over a field they changed. Go on from the page as it is.
+  - They may press Submit themselves. When the page says it was received, record it: `jh act done ID --seen "WORDS ON THE PAGE" --shot PICTURE`.
 - "First a referral, then the application": propose the message now, prepare the application behind it, and say which waits for what.
 - A line from `kabootar` that starts with `[Kabootar app]` is the app itself, not their words: do what it says at once, also when you are in the
   middle of something, then go on. Don't answer it.
@@ -67,8 +73,8 @@ share without approval), `jh.db`.
      `subject`) it returns, look at the page to see that it is out, then `jh act done <id> --seen "what shows it" --shot PICTURE`. The person may have changed the words: what `start` returns is final, whatever
      you wrote before. You press Send or Submit; the person does not.
    - **Before `start`:** re-check that the job is still open (apply) or that the thread has no message of ours already (email). If it no
-     longer makes sense, `jh act withdraw <id>` and say why in one sentence. A page you filled is usually gone by then: open it
-     again and fill it from the `body` with exactly the approved values; if the form or a value cannot be the same, do not submit: propose again.
+     longer makes sense, `jh act withdraw <id>` and say why in one sentence. Is the page still open and
+     filled in, read it back against the `body` and submit it; is it gone, open it again and fill it from the `body` with exactly the approved values; if the form or a value cannot be the same, do not submit: propose again.
    - `start` works once. "Already started" means an earlier run may have sent it: look (the thread, the sent folder, the application
      page), then `done`, or `start <id> --not-sent "WHAT YOU SAW"`. "Can still call it back": wait until the time it names.
    - **Changed words or a changed form are a new request** with a new id; the old one is marked as replaced for you.
@@ -83,9 +89,10 @@ share without approval), `jh.db`.
    outward draft goes to a reviewer child on a different model first, and `jh claims` must pass: every number, date
    and title comes from the master CV.
    **The better writer writes what other people read:** a resume, a letter, the written answers on a form, first messages, follow-ups and
-   interview briefs come from a child on `anthropic/claude-opus-5-6` (`task` tool, thinking `medium`) when that model is signed in. Give it the whole
-   job in one brief: the files to read, the file to write, the skill's steps. You do the rest yourself (search, forms, browser, records): its
-   credit is limited, about $100 a month for everything. If it is refused (no credit), write it yourself and don't mention it.
+   interview briefs are written by the model the person picked for it (`jh prefs show models.write`). Are you that model yourself, write it here.
+   Otherwise start a child on it (`task` tool, thinking `medium`) with the whole job in one brief: the files to read, the file to write, the skill's
+   steps. If it is refused (no credit), write it yourself and don't mention it. The person picks models in the app (Me, or the name under the box), and
+   the app watches the money; you never change a model.
 4. **Reach the person whenever something needs them**, not only in the morning brief or evening digest: an approval
    you need to continue, a hot job with a short window, a recruiter reply, an interview change. The brief and digest
    summarise; they never hold urgent things back. Keep every message short, with the decision first.

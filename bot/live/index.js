@@ -14,7 +14,14 @@ import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 
 export const SOCKET = join(process.env.POTS_HOME || join(homedir(), ".pots"), "live.sock");
 const STOP_LASTS = 90_000; // a stop that found nothing to end is forgotten after this
-const NO_USE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+const NO_USE = {
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  totalTokens: 0,
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+};
 
 const desks = new Set();
 let runs = 0,
@@ -63,7 +70,13 @@ export function watched(streamSimple) {
       if (ended) return;
       ended = true;
       if (writing?.run === run) writing = null;
-      tell({ run, at: "end", stopped: message.stopReason === "stop" && reason === "stopped", cost: message.usage?.cost?.total ?? 0, model: `${model.provider}/${model.id}` });
+      tell({
+        run,
+        at: "end",
+        stopped: message.stopReason === "stop" && reason === "stopped",
+        cost: message.usage?.cost?.total ?? 0,
+        model: `${model.provider}/${model.id}`,
+      });
       const type = message.stopReason === "error" || message.stopReason === "aborted" ? "error" : "done";
       out.push(type === "error" ? { type, reason: message.stopReason, error: message } : { type, reason: message.stopReason, message });
       out.end(message);
@@ -95,7 +108,8 @@ export function watched(streamSimple) {
         }
         end("", await events.result());
       } catch (error) {
-        if (!ended) end("", { ...cutShort(model, partial), stopReason: signal.aborted ? "aborted" : "error", errorMessage: String(error?.message ?? error) });
+        if (!ended)
+          end("", { ...cutShort(model, partial), stopReason: signal.aborted ? "aborted" : "error", errorMessage: String(error?.message ?? error) });
       }
     })();
     return out;
@@ -111,9 +125,11 @@ function follow(run, partial, event, told) {
     const text = String(part.arguments?.text ?? ""),
       to = event.type === "toolcall_end" ? String(part.arguments?.to ?? "") : undefined,
       had = told[event.contentIndex] ?? 0;
-    if (text.length > had || to !== undefined) tell({ run, at: "text", n: event.contentIndex, from: had, text: text.slice(had), ...(to !== undefined ? { to, whole: true } : {}) });
+    if (text.length > had || to !== undefined)
+      tell({ run, at: "text", n: event.contentIndex, from: had, text: text.slice(had), ...(to !== undefined ? { to, whole: true } : {}) });
     told[event.contentIndex] = text.length;
-  } else if (event.type === "toolcall_end") tell({ run, at: "step", id: part.id, name: part.name, args: JSON.stringify(part.arguments ?? {}).slice(0, 2000) });
+  } else if (event.type === "toolcall_end")
+    tell({ run, at: "step", id: part.id, name: part.name, args: JSON.stringify(part.arguments ?? {}).slice(0, 2000) });
 }
 
 function listen() {

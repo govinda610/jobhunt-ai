@@ -96,5 +96,9 @@ document.addEventListener("click", (e) => {
 document.addEventListener("change", (e) => {
   if (e.target.id !== "capusd") return;
   const cap_usd = parseInt(e.target.value.replace(/\D/g, ""), 10);
-  if (cap_usd >= 0) Models.ask({ cap_usd }).then(() => toast(`At most $${cap_usd} a month.`), (error) => toast(error.message));
+  if (cap_usd >= 0)
+    Models.ask({ cap_usd }).then(
+      () => toast(`At most $${cap_usd} a month.`),
+      (error) => toast(error.message),
+    );
 });

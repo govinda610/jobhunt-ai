@@ -79,7 +79,8 @@ Nobody asked for these; the person sees them in Approve, ready to send, and says
    A step only the person can do (an interview on camera, a test in their name): prepare everything up to it, then tell them the link, how long it takes and until when it is open.
 9. **On a yes.** Re-check the posting with `jh verify JOB_ID --json`. If it is no longer `verified_open`, do not submit:
    tell the person.
-10. **Submit.** If the filled form is no longer open (a late tap, a restart, a logged-out site), open the posting
+10. **Submit.** Is the form still open and filled in (they watched you do it), don't fill it in again: `start`, compare every field with its `body`, change what differs, put the
+    newest resume in as below, submit. If it is no longer open (a late tap, a restart, a logged-out site), open the posting
     again. Run `jh act start EVENT_ID --json` first (it works once): its `body` is the form as approved. Fill every field from it, and attach
     the files at its `resume_pdf` and `letter_pdf`: they were made from the approved text, and the person may have changed the words, the design or the
     whole resume since you filled the form. So always **take the file you attached before out of the form first** (its Remove or x button, or attach over it), then read

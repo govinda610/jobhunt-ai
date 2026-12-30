@@ -5,7 +5,18 @@
 const PAPER = {}; // document -> {html, css, size, margin, drawn: the words in it} or {pdf: true}
 const labelOf = (place) => {
   const [part, i, key, n] = place.split("."),
-    names = { position: "Job title", name: "Name", location: "Place", description: "What it is", keywords: "Skills, with commas", studyType: "Degree", area: "Subject", institution: "School", issuer: "From", summary: "Note" };
+    names = {
+      position: "Job title",
+      name: "Name",
+      location: "Place",
+      description: "What it is",
+      keywords: "Skills, with commas",
+      studyType: "Degree",
+      area: "Subject",
+      institution: "School",
+      issuer: "From",
+      summary: "Note",
+    };
   if (part === "p") return `Paragraph ${+i + 1}`;
   if (part === "basics") return { summary: "Summary", label: "Headline", location: "City", profiles: "Link" }[i] || cap(i);
   const whose = at(docData(DOC), `${part}.${i}.name`) || at(docData(DOC), `${part}.${i}.institution`) || "";
@@ -26,7 +37,9 @@ function onlyHere(css) {
         rule.selectorText && rule.style
           ? `${near(rule.selectorText)} { ${rule.style.cssText} }`
           : rule instanceof CSSMediaRule
-            ? /print|all/.test(rule.conditionText) ? walk(rule.cssRules) : ""
+            ? /print|all/.test(rule.conditionText)
+              ? walk(rule.cssRules)
+              : ""
             : rule instanceof CSSFontFaceRule
               ? rule.cssText
               : "",
@@ -81,7 +94,8 @@ function fillPaper(k) {
     Object.assign(el, { contentEditable: "true", spellcheck: true, role: "textbox" });
   }
 }
-const onlyHereReset = () => "background: #fff; color: #000; font: 16px/normal 'Times New Roman', serif; text-align: left; letter-spacing: normal; color-scheme: light;";
+const onlyHereReset = () =>
+  "background: #fff; color: #000; font: 16px/normal 'Times New Roman', serif; text-align: left; letter-spacing: normal; color-scheme: light;";
 function intoLine(place) {
   const el = $(`#paper .blk[data-p="${place}"]`);
   if (!el) return openLine(place);
@@ -115,7 +129,9 @@ function sayFit() {
   if (!say || left === undefined) return;
   const over = left < 0;
   say.classList.toggle("over", over);
-  say.textContent = over ? `${plural(Math.ceil(-left / 15), "line")} over${SMALL() ? "" : " one page"}` : `Fits one page${left > 60 ? `, ${((left / 96) * 2.54).toFixed(1)} cm left` : ""}`;
+  say.textContent = over
+    ? `${plural(Math.ceil(-left / 15), "line")} over${SMALL() ? "" : " one page"}`
+    : `Fits one page${left > 60 ? `, ${((left / 96) * 2.54).toFixed(1)} cm left` : ""}`;
   if (pages > 1 && !over) ((say.textContent = `The PDF has ${pages} pages`), say.classList.add("over"));
 }
 /* the PDF itself has the last word on how many pages it is: asked when the hands are still */
@@ -137,12 +153,14 @@ function seeLine(el) {
   const box = el.getBoundingClientRect(),
     frame = desk.getBoundingClientRect();
   if (desk.scrollHeight <= desk.clientHeight + 2) return el.scrollIntoView({ block: "nearest" });
-  if (box.top < frame.top + 40 || box.bottom > frame.bottom - 120) desk.scrollBy({ top: box.top - frame.top - desk.clientHeight * 0.35, behavior: CALM.matches ? "auto" : "smooth" });
+  if (box.top < frame.top + 40 || box.bottom > frame.bottom - 120)
+    desk.scrollBy({ top: box.top - frame.top - desk.clientHeight * 0.35, behavior: CALM.matches ? "auto" : "smooth" });
 }
 /* the same text elsewhere on screen (the page, a field beside it, the box at the bottom) says the same */
 function sameWords_(from) {
   const k = from.dataset.doc;
-  for (const el of $$(`.blk[data-p="${from.dataset.p}"]`)) if (el !== from && el.dataset.doc === k && !$("ins, mark", el)) el.innerHTML = bold([at(docData(k), el.dataset.p)].flat().join(", "));
+  for (const el of $$(`.blk[data-p="${from.dataset.p}"]`))
+    if (el !== from && el.dataset.doc === k && !$("ins, mark", el)) el.innerHTML = bold([at(docData(k), el.dataset.p)].flat().join(", "));
   if (PAPER[k] && !PAPER[k].pdf && $("#paper")) {
     if ($(`#paper .blk[data-p="${from.dataset.p}"]`)) PAPER[k].drawn = JSON.stringify([D.docs[k].look, docData(k)]);
     fitSheet();
@@ -215,7 +233,15 @@ function joinLine(el) {
     lines = at(docData(DOC), list);
   const words = tidy(plain(el)),
     above = lines[n - 1] && (words && !/\s$/.test(lines[n - 1]) ? `${lines[n - 1]} ` : lines[n - 1]);
-  if (n > 0) newLines(el, list, words ? "Joined two lines" : "Removed a line", (all) => all.splice(n - 1, 2, above + words), n - 1, above.replace(/\*\*/g, "").length);
+  if (n > 0)
+    newLines(
+      el,
+      list,
+      words ? "Joined two lines" : "Removed a line",
+      (all) => all.splice(n - 1, 2, above + words),
+      n - 1,
+      above.replace(/\*\*/g, "").length,
+    );
   else if (!el.textContent && lines.length > 1) newLines(el, list, "Removed a line", (all) => all.splice(0, 1), 0, 0);
   return n > 0 || !el.textContent; // the first line with words in it: nothing to join it to
 }
@@ -272,7 +298,8 @@ const deskWatch = new ResizeObserver(([{ target }]) => target._wide !== target.c
 /* ---------- dates and links: two fields and one, because the page shows them in another form ---------- */
 function whenSheet(place) {
   const one = at(docData(DOC), place),
-    field = (id, name, value) => `<label class="q"><span>${name}</span><input type="text" id="${id}" value="${esc(value || "")}" placeholder="2024-06" inputmode="numeric"></label>`;
+    field = (id, name, value) =>
+      `<label class="q"><span>${name}</span><input type="text" id="${id}" value="${esc(value || "")}" placeholder="2024-06" inputmode="numeric"></label>`;
   sheet(`<form class="stack"><h2 id="sheet-title">${esc(one.name || one.institution || "Dates")}</h2><p class="soft">Year and month, or only the year. No end means until today.</p>${field("from1", "From", one.startDate)}${field("to1", "Until", one.endDate)}
     <p class="small" id="whensay" role="status"></p><div class="row"><button class="btn go">Save</button><button type="button" class="btn" data-do="close">Close</button></div></form>`);
   $("#sheet form").onsubmit = (e) => {
@@ -299,7 +326,13 @@ function editsOf(k) {
   if (last?.why !== "I changed it" || (local("botseen")?.[k] || 0) >= last.at) return [];
   if (doc.kind !== "letter") return resumeChanges(last.data, doc.data);
   const [was, now] = [last.data.p, doc.data.p];
-  return Array.from({ length: Math.max(was.length, now.length) }, (_, i) => ({ part: `Paragraph ${i + 1}`, whose: "", was: was[i] || "", now: now[i] || "", path: `p.${i}` })).filter((c) => c.was !== c.now);
+  return Array.from({ length: Math.max(was.length, now.length) }, (_, i) => ({
+    part: `Paragraph ${i + 1}`,
+    whose: "",
+    was: was[i] || "",
+    now: now[i] || "",
+    path: `p.${i}`,
+  })).filter((c) => c.was !== c.now);
 }
 const editsHtml = (k) => {
   const list = editsOf(k);

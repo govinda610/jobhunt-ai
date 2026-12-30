@@ -3,8 +3,22 @@
    in a form there; the last Submit is always the person's: their yes (Approve and apply), or their own click.
    One row on top, the picture takes the rest. On a laptop you click in the picture and type, as in any browser; on a phone a
    box under the picture brings up the keyboard. */
-const Browse = { url: "", bot: "", follow: true, mine: false, went: "", offered: false, opened: new Set(), thanked: new Set(), filling: "", attached: {}, // application -> the version of its resume that is on the page
-  ran: new Set(), typed: {}, chat: "", changed: null }; // bot: the tab it works in; mine: the person took over; filling: the application I was asked to fill in
+const Browse = {
+  url: "",
+  bot: "",
+  follow: true,
+  mine: false,
+  went: "",
+  offered: false,
+  opened: new Set(),
+  thanked: new Set(),
+  filling: "",
+  attached: {}, // application -> the version of its resume that is on the page
+  ran: new Set(),
+  typed: {},
+  chat: "",
+  changed: null,
+}; // bot: the tab it works in; mine: the person took over; filling: the application I was asked to fill in
 const LOOKS_SENT =
   /thank[- _]?you|application[- _](?:received|submitted|sent|complete)|successfully[- _](?:applied|submitted)|\/(?:confirmation|success|submitted)\b/i;
 const bareUrl = (url) => url.replace(/^https?:\/\//, ""); // the row is short
@@ -52,7 +66,10 @@ async function holdBrowser(on) {
     { changed } = await api("site", { act: "hold", on });
   Talk.browser = { ...Talk.browser, held: on };
   if (Watch.page) Watch.page = { ...Watch.page, held: on };
-  Object.assign(Browse, on ? { mine: true, stopped: busy || Browse.stopped, changed: null } : { mine: false, follow: true, went: "", changed: changed || [] });
+  Object.assign(
+    Browse,
+    on ? { mine: true, stopped: busy || Browse.stopped, changed: null } : { mine: false, follow: true, went: "", changed: changed || [] },
+  );
   paintRun();
   paintLive();
   paintDriver();
@@ -68,7 +85,9 @@ const DRIVE = {
       app = openForm()?.app;
     await holdBrowser(false);
     if (app) Browse.changed.forEach(({ q, v }) => v && keepAnswer(app, q, v));
-    const mine = Browse.changed.length ? ` I changed ${Browse.changed.map(({ q, v }) => `${q}: ${v ? cut(v, 200) : "(empty)"}`).join("; ")}. Keep that.` : "";
+    const mine = Browse.changed.length
+      ? ` I changed ${Browse.changed.map(({ q, v }) => `${q}: ${v ? cut(v, 200) : "(empty)"}`).join("; ")}. Keep that.`
+      : "";
     if (stopped) tellBot(`The browser is yours again.${mine} Look at the page as it is now, then go on. Don't submit.`);
     Browse.stopped = false;
   },
@@ -99,9 +118,9 @@ function paintLive() {
       ? ""
       : ["asks", "ready", "next"].includes(form?.state)
         ? `<span>${esc(cut(form.app.job?.company || nameOf(form.app), 24))}: ${form.state === "asks" ? `needs ${plural(form.lacks.length, "answer")}` : form.state === "ready" ? "filled in" : "one page is done"}</span><a class="btn go" href="#/chat/${Browse.chat || HOME}">${form.state === "asks" ? "Answer" : "Look"}</a>`
-      : held
-        ? '<span>You have the browser</span><a class="btn" href="#/browser">Open it</a><button class="btn go" data-drive="back">Hand it back</button>'
-        : `<i class="dot"></i><span>${SMALL() && !Talk.browser.doing ? esc(whereBot()) : doingThere()}</span><a class="btn" href="#/browser">Watch</a><button class="btn" data-drive="take">Stop</button>`;
+        : held
+          ? '<span>You have the browser</span><a class="btn" href="#/browser">Open it</a><button class="btn go" data-drive="back">Hand it back</button>'
+          : `<i class="dot"></i><span>${SMALL() && !Talk.browser.doing ? esc(whereBot()) : doingThere()}</span><a class="btn" href="#/browser">Watch</a><button class="btn" data-drive="take">Stop</button>`;
   if (bar._html !== words) bar.innerHTML = bar._html = words;
   document.body.classList.toggle("live", on);
   document.body.style.setProperty("--bar", on ? `${parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bar")) + 58}px` : "");

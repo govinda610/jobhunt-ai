@@ -22,7 +22,8 @@ function liveHeard(said) {
   const x = Live.now;
   if (said.at === "news") return void listen();
   if (said.at === "idle") return void (x && liveOver());
-  if (said.at === "begin") Object.assign(Live, { now: { chats: said.chats, since: said.since, from: said.since, steps: [], texts: new Map() }, cut: null });
+  if (said.at === "begin")
+    Object.assign(Live, { now: { chats: said.chats, since: said.since, from: said.since, steps: [], texts: new Map() }, cut: null });
   else if (!x) return;
   else if (said.at === "think") x.thinking = true;
   else if (said.at === "step") {
@@ -49,7 +50,8 @@ async function liveOver() {
 function liveStopped() {
   const x = Live.now,
     chat = x?.chats[0] || Talk.at;
-  if (x) Live.cut = { chat, text: [...x.texts.values()].map((said) => said.text).join("\n\n"), did: { steps: x.steps, secs: secsOf(x) }, at: Date.now() };
+  if (x)
+    Live.cut = { chat, text: [...x.texts.values()].map((said) => said.text).join("\n\n"), did: { steps: x.steps, secs: secsOf(x) }, at: Date.now() };
   Live.now = null;
   Talk.working = [];
   listen();
@@ -104,7 +106,11 @@ function liveHtml(chat) {
     texts = liveTexts(chat).filter((said) => said.text.trim()),
     writing = texts.some((said) => !said.whole),
     steps = x.thinking && !writing ? [...x.steps, { t: "Thinking", n: 1 }] : x.steps;
-  const top = steps.length ? `<ul class="did">${stepsHtml(steps, !writing)}</ul>` : texts.length ? "" : `<ul class="did">${stepsHtml([{ t: "Thinking", n: 1 }], true)}</ul>`;
+  const top = steps.length
+    ? `<ul class="did">${stepsHtml(steps, !writing)}</ul>`
+    : texts.length
+      ? ""
+      : `<ul class="did">${stepsHtml([{ t: "Thinking", n: 1 }], true)}</ul>`;
   return `<div class="words">${top}${texts.map((said) => `<div class="reply">${rich(said.whole ? said.text : tidyEnd(said.text))}</div>`).join("")}</div>`;
 }
 const cutHtml = ({ text, did }) =>

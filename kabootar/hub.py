@@ -451,6 +451,7 @@ def yes_note(event):
     text, _ = describe(event)
     plain = html.unescape(re.sub(r"<[^>]+>", "", text))[:1500]
     changed = " Send the request without a note." if event["card"].get("without_note") else " They changed the wording, so use exactly what start returns." if event["card"].get("changed_by_person") else ""
+    changed += " Is its form open and filled in already: don't fill it in again, compare it with what start returns, correct what differs, and submit." if event["kind"] == "apply" else ""
     return (f"[Kabootar app] The person said yes to request {event['id']} ({event['kind']}, {event['target']}).{changed} Run `jh act start {event['id']} --json` now, do exactly what it returns, "
             f"look at the page to see that it is out, and close it with `jh act done {event['id']} --seen \"what shows it\" --shot PICTURE`. It comes before whatever else you do: your browser tab is your own, "
             f"no child can be in the way, so never put it off with a timer. The app shows them each step, and what you saw. Say something only if it fails, or if they asked to be told.\n\n{plain}")

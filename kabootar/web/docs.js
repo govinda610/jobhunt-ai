@@ -47,7 +47,11 @@ async function sendChanges(k) {
 }
 /* every text of a document with its place: [["work.0.name", "Lotus"], ...] */
 const textsOf = (value, place = "") =>
-  typeof value === "string" ? [[place, value]] : value && typeof value === "object" ? Object.entries(value).flatMap(([key, one]) => textsOf(one, place ? `${place}.${key}` : key)) : [];
+  typeof value === "string"
+    ? [[place, value]]
+    : value && typeof value === "object"
+      ? Object.entries(value).flatMap(([key, one]) => textsOf(one, place ? `${place}.${key}` : key))
+      : [];
 /* what changed from `was` to `mine`, put into `theirs`. Lines that moved are found by their words; one that is gone is left out. */
 function onTop(was, mine, theirs) {
   const before = new Map(textsOf(was)),

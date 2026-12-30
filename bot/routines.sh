@@ -9,11 +9,10 @@ bot=${1:-career}
 pots_home=${POTS_HOME:-$HOME/.pots}
 workspace=$pots_home/bots/$bot/workspace
 backups=${JH_BACKUP_DIR:-$HOME/jobhuntai-backups/$bot}
-# Models tried in order by the fallback routine (pots_name|pi_name when the names differ).
-chain=${JH_MODEL_CHAIN:-zai/glm-5.3-flash,kimi-coding/kimi-for-coding,minimax/MiniMax-M3.1-Flash,agy/gemini-4-hydrogen|antigravity/gemini-4-hydrogen}
 
 r() { pots routine add "$@" --bot "$bot"; }
-# Children default to the bot's model at "xhigh" thinking, which is costly for routine work: pin them.
+# Children default to the bot's model at "xhigh" thinking, which is costly for routine work: pin them. Within a minute the app
+# puts the model the person picked for this work in its place (kabootar/models.py, follow_routines).
 child_model=${JH_CHILD_MODEL:-zai/glm-5.3-flash}
 
 # The sweep: every role in every place on every board, and every target company's whole career site (jh/searches.py). Each
@@ -49,8 +48,6 @@ r backup --cron "0 2 * * *" --run "sh $repo/scripts/backup.sh $workspace $backup
 r backup-drive --cron "30 3 * * 0" --run "sh $repo/scripts/backup_drive.sh $backups kabootar-backups-$bot 8" --timeout 15m
 # The bot's recent steps (thinking, commands, results) as a page: pots page link activity. No model call.
 r activity --every 2m --run "python3 $repo/scripts/activity_page.py $pots_home/bots/$bot/bot.sqlite $pots_home/bots/$bot/pages/activity"
-# Keep the bot on a model that answers.
-r model-fallback --every 30m --run "python3 $repo/scripts/model_fallback.py --bot-json $pots_home/bots/$bot/bot.json --chain '$chain'" --timeout 10m
 
 # Briefs and reviews: these wake the bot (it writes them).
 r morning-brief --cron "30 8 * * *" --note "Morning brief. If profile/onboarding.md has a todo item, onboarding is not finished: load the onboarding skill and send one line that names the next todo item and asks its question (never a list). If the roles in the [search] table of profile/preferences.toml are empty, send no jobs and stop there. If the run says it is Late by hours, say in one line that it is late (the computer was off), then carry on. Otherwise load the discover skill. Show the person the best vetted jobs (the count is brief_jobs in preferences.toml, default 5): \`jh list --ready --limit <brief_jobs> --json\` only, never unvetted ones; each line as in the discover skill's Output (fit, rating, where it was checked open, your note, best person to ask via \`jh contact path <id>\`). If none are ready, say how many are being vetted. Look in their mail first for anything that came overnight (inbox skill). Add people actions (follow-ups from \`jh due\`, recruiters to answer), approvals waiting (\`jh act list --state proposed\`) and today's interviews (Calendar). One short message, decision first; if nothing is worth their time, say so in one line."

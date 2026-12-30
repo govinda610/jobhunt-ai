@@ -689,20 +689,21 @@ async function decide(id, yes, stay, plain) {
     saving = D.docs[`app-${id}`]?.saving || D.docs[`letter-${id}`]?.saving;
   if (yes) takeOff($("#perch"));
   Object.assign(x, { state: yes ? "approved" : "rejected", at: Date.now(), hold: yes ? Date.now() + 30000 : 0 });
-  if (stay !== "chat") // there the card itself says it
-   toast(
-    yes
-      ? signedOut(x)
-        ? `Approved. It goes once you're signed in to ${SITES[siteOf(x)]}.`
-        : x.kind === "other"
-          ? "Right away."
-          : `Off to ${nameOf(x).replace(/\.$/, "")}.`
-      : `${nameOf(x)} skipped.`,
-    () => undecide(id),
-    yes ? "Call it back" : "Undo",
-    true,
-    yes ? 28000 : 15000,
-  );
+  if (stay !== "chat")
+    // there the card itself says it
+    toast(
+      yes
+        ? signedOut(x)
+          ? `Approved. It goes once you're signed in to ${SITES[siteOf(x)]}.`
+          : x.kind === "other"
+            ? "Right away."
+            : `Off to ${nameOf(x).replace(/\.$/, "")}.`
+        : `${nameOf(x)} skipped.`,
+      () => undecide(id),
+      yes ? "Call it back" : "Undo",
+      true,
+      yes ? 28000 : 15000,
+    );
   draw.focus = !stay;
   if (stay) stay === "chat" ? painted() : route();
   else go(x.from || (next ? `#/approve/${next.id}` : "#/today"));

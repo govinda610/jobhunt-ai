@@ -314,7 +314,10 @@ function cardsOf(text, asks) {
     of = (top) => all.filter((hash) => hash.startsWith(`#/${top}/`)),
     items = of("approve").map((hash) => itemById(hash.split("/")[2])),
     jobs = of("jobs").map((hash) => jobById(hash.split("/")[2])),
-    shown = new Set([...items.filter((x) => x && asks.has(x.id)).map((x) => `#/approve/${x.id}`), ...jobs.filter(Boolean).map((job) => `#/jobs/${job.id}`)]);
+    shown = new Set([
+      ...items.filter((x) => x && asks.has(x.id)).map((x) => `#/approve/${x.id}`),
+      ...jobs.filter(Boolean).map((job) => `#/jobs/${job.id}`),
+    ]);
   const rest = all
     .filter((hash) => !shown.has(hash))
     .map((hash) => [hash, placeOf(hash)])
@@ -376,7 +379,13 @@ function linesOf(chat) {
       asks = new Set([...under].filter(([, by]) => by === line).map(([id]) => id));
     before = on;
     return line.ask
-      ? [...head, { key: `ask-${line.ask.id}`, html: `<div class="msg bot" data-key="ask-${line.ask.id}"><div class="words">${line.ask.reason ? `<p>${esc(line.ask.reason)}</p>` : ""}${askCard(line.ask)}</div></div>` }]
+      ? [
+          ...head,
+          {
+            key: `ask-${line.ask.id}`,
+            html: `<div class="msg bot" data-key="ask-${line.ask.id}"><div class="words">${line.ask.reason ? `<p>${esc(line.ask.reason)}</p>` : ""}${askCard(line.ask)}</div></div>`,
+          },
+        ]
       : [...head, { key: line.key || `s${line.at}`, html: bubble(line, chat, line === lastBot, asks) }];
   });
 }
@@ -499,5 +508,6 @@ document.addEventListener("visibilitychange", () => document.hidden || listen())
 /* on a phone, what can be done with a message (copy it, answer it) comes with a tap on it */
 document.addEventListener("click", (e) => {
   const words = e.target.closest(".msg > .words");
-  if (words && getSelection().isCollapsed && !e.target.closest("a, button, summary, input, textarea, select, .asked")) words.parentElement.classList.toggle("shown");
+  if (words && getSelection().isCollapsed && !e.target.closest("a, button, summary, input, textarea, select, .asked"))
+    words.parentElement.classList.toggle("shown");
 });

@@ -27,7 +27,11 @@ const Street = (() => {
   };
   const stand = (el, on = true) => el.classList.toggle("still", on);
   const move = (el, from, to, speed, easing = "linear") =>
-    el.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }], { duration: (Math.abs(to - from) / speed) * 1000, easing, fill: "both" });
+    el.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }], {
+      duration: (Math.abs(to - from) / speed) * 1000,
+      easing,
+      fill: "both",
+    });
   function drops(px, y, n, reach, up) {
     for (let i = 0; i < n; i++) {
       const el = document.createElement("i"),
@@ -87,7 +91,15 @@ const Street = (() => {
       const wet = own && put("wetchai", own.offsetHeight / H, px, City.spots.street[1][1] + 0.002);
       if (wet) (stand(wet), (own.style.visibility = "hidden"));
       for (const el of [man, wet].filter(Boolean))
-        el.animate([{ transform: "none" }, { transform: "translateX(-5px) rotate(-3deg)" }, { transform: "translateX(3px) rotate(2deg)" }, { transform: "none" }], 300);
+        el.animate(
+          [
+            { transform: "none" },
+            { transform: "translateX(-5px) rotate(-3deg)" },
+            { transform: "translateX(3px) rotate(2deg)" },
+            { transform: "none" },
+          ],
+          300,
+        );
       for (let i = 0; i < 5; i++) (await wait(560), drops(wet && i % 2 ? px : px - H * 0.125, i % 2 ? 0.862 : 0.872, 3, 14, 4));
       if (wet) {
         const shake = wet.firstChild.animate(

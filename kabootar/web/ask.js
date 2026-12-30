@@ -380,7 +380,7 @@ function paintPanel(again) {
     panel.innerHTML = head + convoHtml(chat);
     opened(chat);
   } else {
-    if ($(".phead", panel)._html !== head) ($(".phead", panel).outerHTML = head), ($(".phead", panel)._html = head);
+    if ($(".phead", panel)._html !== head) (($(".phead", panel).outerHTML = head), ($(".phead", panel)._html = head));
     paintConvo(panel);
   }
   fitPanel();
@@ -667,7 +667,9 @@ function submitChat() {
 /* their words go to a conversation, with what they are looking at and whom they named (@) */
 function sayIn(chat, text, about = looking()) {
   const named = namedIn(chat, text),
-    look = [lookWords(about) || named.map(([name]) => name).join(" and "), ...named.map(([name, ref]) => `${name} is ${ref}`)].filter(Boolean).join("; ");
+    look = [lookWords(about) || named.map(([name]) => name).join(" and "), ...named.map(([name, ref]) => `${name} is ${ref}`)]
+      .filter(Boolean)
+      .join("; ");
   startTalking(chat);
   if (chat === Ask.fresh) Ask.fresh = "";
   if (Ask.carry?.keep) Ask.carry = { ...Ask.carry, keep: false };

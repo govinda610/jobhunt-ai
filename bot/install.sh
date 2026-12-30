@@ -8,7 +8,8 @@
 #   3. marks the workspace folder trusted in pi's trust file, so the bot loads its project skills
 #   4. installs the operating instructions (bot/AGENTS.career.md) into the bot's AGENTS.md between markers
 #   5. copies the per-bot MCP config (bot/mcp.json) to <workspace>/.pi/mcp.json
-#   6. sets click_log in preferences.toml, so an approval needs a real Telegram button press
+#   6. lets the app see the bot's words as they are written, and stop it (bot/live, a Pots add-on; loaded when Pots starts)
+#   7. sets click_log in preferences.toml, so an approval needs a real Telegram button press
 set -eu
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -54,7 +55,19 @@ EOF
 mkdir -p "$workspace/.pi"
 cp "$repo/bot/mcp.json" "$workspace/.pi/mcp.json"
 
-# 6. approvals need a real button press: point jh at Pots' message log (bot.sqlite, next to the workspace)
+# 6. the add-on for the app
+python3 - "$pots_home/settings.json" "$repo/bot/live" <<'EOF'
+import json, os, sys
+path, addon = sys.argv[1], sys.argv[2]
+settings = json.load(open(path)) if os.path.exists(path) else {}
+if addon not in settings.get("extensions", []):
+    settings["extensions"] = [*settings.get("extensions", []), addon]
+    json.dump(settings, open(path + ".new", "w"), indent=2)
+    os.replace(path + ".new", path)
+    print("install: restart Pots once, so that it loads", addon)
+EOF
+
+# 7. approvals need a real button press: point jh at Pots' message log (bot.sqlite, next to the workspace)
 python3 - "$workspace/profile/preferences.toml" <<'EOF'
 import re, sys
 path = sys.argv[1]

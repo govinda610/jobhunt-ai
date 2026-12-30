@@ -77,18 +77,6 @@ class FakeTelegram(BaseHTTPRequestHandler):
         pass
 
 
-class FakeModel(FakeTelegram):
-    says = ""
-
-    def do_POST(self):
-        self.rfile.read(int(self.headers["Content-Length"]))
-        data = json.dumps({"choices": [{"message": {"content": self.says}}]}).encode()
-        self.send_response(200)
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
-
 def wait_for(check, seconds=6):
     until = time.time() + seconds
     while time.time() < until:
@@ -1208,18 +1196,18 @@ class DeskTests(Base):
         self.assertEqual((status, json.loads(path.read_text())["basics"]["label"]), (200, "Pigeon keeper"))
         self.assertEqual(self.post("doc/save", {"id": "cv-main", "data": first["data"], "why": "late", "rev": first["rev"]}, who)[0], 409)
         self.assertEqual(self.post("doc/undo", {"id": "cv-main"}, who)[1]["data"], first["data"])
+        page = self.post("doc/page", {"id": "cv-main", "data": data}, who)[1]  # words that aren't saved yet
+        self.assertIn('data-p="basics.label">Pigeon keeper</span>', page["html"])
+        self.assertEqual(self.http("GET", "/api/font/not-a-font-00", cookies=who[0])[0], 404)
         for bad in ("cv-../../../secret", "app-x", "nothing"):
             self.assertIn(self.post("doc/undo", {"id": bad}, who)[0], (400, 404))
 
     def test_a_cv_becomes_a_resume_that_can_be_copied(self):
         answer = {"resume": {"basics": {"name": "Meera", "label": "Agent"}, "work": [{"name": "X", "highlights": ["Cut calls by 18%"]}]}, "years": 5, "roles": ["Analyst"], "city": "Lucknow"}
-        server = ThreadingHTTPServer(("127.0.0.1", 0), type("Model", (FakeModel,), {"says": json.dumps(answer)}))
-        self.addCleanup(server.shutdown)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
         with mock.patch.dict(os.environ, {"JH_HOME": str(self.workspace)}):
             from kabootar import desk
             import base64
-            with mock.patch.object(words, "ZAI", f"http://127.0.0.1:{server.server_address[1]}"), mock.patch.object(words, "model_key", return_value="k"):
+            with mock.patch.object(words, "answer", return_value=json.dumps(answer)):
                 read = desk.upload({"name": "../my cv.txt", "content": base64.b64encode(b"Meera, 5 years. Cut calls by 18%. " * 20).decode(), "first": True})
         self.assertEqual((read["doc"], read["years"], read["unsure"]), ("cv-main", 5, []))
         self.assertIn("Cut calls by 18%", (self.workspace / "profile" / "master_cv.md").read_text())
@@ -1258,14 +1246,11 @@ class DeskTests(Base):
             conn.execute("DELETE FROM applications WHERE job_id = ?", (job,))
             conn.execute("DELETE FROM jobs WHERE id = ?", (job,))
 
-    def test_words_people_read_come_from_the_better_writer_while_it_answers(self):
+    def test_words_come_from_the_model_they_picked_and_from_the_spare_one_when_it_fails(self):
         asked = {"mode": "draft", "context": "A friend", "passage": "", "text": "Say hello"}
-        with mock.patch.object(words, "over_http", return_value="everyday"), mock.patch.object(words, "over_claude", side_effect=["fine", OSError("no credit")]) as fine:
-            with mock.patch.object(words, "key_of", return_value="k"):
-                self.assertEqual([words.ask(asked), words.ask(asked), words.title("hi")], ["fine", "everyday", "everyday"])
-            with mock.patch.object(words, "key_of", return_value=None):
-                self.assertEqual(words.ask(asked), "everyday")
-        self.assertEqual(fine.call_count, 2)
+        with mock.patch.object(words, "over_pi", return_value="spare") as pi, mock.patch.object(words, "over_claude", side_effect=["fine", OSError("no credit")]) as claude, mock.patch.object(words, "key_of", return_value="k"):
+            self.assertEqual([words.ask(asked), words.ask(asked)], ["fine", "spare"])
+        self.assertEqual((claude.call_args.args[0], pi.call_args.args[:2]), ("claude-opus-5-6", ("zai", "glm-5.3-flash")))
 
     def test_settings_keep_the_files_comments(self):
         path = self.workspace / "profile" / "preferences.toml"

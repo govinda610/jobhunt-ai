@@ -51,8 +51,15 @@ const noWords = () => live().filter((x) => !ready(x));
 const noLetter = (n) => `${count(n)} ${n === 1 ? "has" : "have"} no letter yet`;
 function emptyWire() {
   const back = noWords(),
-    birds = back.slice(0, 6).map((x, i, all) => `<span class="bird" data-id="${x.id}" style="${place(all.length === 1 ? 50 : 8 + (i * 84) / (all.length - 1))}">${pg(poseOf(x))}</span>`);
-  return back.length ? `<a class="wire back" href="#/approve/${back[0].id}">${sagLine}${birds.join("")}<span class="tie"><b>${noLetter(back.length)}</b>I never wrote the words</span></a>` : "";
+    birds = back
+      .slice(0, 6)
+      .map(
+        (x, i, all) =>
+          `<span class="bird" data-id="${x.id}" style="${place(all.length === 1 ? 50 : 8 + (i * 84) / (all.length - 1))}">${pg(poseOf(x))}</span>`,
+      );
+  return back.length
+    ? `<a class="wire back" href="#/approve/${back[0].id}">${sagLine}${birds.join("")}<span class="tie"><b>${noLetter(back.length)}</b>I never wrote the words</span></a>`
+    : "";
 }
 function wireHtml(chat) {
   const small = SMALL(),
@@ -72,7 +79,8 @@ function downHtml(chat) {
   if (chat !== HOME) return "";
   const back = noWords(),
     asleep = waiting().filter(old).length,
-    row = (to, bird, title, line) => `<li><a class="also" href="#/approve/${to}">${pg(bird)}<span><b>${title}</b><br><span class="small soft">${line}</span></span></a></li>`,
+    row = (to, bird, title, line) =>
+      `<li><a class="also" href="#/approve/${to}">${pg(bird)}<span><b>${title}</b><br><span class="small soft">${line}</span></span></a></li>`,
     also = [
       back.length && row(back[0].id, "look", noLetter(back.length), "I never wrote the words"),
       asleep && row("all", "sleep", `${asleep} fell asleep waiting`, "Wake the ones that matter"),
@@ -80,7 +88,16 @@ function downHtml(chat) {
   return `${SMALL() && also.length ? `<section class="card alsos"><ul class="rows">${also.join("")}</ul></section>` : ""}${restOfToday()}<div class="bye"><p class="card">That's all. I'll be at the tea stall.</p></div>`;
 }
 const talkBar = (chat) =>
-  `<div class="talkbar">${CHAT_ID.test(chat) ? `<button class="btn" data-talk="menu" data-chat="${chat}" title="Rename, pin or remove this chat"><span class="tname">${esc(chatName(chat, chatList().find((c) => c.id === chat)))}</span>${icon("chev")}</button>` : "<span></span>"}<button class="btn not-p" data-talk="canvas" title="Open something beside this chat: your browser, an application, a document, the jobs">${icon("side")}Canvas</button></div>`;
+  `<div class="talkbar">${
+    CHAT_ID.test(chat)
+      ? `<button class="btn" data-talk="menu" data-chat="${chat}" title="Rename, pin or remove this chat"><span class="tname">${esc(
+          chatName(
+            chat,
+            chatList().find((c) => c.id === chat),
+          ),
+        )}</span>${icon("chev")}</button>`
+      : "<span></span>"
+  }<button class="btn not-p" data-talk="canvas" title="Open something beside this chat: your browser, an application, a document, the jobs">${icon("side")}Canvas</button></div>`;
 
 /* the first words: the birds hop up, the page becomes the conversation. Nothing waits for it. */
 function startTalking(chat) {
@@ -127,12 +144,17 @@ function startTalking(chat) {
 /* ---------- a few things to start with, from what is there now ---------- */
 function ideas(chat) {
   const say = (words, name = words) => `<button class="btn" data-say="${esc(words)}">${esc(name)}</button>`;
-  if (chat !== HOME) return starters().slice(0, 3).map((words) => say(words)).join("");
+  if (chat !== HOME)
+    return starters()
+      .slice(0, 3)
+      .map((words) => say(words))
+      .join("");
   const home_ = chatList().find((c) => c.id === HOME),
     app = forYou().find((x) => isApp(x)),
     job = openJobs().find((one) => one.known.length);
   return [
-    (Talk.lines[HOME]?.length || home_?.n) && `<a class="btn" href="#/chat/home">${unread(home_) ? '<i class="dot" aria-label="New"></i>' : ""}Our chat</a>`,
+    (Talk.lines[HOME]?.length || home_?.n) &&
+      `<a class="btn" href="#/chat/home">${unread(home_) ? '<i class="dot" aria-label="New"></i>' : ""}Our chat</a>`,
     say("Brief me: what happened since we last talked, and what needs me today?", "Brief me"),
     openJobs().length > 2 && say("Which three jobs first, and why?", "Which three jobs first?"),
     app && `<button class="btn" data-do="together" data-id="${app.id}">Apply to ${esc(cut(nameOf(app), 24))} with me</button>`,
@@ -153,7 +175,8 @@ Object.assign(I, {
 const sendButton = `<button class="btn go sends" aria-label="Send">${icon("up")}</button>`,
   stopButton = `<button type="button" class="btn halt" data-talk="stop" aria-label="Stop" title="Stop (Esc)">${icon("halt")}</button>`;
 function composer(chat) {
-  const tool = (does, sign, words) => `<button type="button" class="clip" data-box="${does}" aria-label="${words}" title="${words}">${icon(sign)}</button>`;
+  const tool = (does, sign, words) =>
+    `<button type="button" class="clip" data-box="${does}" aria-label="${words}" title="${words}">${icon(sign)}</button>`;
   return `<div class="ideas">${ideas(chat)}</div><form class="composer" data-chat="${chat}"><span class="perch">${pg("chai", "pal")}</span><div class="offers" role="listbox" hidden></div><div class="above"></div>
     <textarea id="t" rows="1" aria-label="Message" placeholder="${SMALL() || Ask.canvas ? "Message Kabootar" : "Ask, or tell me what to do. @ for a job or person, / for actions"}" enterkeyhint="${matchMedia("(pointer: coarse)").matches ? "enter" : "send"}">${esc(Talk.drafts[chat] || "")}</textarea><input type="file" id="tfile" multiple hidden>
     <div class="boxtools"><button type="button" class="clip" data-talk="clip" aria-label="Attach a file" title="Attach a file">${icon("plus")}</button>${tool("at", "at", "Point at a job, a person or a document")}${tool("slash", "slash", "Actions")}
@@ -188,19 +211,42 @@ function pickNamed(name, ref) {
 function namesFor(words, found) {
   const hit = (...texts) => texts.join(" ").toLowerCase().includes(words.toLowerCase()),
     people = new Map(
-      [...(found?.people || []).map((p) => [p.name, { id: p.id, why: [p.title, p.company].filter(Boolean).join(", ") }]), ...everyItem().filter((x) => x.contact && x.who && !x.who.includes("@")).map((x) => [x.who, { id: x.contact, why: orgOf(x) }])].filter(([name]) => hit(name)),
+      [
+        ...(found?.people || []).map((p) => [p.name, { id: p.id, why: [p.title, p.company].filter(Boolean).join(", ") }]),
+        ...everyItem()
+          .filter((x) => x.contact && x.who && !x.who.includes("@"))
+          .map((x) => [x.who, { id: x.contact, why: orgOf(x) }]),
+      ].filter(([name]) => hit(name)),
     ),
-    jobs = [...openJobs().filter((job) => hit(job.title, job.company)), ...(found?.jobs || [])].filter((job, i, all) => all.findIndex((other) => other.id === job.id) === i);
+    jobs = [...openJobs().filter((job) => hit(job.title, job.company)), ...(found?.jobs || [])].filter(
+      (job, i, all) => all.findIndex((other) => other.id === job.id) === i,
+    );
   return [
     ...[...people].slice(0, 4).map(([name, { id, why }]) => ({ sign: "people", name, why, ref: `contact ${id}` })),
-    ...D.tracked.filter((a) => words && hit(a.title, a.company || "")).slice(0, 2).map((a) => ({ sign: "applied", name: `my application to ${a.company || a.title}`, why: `${a.title}, ${STAGE[a.stage].toLowerCase()}`, ref: `application ${a.id}, job ${a.job}` })),
+    ...D.tracked
+      .filter((a) => words && hit(a.title, a.company || ""))
+      .slice(0, 2)
+      .map((a) => ({
+        sign: "applied",
+        name: `my application to ${a.company || a.title}`,
+        why: `${a.title}, ${STAGE[a.stage].toLowerCase()}`,
+        ref: `application ${a.id}, job ${a.job}`,
+      })),
     ...jobs.slice(0, 5).map((job) => ({ sign: "jobs", name: `${job.title}, ${job.company}`, why: `Fit ${job.fit}`, ref: `job ${job.id}` })),
-    ...Object.values(D.docs).filter((doc) => doc.name && !doc.event && hit(doc.name)).slice(0, 3).map((doc) => ({ sign: "docs", name: doc.name, why: "Document", ref: `document ${doc.id}` })),
+    ...Object.values(D.docs)
+      .filter((doc) => doc.name && !doc.event && hit(doc.name))
+      .slice(0, 3)
+      .map((doc) => ({ sign: "docs", name: doc.name, why: "Document", ref: `document ${doc.id}` })),
   ].map((one) => ({ ...one, name: one.name.replace(/[@()\n]/g, " ").trim() }));
 }
 const ACTIONS = [
   ["brief", "Brief me", "What happened, and what needs you", () => say("Brief me: what happened since we last talked, and what needs me today?")],
-  ["jobs", "Which three jobs first?", "The best open ones, and who you know there", () => say("Which three jobs first, and why? Say who I know there.")],
+  [
+    "jobs",
+    "Which three jobs first?",
+    "The best open ones, and who you know there",
+    () => say("Which three jobs first, and why? Say who I know there."),
+  ],
   ["apply", "Apply to one with me", "I fill in the form while you watch", () => setBox("Apply with me to @")],
   ["prepare", "Prepare an application", "A resume of its own, the answers, a letter", () => setBox("Prepare my application to @")],
   ["refer", "Find somebody to refer me", "People you know first, then new ones", () => setBox("Find somebody who can refer me to @")],
@@ -215,7 +261,12 @@ const modeOffers = () => {
   if (!Models.got) return [];
   const { use, now, usd } = Models.got;
   return [
-    ...Object.entries(EFFORT).map(([id, [name, why]]) => ({ sign: id === use.thinking ? "tick" : "", name, why, pick: () => Models.ask({ thinking: id }).catch((error) => toast(error.message)) })),
+    ...Object.entries(EFFORT).map(([id, [name, why]]) => ({
+      sign: id === use.thinking ? "tick" : "",
+      name,
+      why,
+      pick: () => Models.ask({ thinking: id }).catch((error) => toast(error.message)),
+    })),
     { sign: "", name: `${modelName(now.chat)}, by ${brand(now.chat.split("/")[0])}`, why: "Pick another model", pick: () => modelSheet("chat") },
     { sign: "", name: `$${usd.toFixed(2)} of $${use.cap_usd} this month`, why: "Limits, and models for other work", pick: () => go("#/me") },
   ];
@@ -227,7 +278,12 @@ function offer(kind, words = "", found) {
     kind === "mode"
       ? modeOffers()
       : kind === "/"
-        ? ACTIONS.filter(([id, name]) => `${id} ${name}`.toLowerCase().includes(words.toLowerCase())).map(([, name, why, pick]) => ({ sign: "slash", name, why, pick: () => (setBox(""), pick()) }))
+        ? ACTIONS.filter(([id, name]) => `${id} ${name}`.toLowerCase().includes(words.toLowerCase())).map(([, name, why, pick]) => ({
+            sign: "slash",
+            name,
+            why,
+            pick: () => (setBox(""), pick()),
+          }))
         : kind === "@"
           ? namesFor(words, found).map((one) => ({ ...one, pick: () => pickNamed(one.name, one.ref) }))
           : [];
@@ -235,7 +291,10 @@ function offer(kind, words = "", found) {
   el.hidden = !list.length;
   el.classList.toggle("right", kind === "mode");
   el.innerHTML = list
-    .map((one, i) => `<button type="button" role="option" data-box="pick" data-i="${i}" aria-selected="${!i}">${one.sign ? icon(one.sign) : '<i class="i"></i>'}<span><b>${esc(one.name)}</b><span class="small">${esc(one.why)}</span></span></button>`)
+    .map(
+      (one, i) =>
+        `<button type="button" role="option" data-box="pick" data-i="${i}" aria-selected="${!i}">${one.sign ? icon(one.sign) : '<i class="i"></i>'}<span><b>${esc(one.name)}</b><span class="small">${esc(one.why)}</span></span></button>`,
+    )
     .join("");
 }
 /* people and jobs that aren't in the lists on this page are asked for */

@@ -27,14 +27,16 @@ READ_FORM = r"""(() => {
   const clean = (s) => (s || "").replace(/\s+/g, " ").replace(/\s*[*✱]\s*$/, "").trim().slice(0, 300);
   const seen = (e) => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return r.width > 0 && r.height > 0 && c.visibility !== "hidden" && c.display !== "none"; };
   const AROUND = '.application-question,[class*="fieldEntry"],[data-automation-id^="formField"],.field,.field-wrapper,fieldset,[role=group],[role=radiogroup],li';
+  /* the words of a label without what the boxes inside it say: the choices of a list, the name on a button */
+  const words = (label) => { const inside = label && [...label.querySelectorAll("select,textarea,button")].map((e) => e.innerText).filter(Boolean); return inside ? inside.reduce((all, one) => all.replace(one, " "), label.innerText) : ""; };
   const named = (e) => {
     const by = clean((e.getAttribute("aria-labelledby") || "").split(/\s+/).map((i) => i && document.getElementById(i)?.innerText).filter(Boolean).join(" "));
     const around = clean(e.closest(AROUND)?.querySelector('legend,.application-label,label,[class*="label"]')?.innerText);
-    if (["radio", "checkbox"].includes(e.type)) return around || by || clean(e.labels?.[0]?.innerText);
-    const own = clean(e.labels?.[0]?.innerText) || by || clean(e.getAttribute("aria-label"));
+    if (["radio", "checkbox"].includes(e.type)) return around || by || clean(words(e.labels?.[0]));
+    const own = clean(words(e.labels?.[0])) || by || clean(e.getAttribute("aria-label"));
     return own && !/^(attach|upload|select\.*|choose file|drop.*)$/i.test(own) ? own : around || own || clean(e.placeholder) || e.name || "";
   };
-  const must = (e, q) => e.required || e.getAttribute("aria-required") === "true" || /[*✱]\s*$/.test((e.labels?.[0]?.innerText || e.closest(AROUND)?.querySelector("legend,label")?.innerText || "").trim()) || /\(required\)/i.test(q);
+  const must = (e, q) => e.required || e.getAttribute("aria-required") === "true" || /[*✱]\s*$/.test((words(e.labels?.[0]) || e.closest(AROUND)?.querySelector("legend,label")?.innerText || "").trim()) || /\(required\)/i.test(q);
   const value = (e) => {
     if (e.type === "file") return [...e.files].map((f) => f.name).join(", ") || clean(e.closest(AROUND)?.innerText.match(/[\w ().-]+\.(pdf|docx?)\b/i)?.[0]);
     if (e.tagName === "SELECT") return e.selectedIndex > 0 || e.value ? clean(e.selectedOptions[0]?.text) : "";
@@ -49,7 +51,7 @@ READ_FORM = r"""(() => {
     const tick = ["radio", "checkbox"].includes(e.type);
     if (["hidden", "submit", "button", "search", "image", "reset"].includes(e.type) && e.tagName === "INPUT" || /captcha/i.test(e.name + e.id) || !(tick || e.type === "file" || seen(e)) || e.closest("header,nav,footer,[role=search]")) continue;
     const q = named(e), key = tick ? "tick " + (e.name || q) : e, had = fields.get(key);
-    const v = tick ? (e.checked ? clean(e.labels?.[0]?.innerText) || "yes" : "") : value(e);
+    const v = tick ? (e.checked ? clean(words(e.labels?.[0])) || "yes" : "") : value(e);
     if (had) { had.v = [had.v, v].filter(Boolean).join(", "); had.must ||= must(e, q); }
     else fields.set(key, { q, v, must: must(e, q) || e.type === "radio" && must(e.closest(AROUND) || e, q), kind: tick ? e.type : e.type === "file" ? "file" : e.tagName === "TEXTAREA" ? "long" : "text" });
   }
