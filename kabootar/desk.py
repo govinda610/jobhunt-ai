@@ -25,7 +25,7 @@ from urllib.parse import unquote
 from jh import act as acts, add_link, cmd_app, offers, profiles, remote, vetting, week, wsparse
 from jh.shared import UsageError, open_db
 from jh.timeutil import iso, utc_now
-from kabootar import asks, carry, company, interview, models, words, workspace
+from kabootar import asks, carry, company, interview, models, paper, words, workspace
 from kabootar.gate import peer_user
 from kabootar.live import Live
 from kabootar.watch import Watch
@@ -603,6 +603,7 @@ ROUTES = {
     "doc/copy": lambda asked: workspace.copy_doc(HOME, asked["id"], str(asked["name"])),
     "doc/look": lambda asked: workspace.set_look(HOME, asked["id"], asked["template"]),
     "doc/swap": lambda asked: workspace.swap_doc(HOME, asked["id"], asked["for"]),
+    "doc/page": lambda asked: paper.page(HOME, asked["id"], asked.get("data")),
     "doc/show": locked(lambda asked: workspace.show_doc(HOME, asked["id"])),
     "doc/word": lambda asked: workspace.word_doc(HOME, asked["id"]),
     "doc/finish": locked(lambda asked: workspace.finish_application(HOME, int(asked["id"]), asked.get("seen"))),
@@ -624,7 +625,7 @@ class Answer(BaseHTTPRequestHandler):
             return self.stream(LIVE.events())
         if folder == "watch" and WATCH:
             return self.stream(WATCH.events(pictures=name != "still"))
-        self.work({"made": workspace.made, "look": look_picture, "sent": lambda name: workspace.sent_file(HOME, name), "resume": lambda name: workspace.resume_picture(HOME, name), "proof": lambda name: workspace.proof(HOME, name), "kept": lambda name: workspace.kept(BOT_DIR, unquote(name))}.get(folder), name)
+        self.work({"made": workspace.made, "font": paper.font, "look": look_picture, "sent": lambda name: workspace.sent_file(HOME, name), "resume": lambda name: workspace.resume_picture(HOME, name), "proof": lambda name: workspace.proof(HOME, name), "kept": lambda name: workspace.kept(BOT_DIR, unquote(name))}.get(folder), name)
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)

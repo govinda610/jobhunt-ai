@@ -168,10 +168,9 @@ const CHANGES_DO = {
     const first = changesOf(itemById(d.id)).changes.find((c) => c.claim && c.path);
     close();
     S.tab = "resume";
-    S.show = "write";
     if (location.hash === `#/approve/${d.id}`) approve(d.id);
     else go(`#/approve/${d.id}`);
     const path = first?.path.replace(/(keywords)\.\d+$/, "$1"); // the skills of a group stand in one line
-    if (path) setTimeout(() => $(`.blk[data-p="${path}"]`)?.scrollIntoView({ block: "center" }), 300);
+    if (path) setTimeout(() => ($("#paper") && !SMALL() ? intoLine(path) : openLine(path)), 500);
   },
 };

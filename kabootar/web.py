@@ -21,10 +21,10 @@ from kabootar.hub import DeskError
 from kabootar.telegram import verify_app
 
 PAGES = Path(__file__).parent / "web"
-CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self'; font-src 'self'; connect-src 'self'; "
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self'; font-src 'self' data:; connect-src 'self'; "
        "manifest-src 'self'; worker-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 LARGEST = 17_000_000
-SQUEEZED = re.compile(r"text/|application/(json|javascript|manifest)")  # what is sent compressed
+SQUEEZED = re.compile(r"text/|font/|application/(json|javascript|manifest)")  # what is sent compressed
 REMEMBERED = ("text", "form", "subject", "was", "asks", "seen", "tab", "city", "sky", "setup", "preparing", "chats", "read", "visit", "later", "listed", "chatw", "jobfilter", "asked", "tgring", "ringlater", "loud", "still")  # what may be kept in `state`
 LARGEST_STATE = 400_000
 PAST_DAYS = 45
@@ -332,6 +332,8 @@ class Web(BaseHTTPRequestHandler):
             return self.reply(200, hub.desk(person, path), "image/png", "private, max-age=600")
         if re.fullmatch(r"resume/[\w.-]+", path):
             return self.reply(200, hub.desk(person, path), "image/png", "private, max-age=600")
+        if re.fullmatch(r"font/[a-z0-9-]+", path):
+            return self.reply(200, hub.desk(person, path), "font/ttf", "private, max-age=31536000, immutable")
         if re.fullmatch(r"look/[\w-]+", path):
             return self.reply(200, hub.desk(person, path), "image/png", "private, max-age=86400")
         self.json({"error": "no such thing"}, 404)
@@ -492,7 +494,7 @@ class Web(BaseHTTPRequestHandler):
             return hub.telegram_off(person)
         if path == "say":
             return self.say(person, asked)
-        if path in ("add", "stop", "models", "attach", "history", "found", "title", "more", "rest", "find", "filter", "network", "site", "upload", "ask", "roles", "job", "app", "settings", "company", "company/change", "askbot", "round", "week", "offers", "offer/change", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/swap", "doc/show", "doc/word", "doc/open", "resumes"):
+        if path in ("add", "stop", "models", "attach", "history", "found", "title", "more", "rest", "find", "filter", "network", "site", "upload", "ask", "roles", "job", "app", "settings", "company", "company/change", "askbot", "round", "week", "offers", "offer/change", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/swap", "doc/show", "doc/page", "doc/word", "doc/open", "resumes"):
             return hub.desk(person, path, asked)
         raise Refuse(404, "no such thing")
 

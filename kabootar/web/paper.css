@@ -1,0 +1,68 @@
+/* the page of a document on its desk. Its own look comes with it (paper.js); here is only what shows that it can be typed in. */
+.onepage { margin-right: auto; padding: 4px 11px; border-radius: 8px; background: #d9efdf; color: #0f4a2c; font-weight: 600; font-variant-numeric: tabular-nums; }
+.onepage:empty { visibility: hidden; }
+.onepage.over { background: #ffd9d2; color: #7c1d10; }
+.doc .tools h1 + .onepage { margin: 0; }
+.desktop { overflow: auto; padding: 2px 0 24px; }
+.proof .desktop { max-height: none; }
+.table { position: relative; margin: 0 auto; }
+#paper#paper { transform-origin: 0 0; box-shadow: 0 0 0 2px var(--edge); overflow-wrap: break-word; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+#paper .blk.blk { scroll-margin: calc(var(--bar) + 96px) 0 90px; -webkit-user-modify: read-write; cursor: text; border-radius: 2px; outline: none; transition: background-color 0.14s, box-shadow 0.14s; }
+#paper :is(.when, .link)[data-p] { cursor: pointer; border-radius: 2px; }
+@media (hover: hover) { #paper [data-p][data-p]:hover { background: #fff3cf; box-shadow: 0 0 0 2px #fff3cf; } }
+#paper ::selection { background: #ffdf8a; color: #14264d; }
+#paper .blk.blk:focus { background: #fff; box-shadow: 0 0 0 2px #fff, 0 0 0 4px #a3226d; }
+#paper [data-p].on { background: #fff3cf; box-shadow: 0 0 0 3px #fff3cf, 0 0 0 5px #a3226d; }
+#paper [data-p].mine { background: #dcefe2; box-shadow: 0 0 0 2px #dcefe2; }
+#paper .blk.blk:empty { display: inline-block; min-width: 9em; min-height: 1em; box-shadow: 0 0 0 1px #b9bfc6; }
+#paper .blk.blk:empty::before { content: attr(aria-label); color: #6b7178; font-weight: 400; }
+#paper .blk ins { text-decoration: none; background: #cdeed8; }
+#paper .blk :is(del, mark) { background: #ffe0da; color: inherit; }
+.doc > .tools { background: color-mix(in oklab, var(--page) 94%, transparent); } /* white paper passes under it */
+.fold { position: absolute; left: 0; right: 0; border-top: 2px dashed #c0392b; pointer-events: none; }
+.table > .verdict { position: absolute; z-index: 4; left: 12px; right: 12px; margin: 0; border: 2px solid var(--edge); background: var(--page); }
+.nopage { max-width: 60ch; margin: 0; padding: 18px 20px; background: var(--page); color: var(--ink); }
+
+.editsin { margin: 0 0 12px; padding: 10px 16px; border: 2px solid var(--edge); border-radius: 14px; background: var(--page); }
+.editsin[hidden] { display: none; }
+.incard.editsin { padding: 0; border: 0; background: none; }
+.editsin header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.editsin header .pg { height: 46px; }
+.editsin header b { flex: 1 1 9em; }
+.editsin header .row { display: flex; gap: 8px; margin: 0; }
+.editsin header .btn { min-height: 42px; padding: 4px 14px; }
+.editsin ul { max-height: 34vh; margin: 6px 0 0; padding: 0; overflow-y: auto; list-style: none; }
+.editsin li { padding: 9px 0 6px; border-top: 1px solid var(--line); }
+.editsin li p { margin: 2px 0; }
+.editsin li .row { display: flex; gap: 18px; margin: 0; }
+.editsin .link { min-height: 32px; }
+.editsin del { color: var(--soft); }
+.editsin ins { text-decoration: none; background: color-mix(in oklab, #35b36b 24%, transparent); border-radius: 3px; }
+
+#oneline { position: fixed; z-index: 40; right: 24px; bottom: 24px; width: min(620px, 100% - 48px); display: grid; gap: 10px; padding: 14px 18px 16px; background: var(--page); transition: transform 0.24s var(--snap); }
+@starting-style { #oneline { transform: translateY(60%); } }
+#oneline header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#oneline .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+#oneline .one { max-height: 46vh; overflow-y: auto; }
+#oneline .blk { margin: 0; padding: 10px 12px; border: 2px solid var(--line); border-radius: 10px; font-size: 1.0625rem; line-height: 1.5; }
+#oneline .one:has(.verdict) + .row { display: none; }
+
+/* one page on the desk, not two halves */
+.doc .panes[data-show="page"] { grid-template-columns: minmax(0, 1fr); padding-top: 8px; }
+.doc .panes[data-show="write"] .sheetwrap { display: block; }
+.doc .panes[data-show="page"] .sheetwrap { position: static; }
+.doc #pdf-state { position: static; display: inline-block; }
+@media (max-width: 900px) { .doc .panes[data-show="write"] .sheetwrap { display: none; } }
+@media (max-width: 720px) {
+  .editsin header b { flex-basis: calc(100% - 70px); }
+  :is(.paperwork, .doc) .tools .btn { padding: 0 9px; min-height: 44px; }
+  .doc .tools { gap: 2px 4px; }
+  .doc > .tools { padding-right: 6px; }
+  .doc .tools h1 { flex-basis: 100%; }
+  .doc > .tools .onepage { font-size: .8125rem; padding: 4px 8px; }
+  #oneline { left: 0; right: 0; bottom: var(--kb, 0px); width: auto; padding: 12px 14px calc(14px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; }
+  #oneline .verdict .pg { display: none; }
+  #oneline .verdict { padding: 12px 0 0; margin: 0; background: none; border: 0; }
+  #oneline .row .btn { flex: 1 1 auto; padding-inline: 10px; }
+}
+@media (prefers-reduced-motion: reduce) { #oneline, #paper .blk.blk { transition: none; } @starting-style { #oneline { transform: none; } } }

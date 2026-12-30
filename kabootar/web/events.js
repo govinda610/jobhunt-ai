@@ -617,7 +617,6 @@ document.addEventListener("click", (e) => {
     if (chosen) strip.scrollLeft = chosen.offsetLeft - strip.offsetLeft - 40;
     return;
   }
-  if (d.show && button.tagName === "BUTTON") return showSide(d.show);
   if (d.line !== undefined) return editLine(d.line);
   if (d.sky) return (City.sky(d.sky), $$("[data-sky]").forEach((x) => x.setAttribute("aria-pressed", x === button)));
   if (d.city) return (City.move(d.city), $$("[data-city]").forEach((x) => x.setAttribute("aria-pressed", x === button)));
@@ -866,8 +865,9 @@ document.addEventListener("keydown", (e) => {
   if (t.classList?.contains("blk")) {
     const path = t.dataset.p,
       isLine = /(highlights|^p)\.\d+$/.test(path);
-    if (e.key === "Enter") return (e.preventDefault(), isLine && addLine(DOC, path.replace(/\.\d+$/, ""), +path.split(".").at(-1)));
-    if (e.key === "Backspace" && isLine && !t.textContent) return (e.preventDefault(), dropLine(DOC, path));
+    if (command && e.key === "z" && !e.shiftKey && $("#paper")) return (e.preventDefault(), $('[data-do="undo"]')?.click());
+    if (e.key === "Enter") return (e.preventDefault(), isLine && !$("ins", t) && splitLine(t));
+    if (e.key === "Backspace" && isLine && atStart(t) && !$("ins", t)) return joinLine(t) && e.preventDefault();
   }
   if (t.matches("input, textarea, select, [contenteditable=true]") || command || e.altKey || $("#sheet").open) return;
   if (onJobs()) return void (jobKey(e.key.toLowerCase()) && e.preventDefault());
@@ -904,7 +904,7 @@ function draw() {
   else if (top === "setup") top = "today";
   const here = location.hash || "#/today",
     moved = here !== lastHash;
-  if (top !== lastTop) S.show = "page"; // a document always opens as the PDF
+  if (top !== lastTop) S.show = "page"; // a document always opens as its page
   if (moved && top === "approve") S.tab = "form"; // each application opens on what still needs an answer
   if (moved && $("#sheet").open) close();
   clearTimeout(Site.timer); // a page with a browser on it starts it again

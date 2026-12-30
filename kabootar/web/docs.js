@@ -13,6 +13,7 @@ function put(o, p, v) {
 /* ---------- saving: one change after the other, each on top of the version the server has ---------- */
 function keep(k, next, why) {
   const doc = D.docs[k];
+  doc.base ??= doc.data; // what the server has: needed when the bot changes it at the same time
   doc.data = next;
   doc.next = { data: next, why };
   doc.saving ??= sendChanges(k).finally(() => {
@@ -20,6 +21,7 @@ function keep(k, next, why) {
     if (DOC === k) drawPage();
   });
   retellChanges(k);
+  if (doc.event && openForm()?.app.id === doc.event) paintRun();
   $$('[data-do="undo"]').forEach((button) => (button.disabled = false));
 }
 async function sendChanges(k) {
@@ -29,13 +31,33 @@ async function sendChanges(k) {
     doc.next = null;
     try {
       Object.assign(doc, await api("doc/save", { id: k, data, why, rev: doc.rev }));
+      doc.base = doc.next ? data : null;
     } catch (error) {
-      toast(error.message);
-      if (error.status !== 409) continue;
-      await refresh(); // someone else changed it: their version, and yours is in its history
-      route();
+      if (error.status !== 409) {
+        toast(error.message);
+        continue;
+      }
+      /* the bot changed it meanwhile: theirs is the ground, and what the person typed goes on top of it */
+      const newest = await api("doc/open", { id: k }),
+        mine = onTop(doc.base || data, doc.next?.data || data, newest.data);
+      Object.assign(doc, newest, { kind: doc.kind, data: mine, base: newest.data, next: { data: mine, why } });
+      if (DOC === k) drawPage();
     }
   }
+}
+/* every text of a document with its place: [["work.0.name", "Lotus"], ...] */
+const textsOf = (value, place = "") =>
+  typeof value === "string" ? [[place, value]] : value && typeof value === "object" ? Object.entries(value).flatMap(([key, one]) => textsOf(one, place ? `${place}.${key}` : key)) : [];
+/* what changed from `was` to `mine`, put into `theirs`. Lines that moved are found by their words; one that is gone is left out. */
+function onTop(was, mine, theirs) {
+  const before = new Map(textsOf(was)),
+    there = textsOf(theirs);
+  return textsOf(mine).reduce((all, [place, text]) => {
+    const old_ = before.get(place);
+    if (old_ === text) return all;
+    const to = old_ === undefined || at(theirs, place) === old_ ? place : there.find(([, other]) => other === old_)?.[0] || place;
+    return at(all, to.split(".").slice(0, -1).join(".")) || !to.includes(".") ? put(all, to, text) : all;
+  }, theirs);
 }
 
 const blk = (p, v, label, tag = "p") =>
@@ -157,8 +179,10 @@ function changeParts(k, why, change, focus) {
   const next = structuredClone(docData(k));
   change(next);
   keep(k, next, why);
-  $(".write > .in").innerHTML = writeSide(k);
+  if ($(".write > .in")) $(".write > .in").innerHTML = writeSide(k);
   $$(".write .blk").forEach((el) => (el.dataset.doc = k));
+  if ($("#paper")) return drawPaper(focus);
+  if (SMALL() || !$(".write")?.offsetHeight) return void (focus && openLine(focus), drawPage());
   $(`.blk[data-p="${focus}"]`)?.focus();
 }
 const addPart = (k, key) =>
@@ -191,10 +215,10 @@ function addLine(k, path, after = Infinity) {
     `${path}.${n}`,
   );
 }
-function dropLine(k, path) {
+function dropLine(k, path, quiet) {
   const list = path.split(".").slice(0, -1).join("."),
     n = +path.split(".").at(-1);
-  changeParts(k, "Removed a line", (d) => at(d, list).splice(n, 1), `${list}.${Math.max(0, n - 1)}`);
+  changeParts(k, "Removed a line", (d) => at(d, list).splice(n, 1), quiet ? "" : `${list}.${Math.max(0, n - 1)}`);
 }
 async function undoDoc(k) {
   const doc = D.docs[k];
@@ -202,7 +226,13 @@ async function undoDoc(k) {
   await doc.saving;
   const back = await api("doc/undo", { id: k });
   Object.assign(doc, back);
-  if (DOC === k) route();
+  if (DOC === k && $("#paper")) {
+    if ($(".write > .in")) $(".write > .in").innerHTML = writeSide(k);
+    $$(".write .blk").forEach((el) => (el.dataset.doc = k));
+    $$('[data-do="undo"]').forEach((b) => (b.disabled = !doc.past.length));
+    await drawPaper();
+    paintEdits();
+  } else if (DOC === k) route();
   return back.undone;
 }
 /* every document by name, beside the open one; on a narrow screen a row above it */
@@ -213,60 +243,22 @@ const shelf = (k) =>
         .join("")}</ul></nav>`
     : "";
 let DOC = null;
+/* the page itself is what is edited (paper.js); "Every field" shows the parts beside it, where some are added or taken out */
 function mountDoc(k, el, full) {
   DOC = k;
   const doc = D.docs[k],
-    note = doc.event
-      ? "Its own copy. Changes stay with this application."
-      : doc.past.length
-        ? "Your changes are saved"
-        : "Highlight any words to change them";
-  const sides = [
-    ["page", "PDF"],
-    ["write", "Edit"],
-  ];
-  // beside a form there is room for the page only: on a wide screen Edit opens the text and the page side by side
-  const chips =
-    !full && innerWidth > 900
-      ? `<a class="btn" href="#/docs/${k}">Edit</a>`
-      : `<div class="chips only-s">${sides.map(([v, t]) => `<button class="chip" data-show="${v}" aria-pressed="${S.show === v}">${t}</button>`).join("")}</div>`;
-  if (!full && innerWidth > 900) S.show = "page";
-  el.innerHTML = `<div class="${full ? "doc" : ""}"><div class="tools ${full ? "card" : ""}">${full ? `<h1>${esc(doc.name)}<span>${note}</span></h1>` : ""}
-      ${chips}${full && doc.event && itemById(doc.event) ? `<a class="btn go" href="#/approve/${doc.event}">Back to the application</a>` : ""}
+    fields = full && S.show === "write",
+    note = doc.event ? "Its own copy. Changes stay with this application." : "";
+  el.innerHTML = `<div class="${full ? "doc" : ""}"><div class="tools ${full ? "card" : ""}">${full ? `<h1>${esc(doc.name)}${note ? `<span>${note}</span>` : ""}</h1>` : ""}<span class="onepage small" role="status"></span>
       <button class="btn bare" data-do="undo" ${doc.past.length ? "" : "disabled"}>${icon("undo")}Undo</button>
-      ${full ? `<button class="btn bare not-p" data-do="versions">History</button><button class="btn bare" data-do="docmenu">More</button>` : `<button class="btn bare" data-do="versions">History</button>${doc.kind === "resume" ? `<button class="btn bare" data-do="docmenu">Change it</button>` : ""}`}</div>
-    ${full ? shelf(k) : ""}<div class="panes" data-show="${S.show}"><div class="write">${full ? pg("pencil", "clerk") : ""}<div class="in card">${writeSide(k)}</div></div>
-      <div class="sheetwrap"><p class="small" id="pdf-state"></p><div class="fitpage"></div></div></div></div>`;
-  $$(".blk", el).forEach((b) => (b.dataset.doc = k));
+      ${full ? `<button class="btn bare" data-paper="fields" aria-pressed="${fields}">Every field</button>` : `<a class="btn bare" href="#/docs/${k}" data-paper="fields">Every field</a>`}
+      <button class="btn bare not-p" data-do="versions">History</button><button class="btn bare" data-do="docmenu">More</button>${full && doc.event && itemById(doc.event) ? `<a class="btn go" href="#/approve/${doc.event}">Back to the application</a>` : ""}</div>
+    ${full ? shelf(k) : ""}<div class="panes" data-show="${fields ? "write" : "page"}">${fields ? `<div class="write">${pg("pencil", "clerk")}<div class="in card">${writeSide(k)}</div></div>` : ""}
+      <div class="sheetwrap"><div class="editsin" hidden></div>${PAPER[k]?.pdf ? `<p class="small" id="pdf-state"></p><div class="fitpage"></div>` : `<div class="desktop"><div class="table"><div id="paper"></div><i class="fold" hidden></i></div></div>`}</div></div></div>`;
+  $$(".write .blk", el).forEach((b) => (b.dataset.doc = k));
   $(".shelf [aria-current]", el)?.scrollIntoView({ block: "nearest", inline: "center" });
   drawPage();
-  const last = doc.past.at(-1);
-  if (last?.why === "I changed it" && (local("botseen")?.[k] || 0) < last.at) botChanged(k, last, el);
-}
-/* the bot changed this document since it was last on screen: the change, old and new, to keep or undo */
-function botChanged(k, last, el) {
-  const box = document.createElement("div");
-  box.className = "botedit";
-  box.innerHTML = `${pg("pencil")}<div><b>I changed this.</b> ${whatChanged(last.data, D.docs[k].data) || "<p class='small'>Only the layout moved.</p>"}</div><div class="row"><button class="btn go" data-v="keep">Keep it</button><button class="btn" data-v="undo">Undo my change</button></div>`;
-  $(".tools", el).after(box);
-  const seen = () => {
-    try {
-      localStorage.setItem("kb.botseen", JSON.stringify({ ...local("botseen"), [k]: last.at }));
-    } catch {
-      /* private mode */
-    }
-    box.remove();
-  };
-  $('[data-v="keep"]', box).onclick = seen;
-  $('[data-v="undo"]', box).onclick = async () => {
-    seen();
-    try {
-      await undoDoc(k);
-      toast("Undone. Your version is back.");
-    } catch (error) {
-      toast(error.message);
-    }
-  };
+  paintEdits();
 }
 /* the page is the real PDF: the server fills the person's own template, prints it, and sends back pictures of its pages */
 const PDF = {};
@@ -294,6 +286,7 @@ function paintPage() {
         : `<a href="/api/made/${p.pdf}?name=${encodeURIComponent(`${D.basics.name}, ${D.docs[DOC].name}.pdf`)}" target="_blank" rel="noreferrer">Open the PDF</a>`;
 }
 function drawPage() {
+  if ($(".desktop")) return drawPaper();
   const k = DOC,
     doc = D.docs[k],
     shown = PDF[k];
@@ -320,12 +313,8 @@ function drawPage() {
     shown ? 100 : 0,
   );
 }
+/* a tap on a line of the PDF opens the text it came from */
 function editLine(text) {
-  // a tap on a line of the PDF opens the paragraph it came from
-  if ($("#embed") && innerWidth > 900) {
-    go(`#/docs/${DOC}`);
-    return setTimeout(() => editLine(text), 60);
-  }
   const bare = (t) =>
       t
         .toLowerCase()
@@ -333,26 +322,15 @@ function editLine(text) {
         .trim(),
     want = bare(text),
     words = want.split(" ").filter((w) => w.length > 2);
-  let best = null,
+  let best = "",
     top = 0;
-  $$(".blk").forEach((b) => {
-    const has = bare(b.textContent),
+  for (const [place, said] of textsOf(docData(DOC))) {
+    const has = bare(said),
       n = has.includes(want) ? 99 : words.filter((w) => has.includes(w)).length / (words.length || 1);
-    if (n > top) ((top = n), (best = b));
-  });
-  if (!best || top < 0.6) return toast("I can't match that line to a text. Pick Edit and look for it there.");
-  showSide("write");
-  best.scrollIntoView({ block: "center" });
-  best.classList.add("lit");
-  best.focus({ preventScroll: true });
-  setTimeout(() => best.classList.remove("lit"), 1400);
-}
-function showSide(v) {
-  S.show = v;
-  const p = $(".panes");
-  if (p) p.dataset.show = v;
-  $$("button[data-show]").forEach((x) => x.setAttribute("aria-pressed", x.dataset.show === v));
-  if (v === "page") drawPage();
+    if (n > top) ((top = n), (best = place));
+  }
+  if (!best || top < 0.6) return toast("I can't match that line to a text. Look for it in Every field.");
+  openLine(best.replace(/(keywords)\.\d+$/, "$1")); // the skills of a group are one line
 }
 /* what the person sees in a block, back to **bold** text; a suggestion not yet accepted doesn't count */
 const plain = (n) =>
@@ -369,16 +347,23 @@ const plain = (n) =>
               : plain(c),
     )
     .join("");
+/* two bold parts that touch become one, and a space never stands just inside the marks */
+const tidy = (text) =>
+  text
+    .replace(/\u00a0/g, " ")
+    .replace(/\*{4}/g, "")
+    .replace(/\*\*(\s*)(.*?)(\s*)\*\*/g, (_, before, words, after) => (words ? `${before}**${words}**${after}` : before + after));
 function store(el, why = `You changed: ${el.getAttribute("aria-label")}`) {
   // into the document this text belongs to, even if another page is already on screen
   const k = el.dataset.doc,
     was = at(docData(k), el.dataset.p),
-    v = same(was, plain(el).replace(/\u00a0/g, " "));
+    v = same(was, tidy(plain(el)));
   el._t = 0;
   if (JSON.stringify(v) !== JSON.stringify(was ?? "")) {
     keep(k, put(docData(k), el.dataset.p, v), why);
     if (k === DOC) {
       $$('[data-do="undo"]').forEach((b) => (b.disabled = false));
+      sameWords_(el);
       drawPage();
     }
   }
@@ -452,8 +437,16 @@ const stuckWords = (text, was) => {
 };
 /* the old words, the new ones and the buttons, all in view; when they don't fit, the words win */
 function showChange(el, box) {
+  if (el.closest("#paper")) return seeLine(el);
   box.scrollIntoView({ block: "nearest" });
   (el.querySelector("ins, mark") || el).scrollIntoView({ block: "nearest" });
+}
+/* under the line; over the page of a document, which has no room for it */
+function placeVerdict(el, box) {
+  const table = el.closest(".table");
+  if (!table) return el.after(box);
+  box.style.top = `${el.getBoundingClientRect().bottom - table.getBoundingClientRect().top + 10}px`;
+  table.append(box);
 }
 async function change(pick, how) {
   $("#bar").hidden = true;
@@ -478,7 +471,7 @@ async function change(pick, how) {
   box.className = "verdict";
   const scribe = pg("pencil", "keen");
   box.innerHTML = `${scribe}<span role="status">Rewriting the highlighted words <span class="wait"></span></span>`;
-  el.after(box);
+  placeVerdict(el, box);
   showChange(el, box);
   const done = (accept) => {
     const ins = $("ins", el),
@@ -517,6 +510,7 @@ async function change(pick, how) {
     cut.append(...del.childNodes);
     del.replaceWith(cut, " ", ins);
     cut.nextSibling.remove();
+    if (el.closest(".table")) placeVerdict(el, box); // the line is longer now
     const extra = newFigures(text, context),
       stuck = stuckWords(text, passage);
     box.innerHTML = `${scribe}${extra.length ? `<p class="note bad">This adds a figure that wasn't in your text: ${esc(extra.join(", "))}. Check it.</p>` : stuck.length ? `<p class="note bad">Two words ran together: ${esc(stuck.join(", "))}. Try again, or fix it after.</p>` : `<span>I only touched the highlighted words.</span>`}<div class="row"><button class="btn ${stuck.length ? "" : "go"}" data-v="1">Use this</button><button class="btn" data-v="0">Keep mine</button><button class="btn ${stuck.length ? "go" : "bare"}" data-v="2">Try again</button></div>`;

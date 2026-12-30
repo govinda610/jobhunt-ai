@@ -3,7 +3,7 @@
    last is kept on this device until the person signs out: on a slow line it is shown at once, and the new takes its place. */
 window.KB = { state: {} };
 const CITY_FILES = ["base", "art", "city", "birds", "intro"],
-  APP_FILES = ["data", "docs", "pages", "jobs", "add", "people", "person", "applied", "company", "interview", "offers", "week", "changes", "live", "models", "talk", "cards", "ask", "home", "browse", "run", "me", "setup", "street", "events"],
+  APP_FILES = ["data", "docs", "pages", "jobs", "add", "people", "person", "applied", "company", "interview", "offers", "week", "changes", "live", "models", "talk", "cards", "ask", "home", "browse", "run", "paper", "me", "setup", "street", "events"],
   BUILD = document.documentElement.dataset.build, // which version of the files this page is made of
   WAIT = 900; // ms for the server to answer before the last known page is shown
 

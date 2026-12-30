@@ -304,6 +304,11 @@ function placeOf(hash) {
   return null;
 }
 /* what a message names: requests to answer here, jobs as a list, the rest as cards */
+/* what I changed in a document, under the newest message that names it; not when the document is open beside the chat and says it itself */
+const editsIn = (hash, asks) => {
+  const html = hash.startsWith("#/docs/") && asks.has(hash) && !($(".sheetwrap") && DOC === hash.split("/")[2]) && editsHtml(hash.split("/")[2]);
+  return html ? `<div class="incard editsin">${html}</div>` : "";
+};
 function cardsOf(text, asks) {
   const all = placesIn(text),
     of = (top) => all.filter((hash) => hash.startsWith(`#/${top}/`)),
@@ -316,7 +321,7 @@ function cardsOf(text, asks) {
     .filter(([, place]) => place)
     .map(
       ([hash, [kind, name, how]]) =>
-        `<a class="thing" href="${hash}"><span class="small">${esc(kind)}</span><b>${esc(name)}</b>${how ? `<span class="small">${esc(how)}</span>` : ""}</a>`,
+        `<a class="thing" href="${hash}"><span class="small">${esc(kind)}</span><b>${esc(name)}</b>${how ? `<span class="small">${esc(how)}</span>` : ""}</a>${editsIn(hash, asks)}`,
     );
   const mine = items.filter((x) => x && asks.has(x.id));
   return `${jobs.some(Boolean) ? jobsCard(jobs.filter(Boolean)) : ""}${mine.map(mine.length > 2 ? foldedCard : askCard).join("")}${rest.join("")}`;
@@ -358,7 +363,7 @@ function linesOf(chat) {
     lastBot = lines.findLast((line) => !line.me),
     under = new Map();
   for (const line of lines)
-    if (!line.me) for (const hash of placesIn(line.t)) if (hash.startsWith("#/approve/")) under.set(hash.split("/")[2], line);
+    if (!line.me) for (const hash of placesIn(line.t)) under.set(hash.startsWith("#/approve/") ? hash.split("/")[2] : hash, line);
   if (chat === HOME) {
     const from = Talk.whole[HOME] ? 0 : (lines[0]?.at ?? Date.now());
     lines.push(...D.items.filter((x) => x.asked >= from && x.state !== "expired" && !under.has(x.id)).map((x) => ({ at: x.asked, ask: x })));
