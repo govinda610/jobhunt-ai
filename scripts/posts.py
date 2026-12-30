@@ -89,7 +89,7 @@ def parse(output):
 def openings(posts, search):
     wanted = f"Wanted kinds of work: {', '.join(search['roles'])}. Years of experience: {search['min_years']} to {search['max_years']}. Places: {', '.join(search['locations'])}, remote."
     shown = "\n\n".join(f"<post n=\"{number}\" by=\"{post['name']}, {post['about'][:120]}\">\n{post['text'][:1500]}\nlinks: {', '.join(post['links'][:6])}\n</post>" for number, post in enumerate(posts))
-    answer = json.loads(re.search(r"\{.*\}", words.model(PICK, f"{wanted}\n\n{shown}", longest=2500, want_json=True), re.DOTALL)[0])
+    answer = json.loads(re.search(r"\{.*\}", words.model(PICK, f"{wanted}\n\n{shown}", longest=2500), re.DOTALL)[0])
     return [item for item in answer.get("openings", []) if isinstance(item, dict) and str(item.get("post")).isdigit() and int(item["post"]) < len(posts) and str(item.get("title") or "").strip()]
 
 

@@ -1051,11 +1051,35 @@ DOING = [(re.compile(pattern), words) for pattern, words in (
 TOOLS = {"read": "Reading", "grep": "Reading", "find": "Reading", "write": "Writing", "edit": "Writing", "task": "Giving a helper a job", "send": "Answering", "screen": "Looking at the screen"}
 
 
+def step_of(name, args):
+    """One thing the bot does, for the person: {"t": in a few words, "d": the site, file or search it is about}."""
+    text = args if isinstance(args, str) else json.dumps(args, ensure_ascii=False)
+    words = next((words for pattern, words in DOING if pattern.search(text)), "") if name in ("bash", "codemode", "screen") else TOOLS.get(name, "")
+    about = re.search(r"https?://(?:www\.)?([\w.-]+)", text) or re.search(r'"path": ?"(?:[^"]*/)?([^"/]+)"', text)
+    if name == "task":
+        about = re.search(r'"title": ?"([^"]{3,80})', text)
+    return {"t": words or "Working on it", "d": about[1][:80] if about else ""}
+
+
+def working_in(bot_dir):
+    """The chats the bot is working for now."""
+    return sorted({chat_of(row["place"].partition(":")[0], row["place"].partition(":")[2].lstrip("#@")) for row in ask_log(bot_dir, "SELECT DISTINCT place FROM bot_working")})
+
+
+def main_is_busy(bot_dir):
+    return bool(ask_log(bot_dir, "SELECT 1 FROM pi_tasks WHERE conversation_id = 1 AND status != 'terminal' AND kind IN ('pi.tool', 'pi.generation') LIMIT 1"))
+
+
+def newest_line(bot_dir):
+    rows = ask_log(bot_dir, "SELECT MAX(id) AS id FROM gw_events")
+    return (rows[0]["id"] or 0,) if rows else (0,)
+
+
 def doing(bot_dir):
     """{"chats": where the bot is working now, "doing": its step in a few words}, from the engine's own tables. The words are a
     courtesy: when a new version of Pots keeps them differently, there are none."""
     try:
-        places = [chat_of(row["place"].partition(":")[0], row["place"]) for row in ask_log(bot_dir, "SELECT DISTINCT place FROM bot_working")]
+        places = working_in(bot_dir)
         busy = ask_log(bot_dir, "SELECT conversation_id FROM pi_tasks WHERE status != 'terminal' AND kind IN ('pi.tool', 'pi.generation') ORDER BY id DESC LIMIT 1")
         step = ""
         if busy:
@@ -1063,8 +1087,7 @@ def doing(bot_dir):
             calls = (part for entry in entries for message in json.loads(entry["record"]).get("model") or [] if message.get("role") == "assistant" and isinstance(message.get("content"), list)
                      for part in message["content"] if part.get("type") == "toolCall")
             call = next(calls, None)
-            text = json.dumps(call.get("arguments")) if call else ""
-            step = next((words for pattern, words in DOING if pattern.search(text)), TOOLS.get(call["name"], "") if call else "") or "Thinking"
+            step = step_of(call["name"], call.get("arguments"))["t"] if call else "Thinking"
         return {"chats": places, "doing": step}
     except (sqlite3.Error, ValueError, KeyError, TypeError, AttributeError):
         return {"chats": [], "doing": ""}

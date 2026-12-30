@@ -57,7 +57,7 @@ def judge(home, about, job):
     fresh = job["company_intel_at"] is None
     prompt = (f"<person>\n{about}\n</person>\n\n<job>\n{job['title']} at {job['company']}, {job['location'] or 'place not stated'}. Pay: {job['comp_text'] or 'not stated'}. Asks for: {job['exp_text'] or 'not stated'}.\n</job>\n"
               f"<posting>\n{(job['description'] or '')[:7000]}\n</posting>\n<reviews>\n{reviews(job)}\n</reviews>\n<news>\n{news(job['company']) if fresh and job['company'] else ''}\n</news>")
-    answer = words.model(RULES, prompt, longest=500, want_json=True)
+    answer = words.model(RULES, prompt, longest=500)
     found = json.loads(re.search(r"\{.*\}", answer, re.DOTALL)[0])
     grade = lambda key: min(5, max(0, int(found[key]))) if isinstance(found.get(key), int | float) else None  # noqa: E731
     if grade("work") is None or grade("goals") is None:

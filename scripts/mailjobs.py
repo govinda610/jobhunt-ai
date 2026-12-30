@@ -99,7 +99,7 @@ def openings(mail, links, search):
     wanted = f"Wanted kinds of work: {', '.join(search['roles'])}."
     shown = "\n".join(f"{number}: {label or address[:90]}" for number, (label, address) in enumerate(links))
     prompt = f"{wanted}\n\n<email from=\"{mail['from']}\" subject=\"{mail['subject'][:200]}\">\n{mail['text'][:9000]}\n</email>\n<links>\n{shown}\n</links>"
-    answer = json.loads(re.search(r"\{.*\}", words.model(PICK, prompt, longest=2500, want_json=True), re.DOTALL)[0])
+    answer = json.loads(re.search(r"\{.*\}", words.model(PICK, prompt, longest=2500), re.DOTALL)[0])
     return [item for item in answer.get("openings", []) if isinstance(item, dict) and str(item.get("title") or "").strip()]
 
 

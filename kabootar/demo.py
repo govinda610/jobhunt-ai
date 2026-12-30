@@ -52,6 +52,12 @@ STUBS = {
           '"reviews employer"*) sleep 3; printf "== ambitionbox ==\\nJalebi Analytics\\n  4.2/5 | 640 employee reviews | Jalebi Analytics is rated 4.2/5.\\n  https://reviews.example/jalebi\\n"; exit;; news*) exit 1;; esac; '
           'in=$(cat "$HOME/signed-in" 2>/dev/null); case "$*" in *test*) for s in $in; do case "$*" in *$s*) echo "ready"; exit;; esac; done; echo "not ready";; *) for s in linkedin naukri indeed glassdoor; do case "$in" in *$s*) ;; *) echo "- chrome:$s [needs_login] $s";; esac; done; echo "ready: $in";; esac',
     "pots": "true",
+    # the models one could be signed in to; everything else goes to the real pi, when this computer has it
+    "pi": 'case "$*" in *--list-models*) cat <<END\nprovider model context max-out thinking images\n'
+          + "\\n".join(f"{name.replace('/', ' ')} 1M 128K yes {'yes' if 'glm' not in name or 'flash' in name else 'no'}" for name in (
+              "anthropic/claude-opus-5-6", "anthropic/claude-sonnet-5-6", "anthropic/claude-haiku-5-5", "anthropic/claude-fable-5-2", "zai/glm-5.4", "zai/glm-5.3", "zai/glm-5.3-flash",
+              "minimax/MiniMax-M3.1-Flash", "kimi-coding/kimi-for-coding", "qwen-token-plan-individual/qwen4-max")).replace("\\n", "\n")
+          + f'\nEND\nexit;; esac; exec {shutil.which("pi") or "false"} "$@"',
 }
 POSTING = """{title} at {company}
 
@@ -107,6 +113,8 @@ def make_place(person, unix_user):
         log.execute(f"CREATE TABLE IF NOT EXISTS {table}")  # what Pots keeps about the work going on
     log.commit()
     log.close()
+    if not (workspace.parent / "bot.json").exists():
+        (workspace.parent / "bot.json").write_text(json.dumps({"name": "career", "model": "anthropic/claude-opus-5-6", "thinking": "medium", "channels": []}))
     (TOP / "desks" / unix_user).mkdir(parents=True, exist_ok=True)
     threading.Thread(target=Gate(TOP / f"{person}.sock", HUB.act, only={"id": person}).serve_forever, daemon=True).start()
     beside([sys.executable, "-m", "kabootar.desk"], cwd=REPO, env=env)
@@ -238,7 +246,8 @@ class Bot:
     def __init__(self, person, home, folder):
         self.person, self.home, self.workspace = person, home, folder
         self.typed = folder.parent / "terminal" / "platform.jsonl"
-        self.busy = False
+        self.busy = self.stopped = False
+        self.desks, self.runs, self.turn = set(), 0, threading.Lock()
         BOTS[person] = self
 
     def db(self):
@@ -251,19 +260,58 @@ class Bot:
 
     def work(self, place, steps):
         """What Pots' own tables show while the bot works: where, and its last tool call."""
-        self.busy = True
         with self.db() as conn:
             conn.execute("INSERT INTO bot_working VALUES (?)", (place,))
-            conn.execute("INSERT INTO pi_tasks (conversation_id, status, kind) VALUES ('demo', 'running', 'pi.tool')")
+            conn.execute("INSERT INTO pi_tasks (conversation_id, status, kind) VALUES ('1', 'running', 'pi.tool')")
+        self.tell(at="begin")
         for command, seconds in steps:
             record = {"model": [{"role": "assistant", "content": [{"type": "toolCall", "name": "bash", "arguments": {"command": command}}]}]}
             with self.db() as conn:
-                conn.execute("INSERT INTO pi_entries (conversation_id, record) VALUES ('demo', ?)", (json.dumps(record),))
-            time.sleep(seconds)
+                conn.execute("INSERT INTO pi_entries (conversation_id, record) VALUES ('1', ?)", (json.dumps(record),))
+            self.tell(at="step", name="bash", args=json.dumps({"command": command}))
+            until = time.time() + seconds
+            while time.time() < until and not self.stopped:
+                time.sleep(0.05)
+
+    def rest(self, place):
         with self.db() as conn:
             conn.execute("DELETE FROM bot_working WHERE place = ?", (place,))
             conn.execute("UPDATE pi_tasks SET status = 'terminal'")
-        self.busy = False
+
+    def tell(self, **event):
+        """What the add-on in Pots says (bot/live): here the demo's own words."""
+        for desk in list(self.desks):
+            try:
+                desk.sendall(json.dumps({"run": self.runs, "main": True, "stopped": False, **event}).encode() + b"\n")
+            except OSError:
+                self.desks.discard(desk)
+
+    def live(self):
+        path = self.workspace.parents[2] / "live.sock"
+        path.unlink(missing_ok=True)
+        with socket.socket(socket.AF_UNIX) as door:
+            door.bind(str(path))
+            door.listen()
+            while True:
+                link, _ = door.accept()
+                self.desks.add(link)
+                threading.Thread(target=self.told, args=(link,), daemon=True).start()
+
+    def told(self, link):
+        for line in link.makefile():
+            self.stopped = json.loads(line)["do"] == "stop"
+
+    def write(self, text, place):
+        """Its answer, a word at a time. Returns what was written before somebody pressed Stop."""
+        said = ""
+        for word in re.findall(r"\S+\s*|\s+", text):
+            if self.stopped:
+                return said
+            self.tell(at="text", n=0, **{"from": len(said)}, text=word)
+            said += word
+            time.sleep(0.028)
+        self.tell(at="text", n=0, **{"from": len(said)}, text="", to=place, whole=True)
+        return said
 
     def status(self):
         """What Pots says about a bot that is awake."""
@@ -280,6 +328,7 @@ class Bot:
 
     def run(self):
         threading.Thread(target=self.status, daemon=True).start()
+        threading.Thread(target=self.live, daemon=True).start()
         lines = 0
         while True:
             time.sleep(0.7)
@@ -296,12 +345,20 @@ class Bot:
                 traceback.print_exc()
 
     def reply(self, said, place, channel="terminal"):
-        try:
-            steps, answer = self.answer(said)
-            self.work(f"{channel}:{place}", steps)
-            self.log(answer(), True, place, channel=channel)
-        except Exception:  # noqa: BLE001
-            traceback.print_exc()
+        with self.turn:
+            self.busy, self.stopped, self.runs = True, False, self.runs + 1
+            where = f"{channel}:#{place}"
+            try:
+                steps, answer = self.answer(said)
+                self.work(where, steps)
+                text = "" if self.stopped else answer()
+                if text and not self.stopped and len(self.write(text, where)) >= len(text.rstrip()) - 1:
+                    self.log(text, True, place, channel=channel)
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+            self.rest(where)
+            self.busy = False
+            self.tell(at="end", stopped=self.stopped)
 
     def answer(self, said):
         """(the steps it takes, then what it does and says)."""
@@ -411,7 +468,9 @@ class Bot:
             fill(self.workspace, some=4)
         elif "prepare an application for job" in wake:
             job = int(re.search(r"for job (\d+)", wake)[1])
-            self.work(f"terminal:dm-{self.person}", [("jh resume render", 3), ("jh act propose --kind apply", 2)])
+            self.work(f"terminal:#dm-{self.person}", [("jh resume render", 3), ("jh act propose --kind apply", 2)])
+            self.rest(f"terminal:#dm-{self.person}")
+            self.tell(at="end")
             application(self.person, self.workspace, job)
         else:
             again = re.search(r"asked for request (\d+)", wake)
@@ -711,7 +770,7 @@ def main():
                                     + POSTING.format(title="Senior Reporting Analyst", company="Jalebi Analytics", team="sales", years=4))  # what any job link reads as, except .../locked and .../gone
     store.prepare()
     try:
-        os.environ["KABOOTAR_MODEL_KEY"] = words.model_key()  # handed on in memory; nothing is copied
+        os.environ["ZAI_API_KEY"] = words.key_of("zai") or ""  # for pi, handed on in memory; nothing is copied
     except (OSError, KeyError):
         print("no model login on this computer: the bird can't write")
     if CHROME:

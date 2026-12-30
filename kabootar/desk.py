@@ -25,8 +25,9 @@ from urllib.parse import unquote
 from jh import act as acts, add_link, cmd_app, offers, profiles, remote, vetting, week, wsparse
 from jh.shared import UsageError, open_db
 from jh.timeutil import iso, utc_now
-from kabootar import asks, carry, company, interview, words, workspace
+from kabootar import asks, carry, company, interview, models, words, workspace
 from kabootar.gate import peer_user
+from kabootar.live import Live
 
 HOME = Path(os.environ["JH_HOME"]).resolve()
 BOT_DIR = HOME.parent
@@ -38,6 +39,7 @@ PRINTING, SEEN = threading.Lock(), {}
 ADDING = {}  # link -> how far the job behind it is: {"step", "id", "known", "error", "paste"}
 LARGEST_FILE, LARGEST_ATTACHED = 12_000_000, 10_000_000  # Pots leaves a bigger attachment where it is
 APP = workspace.APP
+LIVE = None  # what the bot is writing right now; set by main()
 
 
 # ---------------------------------------------------------------- reading
@@ -49,18 +51,51 @@ def data(asked):
             "settings": workspace.get_settings(HOME), "looks": workspace.looks(HOME), "chats": workspace.chats(BOT_DIR), "coverage": workspace.coverage(HOME)}
 
 
-def bot_status():
-    """Pots' own word on the bot: awake, busy, stuck on its model."""
+def ask_bot_itself(method, path, body=None, timeout=8):
+    """Pots' own socket of this bot. None: it doesn't answer."""
+    content = json.dumps(body).encode() if body is not None else b""
     try:
         with socket.socket(socket.AF_UNIX) as link:
-            link.settimeout(4)
+            link.settimeout(timeout)
             link.connect(str(BOT_DIR / "control.sock"))
-            link.sendall(b"GET /status HTTP/1.0\r\nHost: bot\r\n\r\n")
+            link.sendall(f"{method} {path} HTTP/1.0\r\nHost: bot\r\nContent-Type: application/json\r\nContent-Length: {len(content)}\r\n\r\n".encode() + content)
             answer = b"".join(iter(lambda: link.recv(65536), b""))
-        found = json.loads(answer.split(b"\r\n\r\n", 1)[1])["result"]
-        return {"awake": True, "busy": bool(found.get("busy") or found.get("children")), "stuck": (found.get("waiting") or {}).get("cause")}
+        return json.loads(answer.split(b"\r\n\r\n", 1)[1])["result"]
     except (OSError, ValueError, KeyError, IndexError):
+        return None
+
+
+def bot_status():
+    """Pots' own word on the bot: awake, busy, stuck on its model."""
+    found = ask_bot_itself("GET", "/status", timeout=4)
+    if found is None:
         return {"awake": False, "busy": False, "stuck": None}
+    return {"awake": True, "busy": bool(found.get("busy") or found.get("children")), "stuck": (found.get("waiting") or {}).get("cause")}
+
+
+def stop(asked):
+    """End what the bot is doing, for real (kabootar/live.py)."""
+    return LIVE.stop(lambda method, path, body: ask_bot_itself(method, path, body, 60))
+
+
+def which_models(asked):
+    if asked.get("changes"):
+        models.choose(HOME, asked["changes"])
+        tend_models(once=True)
+    return models.overview(HOME)
+
+
+def tend_models(once=False):
+    """The chosen models are in use everywhere, and the month's money lasts (kabootar/models.py)."""
+    while True:
+        try:
+            for sentence in models.tend(HOME, BOT_DIR, ask_bot_itself, bot_status()["stuck"]):
+                remote.call("said", text=sentence, chat="home")
+        except Exception as error:  # noqa: BLE001 - tried again in two minutes
+            print(f"models: {error!r}", flush=True)
+        if once:
+            return
+        time.sleep(120)
 
 
 def change_application(asked):
@@ -89,6 +124,7 @@ def say(asked):
     text, files = str(asked.get("text") or "").strip()[:12000], [attached(file) for file in (asked.get("files") or [])[:6]]
     if not text and not files:
         raise UsageError("nothing to say")
+    LIVE.go()
     write_line(me(), text or "(a file)", str(uuid.uuid4()), asked.get("chat"), files)
     return {}
 
@@ -508,7 +544,7 @@ def locked(work):
 
 
 ROUTES = {
-    "add": add,
+    "add": add, "stop": stop, "models": which_models,
     "data": data, "chat": chat, "say": say, "status": status, "site": site, "upload": upload, "begin": begin, "wake": wake, "google": google, "telegram": telegram,
     "attach": attach, "history": lambda asked: {"said": workspace.talk(BOT_DIR, chat=str(asked["chat"]), before=asked.get("before"), limit=60)},
     "resumes": lambda asked: workspace.resumes(HOME), "doc/open": lambda asked: {"id": str(asked["id"]), "kind": "resume", **workspace.read_doc(HOME, str(asked["id"]))},
@@ -548,11 +584,25 @@ def look_picture(template):
 class Answer(BaseHTTPRequestHandler):
     def do_GET(self):
         folder, _, name = self.path.strip("/").partition("/")
+        if folder == "live":
+            return self.stream()
         self.work({"made": workspace.made, "look": look_picture, "sent": lambda name: workspace.sent_file(HOME, name), "resume": lambda name: workspace.resume_picture(HOME, name), "proof": lambda name: workspace.proof(HOME, name), "kept": lambda name: workspace.kept(BOT_DIR, unquote(name))}.get(folder), name)
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)
         self.work(ROUTES.get(self.path.strip("/")), json.loads(self.rfile.read(length) or b"{}"))
+
+    def stream(self):
+        """What the bot writes, while it writes it: one JSON object a line, an empty line now and then."""
+        if peer_user(self.request) not in (self.server.app_user, Path.home().name):
+            return self.reply(403, {"error": "not for you"})
+        self.send_response(200)
+        self.end_headers()
+        try:
+            for event in LIVE.events():
+                self.wfile.write(b"\n" if event is None else json.dumps(event, ensure_ascii=False).encode() + b"\n")
+        except OSError:
+            pass  # the app was closed
 
     def work(self, do, asked):
         try:
@@ -640,7 +690,10 @@ def keep_ready():
 
 
 def main():
+    global LIVE
     os.umask(0o077)
+    LIVE = Live(BOT_DIR)
+    threading.Thread(target=tend_models, daemon=True).start()
     if os.environ.get("KABOOTAR_RELAY") == "1":
         threading.Thread(target=watch_browser, daemon=True).start()
     threading.Thread(target=watch_chat, daemon=True).start()

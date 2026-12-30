@@ -79,6 +79,19 @@ class Hub:
             raise DeskError(result.get("error", "something went wrong"), answer.status)
         return result
 
+    def live(self, person):
+        """The lines of the desk's stream (kabootar/live.py), one by one."""
+        line = Line(DESKS / store.person(person)["unix_user"] / "desk.sock", 40)  # it gives a sign of life every 15 seconds
+        try:
+            line.request("GET", "/live")
+            answer = line.getresponse()
+            if answer.status == 200:
+                yield from iter(answer.readline, b"")
+        except (OSError, http.client.HTTPException) as error:
+            raise ConnectionError(str(error)) from error
+        finally:
+            line.close()
+
     # ------------------------------------------------------------ the bot's side
 
     def act(self, person, op, fields):

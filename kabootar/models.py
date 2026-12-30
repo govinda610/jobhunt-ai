@@ -1,0 +1,196 @@
+"""Which model does what, chosen by the person in the app, and what it costs. The choice stands in the [models] table of
+profile/preferences.toml; `tend` carries it to where models are used, and puts the spare one in for a while when the chosen one
+costs too much this month or doesn't answer. Nothing here calls a model.
+
+What is in place now is kept in the workspace, .models.json: {"spare": {kind: {"why", "until"}}, "month", "seen", "usd"}."""
+
+import json
+import os
+import re
+import subprocess
+import threading
+import time
+import tomllib
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from jh import prefs
+from kabootar import workspace
+
+BEST, SPARE = "anthropic/claude-opus-5-6", "zai/glm-5.3-flash"
+KINDS = ("chat", "write", "quick", "work", "sort")
+USUAL = {"chat": BEST, "write": BEST, "quick": BEST, "work": BEST, "sort": SPARE, "spare": SPARE, "thinking": "medium", "cap_usd": 100}
+THINKING = ("low", "medium", "high")
+FIRST_TO_SAVE = ("work", "sort")  # these change to the spare model at SAVE_AT of the month's money, the others only when it is gone
+SAVE_AT = 0.7
+TRY_AGAIN = 3600  # seconds until a model that did not answer is tried again
+PLANS = ("zai", "qwen-token-plan-individual", "minimax", "kimi-coding", "antigravity", "agy", "claude-bridge", "openai-codex")  # paid by the month, whatever is used
+IST = timezone(timedelta(hours=5, minutes=30))
+NAME = re.compile(r"[a-z0-9-]+/[\w.:/-]{2,80}")
+LOCK = threading.Lock()
+
+
+def chosen(home):
+    path = home / prefs.PREFERENCES_RELATIVE_PATH
+    said = tomllib.loads(path.read_text()).get("models", {}) if path.exists() else {}
+    return {**USUAL, **said}
+
+
+def choose(home, changes):
+    path = home / prefs.PREFERENCES_RELATIVE_PATH
+    text = path.read_text()
+    for key, value in changes.items():
+        if key in (*KINDS, "spare") and NAME.fullmatch(str(value)):
+            value = str(value)
+        elif key == "thinking" and value in THINKING:
+            pass
+        elif key == "cap_usd" and 0 <= float(value) <= 5000:
+            value = round(float(value))
+        else:
+            raise ValueError(f"no such choice: {key}")
+        text = prefs.set_toml(text, "models", key, value)
+    path.write_text(text)
+    with LOCK:
+        keep(home, {**state(home), "spare": {}})  # a new choice gets its chance at once
+
+
+def state(home):
+    try:
+        return json.loads((home / ".models.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def keep(home, found):
+    draft = home / ".models.json.new"
+    draft.write_text(json.dumps(found))
+    draft.replace(home / ".models.json")
+
+
+def now(home, kind):
+    """The model for this kind of work at this moment."""
+    use = chosen(home)
+    away = state(home).get("spare", {}).get(kind)
+    return use["spare"] if away and away["until"] > time.time() else use[kind]
+
+
+# ---------------------------------------------------------------- what there is
+
+CATALOG = {"at": 0, "found": []}
+
+
+def catalog():
+    """[{"id", "models": [{"id", "images"}]}] of every provider this account is signed in to, as pi lists them."""
+    if time.time() - CATALOG["at"] > 6 * 3600 or not CATALOG["found"]:
+        done = subprocess.run(["pi", "--list-models"], capture_output=True, text=True, timeout=60, check=False, stdin=subprocess.DEVNULL)
+        found = {}
+        for row in (line.split() for line in done.stdout.splitlines()[1:]):
+            if len(row) >= 6 and not re.search(r"-\d{8}$", row[1]):  # a dated copy of a model that is there already
+                found.setdefault(row[0], []).append({"id": row[1], "images": row[-1] == "yes"})
+        CATALOG.update(at=time.time(), found=[{"id": provider, "plan": provider in PLANS, "models": sorted(models, key=lambda model: newest(model["id"]), reverse=True)} for provider, models in sorted(found.items())])
+    return CATALOG["found"]
+
+
+def newest(name):
+    return [int(number) for number in re.findall(r"\d+", name)] or [0]
+
+
+# ---------------------------------------------------------------- what it costs
+
+def month():
+    return datetime.now(IST).strftime("%Y-%m")
+
+
+def count(home, bot_dir):
+    """Dollars this month at the providers that charge for each use, read from the bot's own record as it grows. Under LOCK."""
+    found = state(home)
+    if found.get("month") != month():
+        found |= {"month": month(), "usd": 0, "seen": found.get("seen", 0)}
+    begin = datetime.now(IST).replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000
+    rows = workspace.ask_log(bot_dir, """SELECT MAX(e.id) AS newest, SUM(CASE WHEN json_extract(m.value, '$.provider') NOT IN (SELECT value FROM json_each(?)) AND json_extract(m.value, '$.timestamp') >= ?
+                                                THEN json_extract(m.value, '$.usage.cost.total') ELSE 0 END) AS usd
+                                         FROM pi_entries e, json_each(e.record, '$.model') m WHERE e.id > ? AND json_extract(m.value, '$.role') = 'assistant'""",
+                             json.dumps(PLANS), begin, found["seen"])
+    if rows and rows[0]["newest"]:
+        found |= {"seen": rows[0]["newest"], "usd": found["usd"] + (rows[0]["usd"] or 0)}
+    keep(home, found)
+    return found["usd"]
+
+
+def add_cost(home, usd):
+    """A small call the app made itself (kabootar/words.py)."""
+    with LOCK:
+        found = state(home)
+        if found.get("month") == month():
+            keep(home, {**found, "usd": found["usd"] + usd})
+
+
+# ---------------------------------------------------------------- carrying it out
+
+def tend(home, bot_dir, ask_bot, stuck):
+    """Put the right model everywhere. `ask_bot(method, path, body)`: Pots' own socket. `stuck`: why the bot's model doesn't answer, or None.
+    Returns sentences the person should hear."""
+    with LOCK:
+        use, usd = chosen(home), count(home, bot_dir)
+        found = state(home)
+        before, away = found.get("spare", {}), {}
+        for kind in KINDS:
+            was = before.get(kind)
+            costs = use[kind].split("/")[0] not in PLANS and use["cap_usd"]
+            if costs and usd >= use["cap_usd"] * (SAVE_AT if kind in FIRST_TO_SAVE else 1):
+                away[kind] = {"why": "money", "until": time.time() + 40 * 86400}  # the count starts anew each month
+            elif was and was["why"] == "silent" and was["until"] > time.time():
+                away[kind] = was
+        if stuck and "chat" not in away and use["chat"] != use["spare"] and in_place(bot_dir) == use["chat"]:
+            away["chat"] = {"why": "silent", "until": time.time() + TRY_AGAIN}
+        keep(home, {**found, "spare": away})
+    put_in_place(bot_dir, now(home, "chat"), use["thinking"])
+    follow_routines(ask_bot, now(home, "work"))
+    return news(use, before, away, usd)
+
+
+def news(use, before, away, usd):
+    new = {kind: gone["why"] for kind, gone in away.items() if kind not in before}
+    spare = use["spare"]
+    if new.get("chat") == "silent":
+        return [f"{use['chat']} doesn't answer right now. I go on with {spare} and try it again in an hour."]
+    if new.get("chat") == "money":
+        return [f"This month's ${use['cap_usd']} for models is used up. I go on with {spare} until the 1st, or until you raise the limit: Me, Models."]
+    if new.get("work") == "money":
+        return [f"${usd:.0f} of this month's ${use['cap_usd']} for models is used. What I do while you're away now runs on {spare}, so that our talks and your letters keep the better one."]
+    return []
+
+
+def in_place(bot_dir):
+    return json.loads((bot_dir / "bot.json").read_text())["model"]
+
+
+def put_in_place(bot_dir, model, thinking):
+    """Pots reads bot.json again by itself."""
+    path = bot_dir / "bot.json"
+    bot = json.loads(path.read_text())
+    if (bot["model"], bot.get("thinking")) == (model, thinking):
+        return
+    draft = path.with_name(".bot.json.new")
+    draft.write_text(json.dumps({**bot, "model": model, "thinking": thinking}, indent=2))
+    os.chmod(draft, path.stat().st_mode & 0o777)
+    draft.replace(path)
+
+
+def follow_routines(ask_bot, model):
+    """Helpers that start by the clock name their model in the routine."""
+    for routine in (ask_bot("GET", "/routines", None) or {}).get("routines", []):
+        if routine.get("child") and routine.get("model") != model:
+            again = {"name": routine["name"], "child": routine["child"], "model": model, "cron": routine.get("cron"), "every": routine.get("every_ms"), "thinking": routine.get("thinking"), "timeout": routine.get("timeout_ms")}
+            ask_bot("POST", "/routines/add", {key: value for key, value in again.items() if value is not None})
+
+
+def overview(home):
+    found = state(home)
+    return {"use": chosen(home), "now": {kind: now(home, kind) for kind in KINDS}, "usd": round(found.get("usd", 0), 2) if found.get("month") == month() else 0, "providers": catalog()}
+
+
+def for_words(kind):
+    """The model of a small call (kabootar/words.py) in this process's workspace."""
+    home = os.environ.get("JH_HOME")
+    return now(Path(home), kind) if home else SPARE

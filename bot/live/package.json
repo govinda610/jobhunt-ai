@@ -1,0 +1,1 @@
+{ "name": "kabootar-live", "private": true, "type": "module", "pi": { "extensions": ["./index.js"] } }
