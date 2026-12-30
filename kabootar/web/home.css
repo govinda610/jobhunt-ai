@@ -205,3 +205,9 @@
 .folded .asked > header { display: none; }
 :is(.asked, .folded) .face { font: 700 0.9375rem/1 var(--body); }
 @media (pointer: coarse) { .msg:not(:last-child, .shown) .msgacts { display: none; } }
+/* the line under the headline stands on the painted houses: a rim of sky around its letters */
+.hero .top p { text-shadow: 0 0 3px var(--sky-top), 0 0 3px var(--sky-top), 0 0 7px var(--sky-top), 0 0 14px var(--sky-top); }
+/* a new chat stands where Home does */
+@media (min-width: 721px) { .home .hero .wrap { width: min(1200px, 100% - 64px); max-width: none; } }
+/* a low laptop screen: the birds' names stay above the box */
+@media (min-width: 721px) and (max-height: 740px) { .hero h1 { font-size: 2.7rem; } .hero .top { padding-top: 2px; } .hero .top p { margin: 6px 0 10px; } .home .hero .lines { margin-top: 0; } .home .hero .front { --h: 100px; margin-top: 0; } .ideas .btn { min-height: 36px; padding-block: 3px; } .ideas { margin-bottom: 6px; } }

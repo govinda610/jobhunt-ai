@@ -63,6 +63,8 @@ function fillPaper(k) {
   const paper = $("#paper"),
     { html, css, size, margin } = PAPER[k];
   paper.innerHTML = html;
+  deskWatch.disconnect();
+  deskWatch.observe($(".desktop"));
   let style = $("#paperstyle");
   if (!style) document.head.append((style = Object.assign(document.createElement("style"), { id: "paperstyle" })));
   const own = `#paper, #paper * { all: revert; } #paper { display: block; position: relative; box-sizing: border-box; ${onlyHereReset(size, margin)} }\n${onlyHere(css)}\n#paper { width: ${size[0]}px !important; min-height: ${size[1]}px; padding: ${margin.map((n) => `${n}px`).join(" ")} !important; box-sizing: border-box !important; }`;
@@ -264,7 +266,8 @@ const wholeLine = (how) => {
   change({ el, range, text: el.textContent }, how);
 };
 addEventListener("hashchange", () => openLine());
-addEventListener("resize", () => fitSheet());
+/* the desk gets wider or narrower: the window, the canvas's edge, a page that is still being laid out */
+const deskWatch = new ResizeObserver(([{ target }]) => target._wide !== target.clientWidth && ((target._wide = target.clientWidth), fitSheet()));
 
 /* ---------- dates and links: two fields and one, because the page shows them in another form ---------- */
 function whenSheet(place) {

@@ -946,7 +946,7 @@ function draw() {
     if (h) ((h.tabIndex = -1), h.focus({ preventScroll: true }));
   }
   lastHash = here;
-  City.go(inCanvas() ? "chat" : top, !lastTop); // tabs of the canvas don't move the city
+  City.go(inCanvas() ? "chat" : $(".home.rest") ? "today" : top, !lastTop); // tabs of the canvas don't move the city
   residents();
   lastTop = top;
   askFollows();

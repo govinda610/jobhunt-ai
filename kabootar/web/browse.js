@@ -94,8 +94,11 @@ function paintLive() {
   if (!bar) document.body.append((bar = Object.assign(document.createElement("div"), { id: "live", role: "status" })));
   const held = Talk.browser?.held,
     on = (held || botBrowses()) && !$(".screen") && !$(".msg.run"),
+    form = on && !held && openForm(),
     words = !on
       ? ""
+      : ["asks", "ready", "next"].includes(form?.state)
+        ? `<span>${esc(cut(form.app.job?.company || nameOf(form.app), 24))}: ${form.state === "asks" ? `needs ${plural(form.lacks.length, "answer")}` : form.state === "ready" ? "filled in" : "one page is done"}</span><a class="btn go" href="#/chat/${Browse.chat || HOME}">${form.state === "asks" ? "Answer" : "Look"}</a>`
       : held
         ? '<span>You have the browser</span><a class="btn" href="#/browser">Open it</a><button class="btn go" data-drive="back">Hand it back</button>'
         : `<i class="dot"></i><span>${SMALL() && !Talk.browser.doing ? esc(whereBot()) : doingThere()}</span><a class="btn" href="#/browser">Watch</a><button class="btn" data-drive="take">Stop</button>`;
