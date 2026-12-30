@@ -310,7 +310,9 @@ class Web(BaseHTTPRequestHandler):
                 hub.here[person] = time.time()
             return self.json({**hub.desk(person, "chat", {"after": int(query.get("after") or 0)}), "stamp": self.stamp(person)} if self.settled(person) else {"state": store.person(person)["state"]})
         if path == "live":
-            return self.stream(person)
+            return self.stream(person, "live")
+        if path == "watch":
+            return self.stream(person, "watch/still" if query.get("still") else "watch")
         if path == "chat":
             return self.json(hub.desk(person, "chat", {"after": int(query.get("after") or 0)}))
         if path == "status":
@@ -334,15 +336,15 @@ class Web(BaseHTTPRequestHandler):
             return self.reply(200, hub.desk(person, path), "image/png", "private, max-age=86400")
         self.json({"error": "no such thing"}, 404)
 
-    def stream(self, person):
-        """What the bot writes, while it writes it, from the person's desk to this browser (server-sent events)."""
+    def stream(self, person, what):
+        """What the bot writes, or what the person's browser shows, while it happens (server-sent events)."""
         self.send_response(200)
         for name, value in (("Content-Type", "text/event-stream"), ("Cache-Control", "no-store"), ("X-Accel-Buffering", "no"), ("X-Content-Type-Options", "nosniff"), ("Connection", "close")):
             self.send_header(name, value)
         self.end_headers()
         self.close_connection = True
         try:
-            for line in self.hub.live(person):
+            for line in self.hub.live(person, what):
                 self.wfile.write(b"data: " + line + b"\n" if line.strip() else b": still here\n")
                 self.wfile.write(b"\n")
                 self.hub.active[person] = time.time()

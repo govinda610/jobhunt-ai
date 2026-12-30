@@ -134,9 +134,11 @@ function paintReply() {
   const end = atEnd();
   if (!el) {
     el = Object.assign(document.createElement("div"), { className: "msg bot live" });
-    lines.append(el);
+    lines.insertBefore(el, $(".msg.run", lines));
     lines.classList.remove("fresh");
-  } else if (el !== lines.lastElementChild) lines.append(el);
+  }
+  const last = $(".msg.run", lines); // the form that is open stays below
+  if (el.nextElementSibling !== last) lines.insertBefore(el, last);
   if (el._html !== html) el.innerHTML = el._html = html;
   if (end) toBottom(true);
   mateDoes(Live.now ? (liveTexts(chat).length ? "pencil" : "read") : "chai");

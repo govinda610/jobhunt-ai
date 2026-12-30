@@ -380,7 +380,7 @@ function status(chat) {
   const mine = Talk.sending.some((s) => s.c === chat && !s.failed);
   if (!Talk.awake && (mine || chat === Talk.at)) return `${pg("sleep")}<span>I'm asleep. What you write waits for me.</span>`;
   if (Talk.stuck && (mine || Talk.working.includes(chat))) return `${pg("look")}<span>${esc(cap(Talk.stuck))}</span>`;
-  if (isWorking(chat) && botBrowses())
+  if (isWorking(chat) && botBrowses() && !(chatting() && openForm()))
     return `${pg("look")}<span>${doingThere()}</span><a class="btn" href="#/browser">Watch</a><button class="btn" data-drive="take">Take control</button>`;
   if (liveIn(chat)) return "";
   if (Talk.working.includes(chat)) return `${pg("read")}<span>${esc(Talk.doing || "Thinking")}<span class="wait"></span></span>`;
@@ -444,6 +444,8 @@ async function listen() {
   }
   paintLive();
   followLive();
+  followBrowser();
+  paintRun();
   const leaving = D.items?.some((x) => x.state === "approved" && !x.stuck && Date.now() - x.yesAt < 6e5);
   listening = setTimeout(listen, leaving || botBrowses() ? 2500 : !chatting() ? 15000 : Live.line?.readyState === EventSource.OPEN ? 5000 : 2500);
 }

@@ -137,13 +137,7 @@ function lookAt() {
   }
   if (top === "approve" && id && id !== "all") {
     const x = itemById(id);
-    if (x)
-      return {
-        name: isApp(x) ? `Application to ${titleOf(x)}` : `${kindName(x)} to ${nameOf(x)}`,
-        ref: isOwn(x) ? "a request I started, not sent to you yet" : `request ${x.id}${x.resume ? `, its resume is ${x.resume}` : ""}`,
-        hash: `#/approve/${x.id}`,
-        unsaved: unsavedOf(x),
-      };
+    if (x) return lookAtRequest(x);
   }
   if (top === "people" && id) {
     const p = PERSON.get(id);
@@ -183,6 +177,12 @@ function lookAt() {
   }[top];
   return page ? { name: page, ref: "", hash: location.hash || "#/today" } : null;
 }
+const lookAtRequest = (x) => ({
+  name: isApp(x) ? `Application to ${titleOf(x)}` : `${kindName(x)} to ${nameOf(x)}`,
+  ref: isOwn(x) ? "a request I started, not sent to you yet" : `request ${x.id}${x.resume ? `, its resume is ${x.resume}` : ""}`,
+  hash: `#/approve/${x.id}`,
+  unsaved: unsavedOf(x),
+});
 /* wording or answers on screen that the bot hasn't got yet */
 function unsavedOf(x) {
   if (isApp(x))
@@ -411,6 +411,7 @@ function paintConvo(root) {
   if (!Talk.whole[chat] && (Talk.lines[chat] || []).length >= 20)
     pieces.unshift({ key: "older", html: `<button class="link earlier" data-talk="older">Earlier messages</button>` });
   landLive();
+  pieces.push(...runPiece(chat));
   patchLines(lines, pieces);
   paintReply();
   const buttons = `${isWorking(chat) ? stopButton : ""}${sendButton}`,
@@ -664,9 +665,9 @@ function submitChat() {
   sayIn(chat, text);
 }
 /* their words go to a conversation, with what they are looking at and whom they named (@) */
-function sayIn(chat, text) {
+function sayIn(chat, text, about = looking()) {
   const named = namedIn(chat, text),
-    look = [lookWords(looking()) || named.map(([name]) => name).join(" and "), ...named.map(([name, ref]) => `${name} is ${ref}`)].filter(Boolean).join("; ");
+    look = [lookWords(about) || named.map(([name]) => name).join(" and "), ...named.map(([name, ref]) => `${name} is ${ref}`)].filter(Boolean).join("; ");
   startTalking(chat);
   if (chat === Ask.fresh) Ask.fresh = "";
   if (Ask.carry?.keep) Ask.carry = { ...Ask.carry, keep: false };
@@ -730,20 +731,20 @@ document.addEventListener("keydown", (e) => {
 addEventListener("resize", () => Ask.open && fitPanel());
 
 /* words from a button ("Brief me", a starter, "Do both") go to the chat on screen, or to the panel */
-function say(text) {
+function say(text, about) {
   if (!$(".composer")) openAsk(undefined, false);
   Ask.min = false;
   paintPanel();
-  sayIn($(".composer").dataset.chat, text); // what stands half written in the box stays there
+  sayIn($(".composer").dataset.chat, text, about); // what stands half written in the box stays there
 }
 /* on a phone the chat would cover the form they asked to watch: it is told, and they stay where they are */
 function fillForm(app) {
-  const words = `Open the application form for request ${app.id} in my browser and fill in every answer as it stands now. Don't submit.`;
-  if (!SMALL()) return say(words);
-  const chat = Talk.at || recentChat();
+  const words = `Fill in the form of ${app.job?.company || nameOf(app)} in my browser while I watch, with the answers as they stand now. Don't submit.`,
+    chat = $(".composer")?.dataset.chat || Talk.at || recentChat();
+  Object.assign(Browse, { filling: app.id, chat, began: Date.now(), changed: null });
+  if (!SMALL() || onChatPage()) return say(words, lookAtRequest(app));
   if (chat === Ask.fresh) Ask.fresh = "";
-  Object.assign(Browse, { filling: app.id, chat, began: Date.now() });
-  send(chat, words, lookWords(looking()));
+  send(chat, words, lookWords(lookAtRequest(app)));
 }
 const filling = (app) => Browse.filling === app.id && (Talk.working.includes(Browse.chat) || Date.now() - Browse.began < 8000);
 /* the line beside the yes says that I'm at it, and stops saying it when I'm done */

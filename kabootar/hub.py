@@ -79,14 +79,16 @@ class Hub:
             raise DeskError(result.get("error", "something went wrong"), answer.status)
         return result
 
-    def live(self, person):
-        """The lines of the desk's stream (kabootar/live.py), one by one."""
+    def live(self, person, what="live"):
+        """The lines of one of the desk's streams (kabootar/live.py, kabootar/watch.py), one by one."""
         line = Line(DESKS / store.person(person)["unix_user"] / "desk.sock", 40)  # it gives a sign of life every 15 seconds
         try:
-            line.request("GET", "/live")
+            line.request("GET", f"/{what}")
             answer = line.getresponse()
             if answer.status == 200:
                 yield from iter(answer.readline, b"")
+            elif answer.status == 404:  # nothing of the kind here: the app does without
+                yield b'{"at": "none"}\n'
         except (OSError, http.client.HTTPException) as error:
             raise ConnectionError(str(error)) from error
         finally:

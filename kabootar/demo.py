@@ -38,7 +38,7 @@ CHROME = next((path for path in ("/Applications/Google Chrome.app/Contents/MacOS
 CDP, FAKE_BROWSER = PORT + 1000, PORT + 2000
 os.environ.update(KABOOTAR_HOME=str(TOP / "home"), KABOOTAR_DESKS=str(TOP / "desks"), KABOOTAR_MOST_PEOPLE="50", KB_LINKED=str(TOP / "linked.txt"))
 
-from jh import applications, db, wsparse  # noqa: E402
+from jh import applications, cdp, db, wsparse  # noqa: E402
 from kabootar import demo_later, ledger, store, web, words  # noqa: E402
 from kabootar.gate import Gate  # noqa: E402
 from kabootar.hub import Hub  # noqa: E402
@@ -123,97 +123,116 @@ def make_place(person, unix_user):
 
 
 class FakeBrowser(BaseHTTPRequestHandler):
-    """Stands in for the browser each person has on a server: made-up pages drawn by Chrome, in tabs. A sign-in page, and an
-    employer's application form the bot can fill in. Nothing typed here goes anywhere."""
-    people = {}  # person -> {"tabs": [...], "at": the tab shown}
-    STYLE = ("body{margin:0;font:17px Arial;background:#f3f2ee;color:#222}.top{background:#fff;border-bottom:1px solid #ccc;padding:14px 28px;color:#555}"
-             "form{background:#fff;border-radius:10px;padding:26px 36px;width:620px;margin:22px auto}h1{font-size:26px;margin:0 0 6px}p{color:#555;margin:0 0 10px}"
-             ".row{height:62px}.row span{display:block;font-size:14px;color:#444;height:20px}.row div{border:1px solid #888;border-radius:5px;height:34px;line-height:34px;padding:0 10px;color:#999;overflow:hidden;white-space:nowrap}"
-             ".row div.full{color:#111}.row div.on{outline:3px solid #0a66c2}b{display:block;background:#0a66c2;color:#fff;text-align:center;border-radius:24px;line-height:46px;margin-top:8px}"
-             ".sign{display:grid;place-items:center;height:700px}.sign form{width:340px}.sign div{border:1px solid #777;border-radius:5px;height:50px;line-height:50px;padding:0 12px;margin:14px 0;color:#777}")
+    """Stands in for the browser each person has on a server, and for every website in it: Chrome runs with all names leading here,
+    so nothing typed goes anywhere. A sign-in page, and an employer's application form the bot can fill in."""
+    people = {}  # person -> {"tabs": their tabs, "at": the one shown, "bot": the one the bot works in, "moved": when it did, "held"}
+    forms = {}  # address of a form -> {"title", "fields": [{"q", "options", "long", "file", "optional"}]}
+    STYLE = ("body{margin:0;font:16px Arial;background:#f3f2ee;color:#222}.top{background:#fff;border-bottom:1px solid #ccc;padding:14px 28px;color:#555}"
+             "form,.done{background:#fff;border-radius:10px;padding:26px 36px;width:600px;margin:26px auto 60px}h1{font-size:26px;margin:0 0 6px}p{color:#555;margin:0 0 10px}label,legend{display:block;font-size:14px;color:#444;margin:16px 0 5px}"
+             "input,select,textarea{box-sizing:border-box;width:100%;min-height:40px;padding:8px 10px;border:1px solid #888;border-radius:5px;font:16px Arial;background:#fff}textarea{height:92px}:focus{outline:3px solid #0a66c2}"
+             ".bad{border-color:#b3261e}button{width:100%;background:#0a66c2;color:#fff;border:0;border-radius:24px;height:46px;font:bold 16px Arial;margin-top:22px}")
 
-    def page(self):
-        return self.people.setdefault(self.person(), {"tabs": [{"id": "t1", "url": "about:blank", "title": "New tab", "kind": "blank"}], "at": "t1"})
+    @classmethod
+    def of(cls, person):
+        return cls.people.setdefault(person, {"tabs": [], "at": "", "bot": "", "moved": 0, "held": False})
 
-    def tab(self):
-        page = self.page()
-        return next((tab for tab in page["tabs"] if tab["id"] == page["at"]), page["tabs"][-1])
+    @staticmethod
+    def chrome(path="json/list"):
+        with urllib.request.urlopen(f"http://127.0.0.1:{CDP}/{path}", timeout=10) as answer:
+            return json.load(answer)
 
-    def html(self, tab):
-        if tab["kind"] == "blank":
-            return f"<div class=top>{html.escape(tab['url'])}</div><form><h1>{html.escape(tab['title'])}</h1><p>A made-up page.</p></form>"
-        if tab["kind"] == "signin":
-            shown = [text or hint for text, hint in zip(tab["fields"], ("Email or phone", "Password"), strict=True)]
-            shown[1] = "•" * len(tab["fields"][1]) if tab["fields"][1] else shown[1]
-            inner = "<p>You are signed in. This page is made up.</p>" if tab.get("in") else "<p>This page is made up: nothing you type here goes anywhere.</p>" + "".join(
-                f"<div class='{'on ' * (tab['focus'] == n)}{'full' * bool(tab['fields'][n])}'>{html.escape(text)}</div>" for n, text in enumerate(shown)) + "<b>Sign in</b>"
-            return f"<div class=sign><form><h1>{html.escape(tab['title'])}</h1>{inner}</form></div>"
-        rows = "".join(f"<div class=row><span>{html.escape(q)}</span><div class='{'on ' * (tab['focus'] == n)}{'full' * bool(a)}'>{html.escape(a) or 'Required'}</div></div>"
-                       for n, (q, a) in enumerate(tab["fields"]))
-        done = "<p><b style='background:#1a7f37'>Sent. (Made up: nothing went anywhere.)</b></p>" if tab.get("sent") else f"{rows}<b>Submit application</b>"
-        return f"<div class=top>{html.escape(tab['url'])}</div><form><h1>{html.escape(tab['title'])}</h1><p>A made-up employer's form.</p>{done}</form>"
+    @classmethod
+    def tell(cls, tab, method, **params):
+        with cdp.Connection(f"ws://127.0.0.1:{CDP}/devtools/page/{tab}") as chrome:
+            return chrome.call(method, **params)
+
+    @classmethod
+    def open(cls, person, url):
+        """A new tab, shown at once. A made-up site has no certificate, so it is http here."""
+        with cdp.Connection(cls.chrome("json/version")["webSocketDebuggerUrl"]) as chrome:
+            tab = chrome.call("Target.createTarget", url=re.sub("^https:", "http:", url))["targetId"]
+        page = cls.of(person)
+        page["at"] = tab
+        page["tabs"].append(tab)
+        return tab
+
+    # ---- the websites
+
+    def site(self):
+        host, path = self.headers["Host"], self.path.partition("?")[0]
+        form = self.forms.get(f"{host}{path}")
+        if path == "/thanks":
+            title, inner = "Thank you for applying", "<div class=done><h1>Thank you for applying</h1><p>We have received your application. (Made up: nothing went anywhere.)</p></div>"
+        elif form:
+            title, inner = form["title"], f"<form onsubmit=\"event.preventDefault();location='/thanks'\"><h1>{html.escape(form['title'])}</h1><p>A made-up employer's form.</p>{''.join(self.box(n, field) for n, field in enumerate(form['fields']))}<button>Submit application</button></form>"
+        elif any(name in host for name in ("linkedin", "naukri", "indeed", "glassdoor")) and path != "/messages":
+            title, inner = f"Sign in to {host}", ("<form onsubmit=\"event.preventDefault();fetch('/signed-in',{method:'POST'}).then(()=>this.innerHTML='<h1>You are signed in.</h1><p>This page is made up.</p>')\"><h1>Sign in</h1><p>This page is made up: nothing you type here goes anywhere.</p>"
+                                                  "<label for=e>Email or phone</label><input id=e required><label for=p>Password</label><input id=p type=password required><button>Sign in</button></form>")
+        else:
+            title, inner = host, f"<div class=done><h1>{html.escape(host)}</h1><p>A made-up page.</p></div>"
+        self.reply(f"<!doctype html><html><head><title>{html.escape(title)}</title><style>{self.STYLE}</style></head><body><div class=top>{html.escape(host)}</div>{inner}</body></html>".encode(), "text/html; charset=utf-8")
+
+    @staticmethod
+    def box(n, field):
+        must = "" if field.get("optional") else "required"
+        if field.get("options"):
+            box = f"<select id=f{n} {must}><option value=''></option>{''.join(f'<option>{html.escape(option)}</option>' for option in field['options'])}</select>"
+        elif field.get("long"):
+            box = f"<textarea id=f{n} {must}></textarea>"
+        else:
+            box = f"<input id=f{n} {'type=file' if field.get('file') else ''} {must}>"
+        return f"<div class=field><label for=f{n}>{html.escape(field['q'])}{' *' if must else ''}</label>{box}</div>"
+
+    # ---- the browser's own server
 
     def do_GET(self):
-        tab, page = self.tab(), self.page()
+        if not self.path.startswith("/ui/api/"):
+            return self.site()
+        page = self.of(self.person())
+        there = {tab["id"]: tab for tab in self.chrome() if tab["type"] == "page"}
+        page["tabs"] = [tab for tab in page["tabs"] if tab in there]
+        bot, ago = page["bot"] if page["bot"] in there else "", round(time.time() - page["moved"])
         if self.path.endswith("/driving"):
-            at_work = next((t for t in page["tabs"] if t["id"] == page.get("bot")), None)
-            return self.reply(json.dumps({"held": page.get("held", False), "bot": page.get("bot", ""), "url": at_work["url"] if at_work else "", "ago": 1 if at_work else None}).encode(), "application/json")
-        from jh import cdp
-        with urllib.request.urlopen(f"http://127.0.0.1:{CDP}/json/version") as answer:
-            address = json.load(answer)["webSocketDebuggerUrl"]
-        with cdp.Connection(address) as chrome:
-            target = chrome.call("Target.createTarget", url="about:blank")["targetId"]
-            session = chrome.call("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
-            frame = chrome.call("Page.getFrameTree", session=session)["frameTree"]["frame"]["id"]
-            chrome.call("Emulation.setDeviceMetricsOverride", session=session, width=1280, height=760, deviceScaleFactor=1, mobile=False)
-            chrome.call("Page.setDocumentContent", session=session, frameId=frame, html=f"<!doctype html><html><head><style>{self.STYLE}</style></head><body>{self.html(tab)}</body></html>")
-            found = chrome.call("Runtime.evaluate", session=session, returnByValue=True, expression="JSON.stringify([...document.querySelectorAll('.row div, .sign form div, b')].map(e => [e.tagName, e.getBoundingClientRect().top, e.getBoundingClientRect().bottom]))")
-            tab["boxes"] = json.loads(found["result"]["value"])  # where each box is, for clicks
-            picture = base64.b64decode(chrome.call("Page.captureScreenshot", session=session, format="jpeg", quality=70)["data"])
-            chrome.call("Target.closeTarget", targetId=target)
-        info = {"width": 1280, "height": 760, "url": tab["url"], "title": tab["title"], "tab": tab["id"], "tabs": [{"id": t["id"], "title": t["title"]} for t in page["tabs"]], "bot": page.get("bot", ""), "held": page.get("held", False)}
-        self.reply(picture, "image/jpeg", json.dumps(info))
+            return self.reply(json.dumps({"held": page["held"], "bot": bot if ago < 120 else "", "url": there[bot]["url"] if bot else "", "ago": ago if bot else None}).encode(), "application/json")
+        tab = there.get(page["at"]) or next(iter(there.values()))
+        picture = base64.b64decode(self.tell(tab["id"], "Page.captureScreenshot", format="jpeg", quality=70)["data"])
+        size = json.loads(self.tell(tab["id"], "Runtime.evaluate", expression="JSON.stringify([innerWidth, innerHeight])")["result"]["value"])
+        self.reply(picture, "image/jpeg", json.dumps({"width": size[0], "height": size[1], "url": tab["url"], "title": tab["title"], "tab": tab["id"], "tabs": [{"id": t, "title": there[t]["title"]} for t in page["tabs"]], "bot": bot, "held": page["held"]}))
 
     def do_POST(self):
+        if self.path == "/signed-in":
+            with (TOP / "people" / "asha" / "signed-in").open("a") as file:
+                file.write(f"chrome:{next(site for site in ('linkedin', 'naukri', 'indeed', 'glassdoor') if site in self.headers['Host'])} ")
+            return self.reply(b"{}", "application/json")
+        if "Authorization" not in self.headers:  # Chrome itself, asking its maker for something
+            return self.reply(b"", "text/plain")
         asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        page, kind = self.page(), asked["type"]
-        tab = self.tab()
+        page, kind = self.of(self.person()), asked["type"]
         if kind == "hold":
             page["held"] = asked["on"]
         elif kind == "open":
-            open_tab(page, asked["url"])
+            self.open(self.person(), asked["url"])
         elif kind == "tab":
-            page["at"] = asked["id"] if any(t["id"] == asked["id"] for t in page["tabs"]) else page["at"]
-        elif kind == "text" and tab.get("fields") is not None:
-            field = tab["fields"][tab["focus"]]
-            tab["fields"][tab["focus"]] = field + asked["text"] if tab["kind"] == "signin" else (field[0], field[1] + asked["text"])
-        elif kind == "key" and tab.get("fields") is not None and asked["key"] == "Tab":
-            tab["focus"] = (tab["focus"] + 1) % len(tab["fields"])
-        elif kind == "key" and tab.get("fields") is not None and asked["key"] == "Backspace":
-            field = tab["fields"][tab["focus"]]
-            tab["fields"][tab["focus"]] = field[:-1] if tab["kind"] == "signin" else (field[0], field[1][:-1])
+            page["at"] = asked["id"]
+        elif kind == "text":
+            self.tell(page["at"], "Input.insertText", text=asked["text"])
+        elif kind == "key":
+            code = {"Enter": 13, "Backspace": 8, "Tab": 9, "Escape": 27, "Delete": 46, "ArrowUp": 38, "ArrowDown": 40}.get(asked["key"], 0)
+            for how in ("keyDown", "keyUp"):
+                self.tell(page["at"], "Input.dispatchKeyEvent", type=how, key=asked["key"], code=asked["key"], windowsVirtualKeyCode=code, **({"text": "\r"} if asked["key"] == "Enter" and how == "keyDown" else {}))
+        elif kind == "scroll":
+            self.tell(page["at"], "Input.dispatchMouseEvent", type="mouseWheel", x=asked.get("x", 100), y=asked.get("y", 100), deltaX=0, deltaY=asked.get("dy", 400))
         elif kind == "click":
-            self.click(tab, asked["y"])
+            for how in ("mousePressed", "mouseReleased"):
+                self.tell(page["at"], "Input.dispatchMouseEvent", type=how, x=asked["x"], y=asked["y"], button="left", clickCount=1)
+        elif kind == "back":
+            self.tell(page["at"], "Runtime.evaluate", expression="history.back()")
         self.reply(b'{"ok": true}', "application/json")
-
-    def click(self, tab, y):
-        boxes = tab.get("boxes") or []
-        hit = next((n for n, (name, top, bottom) in enumerate(boxes) if top <= y <= bottom), None)
-        if hit is None:
-            return
-        if boxes[hit][0] == "DIV":
-            tab["focus"] = hit
-        elif tab["kind"] == "signin" and all(tab["fields"]):
-            tab["in"] = True
-            with (TOP / "people" / self.person() / "signed-in").open("a") as file:
-                file.write(f"chrome:{next(site for site in ('linkedin', 'naukri', 'indeed', 'glassdoor') if site in tab['title'])} ")
-        elif tab["kind"] == "form":
-            tab["sent"], tab["title"] = True, "Application received"  # only ever by the person's own click: the bot here never clicks
 
     def person(self):
         return self.headers["Authorization"].removeprefix("Bearer ")
 
-    def reply(self, body, kind, info='{"width": 1280, "height": 760}'):
+    def reply(self, body, kind, info=""):
         self.send_response(200)
         self.send_header("Content-Type", kind)
         self.send_header("x-info", info)
@@ -225,18 +244,10 @@ class FakeBrowser(BaseHTTPRequestHandler):
         pass
 
 
-def open_tab(page, url, fields=None, title=None):
-    """A new tab in a made-up browser, shown at once."""
-    host = url.split("/")[2].removeprefix("www.") if "//" in url else url
-    number = f"t{max(int(t['id'][1:]) for t in page['tabs']) + 1}"
-    if fields is not None:
-        tab = {"kind": "form", "title": title or "Apply", "fields": fields, "focus": 0}
-    elif any(site in host for site in ("linkedin", "naukri", "indeed", "glassdoor")):
-        tab = {"kind": "signin", "title": host, "fields": ["", ""], "focus": 0}
-    else:
-        tab = {"kind": "blank", "title": host}
-    page["tabs"] = [t for t in page["tabs"] if t["kind"] != "blank"][-3:] + [{**tab, "id": number, "url": url}]
-    page["at"] = number
+def answers_in(said):
+    """[(question, answer)] of "Put these in: Q: A; Q: A"."""
+    listed = re.search(r"into the open form[^:]*: ([^\n]*)", said)
+    return [tuple(pair.split(": ", 1)) for pair in listed[1].split("; ") if ": " in pair] if listed else []
 
 
 class Bot:
@@ -373,8 +384,8 @@ class Bot:
         site = re.match(r"sign me in to (\w+)", asked)
         if site:
             return [("ws browse open", 2), ("jh code", 3), ("ws browse type", 2)], lambda: self.sign_in(site[1])
-        if "browser" in asked or "fill" in asked:
-            return [("ws browse open", 2), ("ws browse form", 4)], lambda: self.fill(said)
+        if "browser" in asked or "fill" in asked or "open form" in asked:
+            return [("ws browse open", 1)], lambda: self.fill(said)
         if any(word in asked for word in ("resume", "summary", "weakest", "shorter", "cv")):
             return [("jh resume show", 2), ("jh claims check", 2)], self.tighten
         if "brief" in asked:
@@ -423,15 +434,43 @@ class Bot:
         form = json.loads(apply["body"])
         typed = re.search(r"not saved yet: ([^\n]*)\)$", said)
         typed = dict(pair.split(": ", 1) for pair in typed[1].split(" | ") if ": " in pair) if typed else {}
-        for field in form["fields"]:
-            field["a"] = typed.get(field["q"], field.get("a"))
-        page = FakeBrowser.people.setdefault(self.person, {"tabs": [{"id": "t1", "url": "about:blank", "title": "New tab", "kind": "blank"}], "at": "t1"})
-        shown = page["at"]
-        open_tab(page, form["url"], [(field["q"], field.get("a") or "") for field in form["fields"]], f"Apply: {apply['card']['job']['title']}")
-        page["bot"], page["at"] = page["at"], shown  # the bot works in its own tab; the app follows it there
-        empty = [field["q"] for field in form["fields"] if not field.get("a") and not field.get("optional")]
+        answers = {field["q"]: typed.get(field["q"], field.get("a")) or "" for field in form["fields"]}
+        answers |= {q: a for q, a in answers_in(said) if q in answers}
+        address = form["url"].partition("//")[2]
+        page = FakeBrowser.of(self.person)
+        there = {tab["id"]: tab["url"] for tab in FakeBrowser.chrome()}
+        tab = next((tab for tab in reversed(page["tabs"]) if there.get(tab, "").endswith(address)), None) or FakeBrowser.open(self.person, form["url"])
+        page["bot"], page["moved"] = tab, time.time()
+        time.sleep(1.2)
+        self.type_in(page, tab, answers)
+        if page["held"]:
+            return "You took the browser, so I stopped. Give it back when you like, and I go on from there."
+        empty = [q for q, a in answers.items() if not a and not next(field for field in form["fields"] if field["q"] == q).get("optional")]
         return (f"The form is open in your browser with your answers in. {'Still empty: ' + '; '.join(q.rstrip('?') for q in empty) + '. ' if empty else ''}"
-                f"I haven't submitted anything: that's yours. [See your browser](#/browser)")
+                f"I haven't submitted anything: that's yours.")
+
+    def type_in(self, page, tab, answers):
+        """Letter by letter, as fast as the real one; what stands in a box already stays."""
+        with cdp.Connection(f"ws://127.0.0.1:{CDP}/devtools/page/{tab}") as chrome:
+            look = lambda code: chrome.call("Runtime.evaluate", expression=code, returnByValue=True)["result"].get("value")  # noqa: E731
+            for n, q in enumerate(look("[...document.querySelectorAll('.field label')].map(l => l.innerText.replace(' *', ''))") or []):
+                if page["held"] or self.stopped:
+                    return
+                kind = look(f"(e => e.value ? '' : (e.scrollIntoView({{block:'center'}}), e.focus(), e.type))(document.getElementById('f{n}'))")
+                page["moved"] = time.time()
+                if kind == "file":
+                    node = chrome.call("Runtime.evaluate", expression=f"document.getElementById('f{n}')")["result"]["objectId"]
+                    chrome.call("DOM.setFileInputFiles", objectId=node, files=[str(TOP / "asha-verma-resume.pdf")])
+                elif kind == "select-one":
+                    look(f"document.getElementById('f{n}').value = {json.dumps(answers.get(q, ''))}")
+                elif kind:
+                    for letter in answers.get(q, ""):
+                        if page["held"] or self.stopped:
+                            return
+                        chrome.call("Input.insertText", text=letter)
+                        time.sleep(0.02)
+                time.sleep(0.35)
+            page["moved"] = time.time()
 
     def tighten(self):
         path = self.workspace / "profile" / "resume" / "main.json"
@@ -453,10 +492,13 @@ class Bot:
         if done:
             event = int(done[1])
             ledger.start(self.person, event)
-            page = FakeBrowser.people.setdefault(self.person, {"tabs": [{"id": "t1", "url": "about:blank", "title": "New tab", "kind": "blank"}], "at": "t1"})
-            open_tab(page, "https://www.example.com/messages")
-            page["bot"] = page["at"]
-            time.sleep(12)
+            page = FakeBrowser.of(self.person)
+            form = next((tab for tab, url in ((tab["id"], tab["url"].partition("//")[2]) for tab in FakeBrowser.chrome()) if tab in page["tabs"] and url in FakeBrowser.forms), None)
+            page["bot"], page["moved"] = form or FakeBrowser.open(self.person, "https://www.example.com/messages"), time.time()
+            if form:
+                time.sleep(2)
+                FakeBrowser.tell(form, "Runtime.evaluate", expression="document.querySelector('form').requestSubmit()")
+            time.sleep(4 if form else 12)
             page["bot"] = ""
             HUB.act(self.person, "done", {"id": event, "seen": "It stands last in the thread."})
             job = ledger.get(self.person, event)["target"].partition("job:")[2]
@@ -661,6 +703,7 @@ def application(person, workspace, job_id):
         {"q": "Full name", "a": me["name"], "from": "Your resume"}, {"q": "Email", "a": me.get("email", ""), "from": "Your resume"}, {"q": "Phone", "a": me.get("phone", ""), "from": "Your resume"},
         {"q": "Why this role?", "a": f"It is the work I already do, one step up, and {job['company']} seems to read what analysts send.", "from": "I wrote this", "long": True},
         {"q": "Notice period", "a": "" if job_id % 2 else "60 days", "from": "Your saved answers"}, {"q": "Can you start in Pune?", "a": "", "options": ["Yes", "No"]}, {"q": "Anything else?", "a": "", "optional": True}]}
+    FakeBrowser.forms[job["url"].partition("//")[2]] = {"title": f"Apply: {job['title']}", "fields": [*form["fields"][:3], {"q": "Resume", "file": True}, *form["fields"][3:]]}
     propose(person, workspace, "apply", f"job:{job_id}", f"Apply: {job['title']} at {job['company']}", json.dumps(form), "It fits what you want and closes soon.", {"job": job})
 
 
@@ -768,13 +811,14 @@ def main():
         (TOP / "bin" / name).chmod(0o755)
     (TOP / "linked.txt").write_text("Senior Reporting Analyst · Jalebi Analytics · Pune\nposted: " + stamp(days=2)[:10] + " · experience: 4-6 yrs · salary: ₹20-26 LPA\nskills: SQL, Power BI, Python\nurl: https://jobs.example/jalebi/reporting-analyst\n\n"
                                     + POSTING.format(title="Senior Reporting Analyst", company="Jalebi Analytics", team="sales", years=4))  # what any job link reads as, except .../locked and .../gone
+    (TOP / "asha-verma-resume.pdf").write_bytes(b"%PDF-1.4 made up")
     store.prepare()
     try:
         os.environ["ZAI_API_KEY"] = words.key_of("zai") or ""  # for pi, handed on in memory; nothing is copied
     except (OSError, KeyError):
         print("no model login on this computer: the bird can't write")
     if CHROME:
-        beside([CHROME, "--headless=new", f"--remote-debugging-port={CDP}", f"--user-data-dir={TOP / 'chrome'}", "--no-first-run", "--mute-audio", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        beside([CHROME, "--headless=new", f"--remote-debugging-port={CDP}", f"--user-data-dir={TOP / 'chrome'}", "--window-size=1280,860", f"--host-resolver-rules=MAP * 127.0.0.1:{FAKE_BROWSER}", "--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable", "--no-first-run", "--mute-audio", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", FAKE_BROWSER), FakeBrowser).serve_forever, daemon=True).start()
     HUB.deliver = lambda person, event, name, note: HUB.desk(person, "wake", {"id": name, "note": note})  # never the real program: it would go to the real LinkedIn
     threading.Thread(target=HUB.release, daemon=True).start()

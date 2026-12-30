@@ -1,0 +1,35 @@
+/* a form that is being filled in: the card in the chat, the line above the picture, the box the bird is in */
+.runhead { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.runhead .pg { flex: none; height: 52px; }
+.runhead b, .runhead .small { display: block; line-height: 1.35; overflow-wrap: anywhere; }
+.msg.run { width: 100%; }
+.msg.bot .runcard { display: grid; gap: 12px; }
+.runcard .row, #driver .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.ticks { display: flex; gap: 4px; }
+.ticks i { flex: 1; height: 5px; border-radius: 3px; background: var(--line); transition: background-color 0.2s; }
+.ticks .in { background: #2c8a57; }
+[data-dark] .ticks .in { background: #55b983; }
+.ticks .now { background: #ffb80f; }
+.runcard fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.runcard legend { padding: 0 0 6px; font-weight: 600; }
+.runcard .picks { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.runcard .picks .btn[aria-pressed="true"] { background: var(--ink); color: var(--page); }
+.runcard .picks input { flex: 1 1 130px; min-width: 0; }
+.oddin { margin: 0; padding-left: 18px; }
+.oddin li { margin: 0 0 4px; }
+
+#driver { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 18px; padding: 2px 4px; font-size: 0.9375rem; }
+#driver .runhead { flex: 1 1 260px; }
+#driver .btn { min-height: 42px; padding: 4px 14px; margin: 0; }
+.there { position: absolute; z-index: 2; border: 3px solid #e2574a; border-radius: 6px; pointer-events: none; transition: left 0.18s var(--snap), top 0.18s var(--snap), width 0.18s var(--snap), height 0.18s var(--snap); }
+.there[hidden] { display: none; }
+.there b { position: absolute; right: 6px; bottom: calc(100% + 5px); padding: 2px 9px; border: 2px solid #14264d; border-radius: 8px; background: #fffaf0; color: #14264d; font: 600 0.8125rem/1.4 var(--body); white-space: nowrap; }
+.there b[hidden] { display: none; }
+.there.low b { bottom: auto; top: calc(100% + 5px); }
+.browser:has(#driver .runhead) .bbar .go { display: none; }
+@media (max-width: 720px) {
+  .runcard .row .btn { flex: 1 1 auto; }
+  #driver .row { width: 100%; }
+  #driver .row .btn { flex: 1 1 auto; }
+}
+@media (prefers-reduced-motion: reduce) { .there, .ticks i { transition: none; } }

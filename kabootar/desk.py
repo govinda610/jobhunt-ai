@@ -28,6 +28,7 @@ from jh.timeutil import iso, utc_now
 from kabootar import asks, carry, company, interview, models, words, workspace
 from kabootar.gate import peer_user
 from kabootar.live import Live
+from kabootar.watch import Watch
 
 HOME = Path(os.environ["JH_HOME"]).resolve()
 BOT_DIR = HOME.parent
@@ -40,6 +41,8 @@ ADDING = {}  # link -> how far the job behind it is: {"step", "id", "known", "er
 LARGEST_FILE, LARGEST_ATTACHED = 12_000_000, 10_000_000  # Pots leaves a bigger attachment where it is
 APP = workspace.APP
 LIVE = None  # what the bot is writing right now; set by main()
+WATCH = None  # the person's browser, live; set by main() where there is one
+HANDED = {}  # what stood in the form when they took the browser over
 
 
 # ---------------------------------------------------------------- reading
@@ -207,6 +210,14 @@ def ws(path, body=None, timeout=60):
     return urllib.request.urlopen(ask, timeout=timeout)
 
 
+def tell_browser(body=None):
+    """Without a body it is only a look, which starts a browser that isn't running."""
+    try:
+        ws("/ui/api/signin", body, timeout=20).close()
+    except OSError as error:
+        print(f"browser: {error}", flush=True)
+
+
 def site_status():
     """{site: True (signed in), False (signed out, for certain), or None (nobody knows)}: a yes waits for a site that is False."""
     done = subprocess.run(["ws", "setup", '{"action":"status","group":"logins"}'], capture_output=True, text=True, timeout=60, check=False)
@@ -301,6 +312,20 @@ def tell_stuck(number, words_, task):
     wake({"id": f"stuck-{number}-{int(time.time())}", "note": f"[Kabootar app] Request {number}: {words_} The person has been told. Your part: {task}."})
 
 
+def hand_over(on):
+    """They took the browser over, or gave it back: then what they changed in the form meanwhile, as [{"q", "v"}]."""
+    try:
+        there = WATCH.filled()
+    except (OSError, ValueError, RuntimeError):  # no page, or it is just changing
+        there = {}
+    if on:
+        HANDED.clear()
+        HANDED.update(there)
+        return {}
+    WATCH.follow()
+    return {"changed": [{"q": q, "v": v} for q, v in there.items() if HANDED.get(q, "") != v][:20]}
+
+
 def site(asked):
     """The window on the person's browser: open a site or a web address, switch tabs, see it, click and type in it."""
     act = asked.get("act")
@@ -308,13 +333,22 @@ def site(asked):
         url = SITES[asked["site"]] if asked.get("site") else str(asked.get("url") or "")[:2000]
         if not re.fullmatch(r"https?://[^\s/]+\S*", url):
             raise UsageError("that isn't a web address")
+        before = {tab["id"] for tab in WATCH.tabs()} if WATCH and WATCH.page else None
         with ws("/ui/api/signin", {"type": "open", "url": url}):
-            return {}
+            pass
+        if before is not None:
+            WATCH.opened(before)
+        return {}
     if act == "hold":
-        SEEN.pop("driving", None)
-        with ws("/ui/api/signin", {"type": "hold", "on": bool(asked.get("on"))}):
-            return {}
+        on = bool(asked.get("on"))
+        with ws("/ui/api/signin", {"type": "hold", "on": on}):
+            SEEN.pop("driving", None)
+        return hand_over(on) if WATCH else {}
+    if act == "end":  # their Submit button, for them to press
+        return {"there": bool(WATCH and WATCH.page and WATCH.to_the_end())}
     if act == "tab":
+        if WATCH:
+            WATCH.pick(str(asked["id"])[:80])
         with ws("/ui/api/signin", {"type": "tab", "id": str(asked["id"])[:80]}):
             return {}
     if act == "check":
@@ -322,6 +356,8 @@ def site(asked):
         SEEN.pop("sites", None)
         return {"in": "ready" in done.stdout.lower() and "not ready" not in done.stdout.lower() and "[unknown]" not in done.stdout}
     if act in ("click", "text", "key", "scroll", "back", "close"):
+        if WATCH:
+            WATCH.stir()
         with ws("/ui/api/signin", {**{key: asked[key] for key in ("x", "y", "text", "key", "dy") if key in asked}, "type": act}):
             return {}
     try:
@@ -585,24 +621,26 @@ class Answer(BaseHTTPRequestHandler):
     def do_GET(self):
         folder, _, name = self.path.strip("/").partition("/")
         if folder == "live":
-            return self.stream()
+            return self.stream(LIVE.events())
+        if folder == "watch" and WATCH:
+            return self.stream(WATCH.events(pictures=name != "still"))
         self.work({"made": workspace.made, "look": look_picture, "sent": lambda name: workspace.sent_file(HOME, name), "resume": lambda name: workspace.resume_picture(HOME, name), "proof": lambda name: workspace.proof(HOME, name), "kept": lambda name: workspace.kept(BOT_DIR, unquote(name))}.get(folder), name)
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)
         self.work(ROUTES.get(self.path.strip("/")), json.loads(self.rfile.read(length) or b"{}"))
 
-    def stream(self):
-        """What the bot writes, while it writes it: one JSON object a line, an empty line now and then."""
+    def stream(self, events):
+        """Each thing as it happens: one JSON object a line, an empty line now and then."""
         if peer_user(self.request) not in (self.server.app_user, Path.home().name):
             return self.reply(403, {"error": "not for you"})
         self.send_response(200)
         self.end_headers()
         try:
-            for event in LIVE.events():
+            for event in events:
                 self.wfile.write(b"\n" if event is None else json.dumps(event, ensure_ascii=False).encode() + b"\n")
         except OSError:
-            pass  # the app was closed
+            events.close()  # the app was closed
 
     def work(self, do, asked):
         try:
@@ -690,9 +728,11 @@ def keep_ready():
 
 
 def main():
-    global LIVE
+    global LIVE, WATCH
     os.umask(0o077)
     LIVE = Live(BOT_DIR)
+    if os.environ.get("JH_CHROME_CDP") and os.environ.get("MCP_AUTH_TOKEN"):
+        WATCH = Watch(os.environ["JH_CHROME_CDP"], about=lambda: cached("driving", 0.6, driving), show=lambda tab: tell_browser({"type": "tab", "id": tab}), start=tell_browser)
     threading.Thread(target=tend_models, daemon=True).start()
     if os.environ.get("KABOOTAR_RELAY") == "1":
         threading.Thread(target=watch_browser, daemon=True).start()

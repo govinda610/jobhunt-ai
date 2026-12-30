@@ -402,27 +402,21 @@ const ZOOM = [1, 1.95, 2.9], // a form in the middle of a page fills a phone at 
 function enlarge(screen) {
   screen.classList.toggle("big", !!Site.big);
   screen.style.setProperty("--zoom", ZOOM[Site.big]);
-  const img = $("img", screen);
-  if (img && Site.big) screen.scrollLeft = (img.clientWidth - screen.clientWidth) / 2;
+  const pic = $(".pic", screen);
+  if (pic && Site.big) screen.scrollLeft = (pic.clientWidth - screen.clientWidth) / 2;
 }
+/* the picture on this page: as it moves (run.js), or one after the other where the server can't do that */
 async function watchSite() {
   clearTimeout(Site.timer);
-  const screen = $(".screen");
-  if (!screen) return;
+  followBrowser();
+  if (!$(".screen")) return;
+  if (Watch.page) paintBrowser(Watch.page); // the page around it was drawn anew
+  if (Watch.drawn && !$(".pic")) drawShot(Watch.drawn);
+  if (!Watch.none) return;
   try {
     const shot = await api("site", { act: "look" });
     if (!shot.picture) throw new Error(shot.error || "no picture");
-    let img = $("img", screen);
-    if (!img) {
-      screen.innerHTML = `<img alt="What your browser shows. Tap to click.">`;
-      img = $("img", screen);
-      img.onload = () => {
-        if (!Site.centred) enlarge(screen);
-        Site.centred = true;
-      };
-      Site.centred = false;
-    }
-    img.src = `data:image/jpeg;base64,${shot.picture}`;
+    drawShot(shot);
     Site.info = shot;
     paintBrowser(shot);
   } catch {

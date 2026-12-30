@@ -575,18 +575,18 @@ function askName(title, value, then) {
   };
 }
 document.addEventListener("click", (e) => {
-  const picture = e.target.closest(".screen img");
-  if (picture && Site.info) {
+  const picture = e.target.closest(".screen .pic");
+  if (picture && Watch.size) {
     const box = picture.getBoundingClientRect(),
-      x = ((e.clientX - box.left) / box.width) * Site.info.width,
-      y = ((e.clientY - box.top) / box.height) * Site.info.height;
+      x = ((e.clientX - box.left) / box.width) * Watch.size.width,
+      y = ((e.clientY - box.top) / box.height) * Watch.size.height;
     picture.animate([{ opacity: 0.6 }, { opacity: 1 }], 250);
     const direct = $("#driver") && matchMedia("(pointer: fine)").matches;
     if (direct)
       (sendTyped(), picture.closest(".screen").focus({ preventScroll: true })); // what is typed next goes to the box that was just clicked
     else if (SMALL()) $("#typing").animate([{ outline: "4px solid var(--need-line)" }, { outline: "4px solid transparent" }], 900);
     else $("#keys").focus();
-    return flushKeys().then(() => siteAct({ act: "click", x, y }));
+    return handOn().then(flushKeys).then(() => siteAct({ act: "click", x, y }));
   }
   if (e.target.closest(".split")) J.keys = Date.now();
   const button = e.target.closest("button, a");
