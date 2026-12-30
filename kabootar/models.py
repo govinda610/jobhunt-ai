@@ -183,7 +183,7 @@ def follow_routines(ask_bot, model):
     """Helpers that start by the clock name their model in the routine."""
     for routine in (ask_bot("GET", "/routines", None) or {}).get("routines", []):
         if routine.get("child") and routine.get("model") != model:
-            again = {"name": routine["name"], "child": routine["child"], "model": model, "cron": routine.get("cron"), "every": routine.get("every_ms"), "thinking": routine.get("thinking"), "timeout": routine.get("timeout_ms")}
+            again = {"name": routine["name"], "child": routine["child"], "model": model, "cron": routine.get("cron"), "every": routine.get("every_ms"), "thinking": routine.get("thinking")}  # no timeout: Pots reports one for helpers too, and refuses it back
             ask_bot("POST", "/routines/add", {key: value for key, value in again.items() if value is not None})
 
 

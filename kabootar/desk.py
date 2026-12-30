@@ -63,7 +63,10 @@ def ask_bot_itself(method, path, body=None, timeout=8):
             link.connect(str(BOT_DIR / "control.sock"))
             link.sendall(f"{method} {path} HTTP/1.0\r\nHost: bot\r\nContent-Type: application/json\r\nContent-Length: {len(content)}\r\n\r\n".encode() + content)
             answer = b"".join(iter(lambda: link.recv(65536), b""))
-        return json.loads(answer.split(b"\r\n\r\n", 1)[1])["result"]
+        said = json.loads(answer.split(b"\r\n\r\n", 1)[1])
+        if not said.get("ok", True):
+            print(f"pots: {method} {path}: {said.get('error')}", flush=True)
+        return said["result"]
     except (OSError, ValueError, KeyError, IndexError):
         return None
 

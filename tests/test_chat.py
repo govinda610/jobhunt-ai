@@ -86,13 +86,15 @@ class ModelTests(unittest.TestCase):
         (self.home / "profile" / "preferences.toml").write_text(prefs.TEMPLATE)
         self.bot = self.home.parent
         (self.bot / "bot.json").write_text(json.dumps({"model": "zai/glm-5.3-flash", "thinking": "low", "channels": []}))
-        self.routines, self.usd = [{"name": "prepare", "child": "x", "model": "old/one", "cron": "0 10 * * *"}, {"name": "backup", "run": "y"}], 0
+        self.routines, self.usd = [{"name": "prepare", "child": "x", "model": "old/one", "cron": "0 10 * * *", "timeout_ms": 600000}, {"name": "backup", "run": "y"}], 0
         patch = mock.patch.object(models, "count", side_effect=lambda home, bot: self.usd)
         patch.start()
         self.addCleanup(patch.stop)
 
     def pots(self, method, path, body):
         if method == "POST":
+            if "timeout" in body and "child" in body:
+                return None  # Pots: "--timeout is for --run"
             self.routines[0] = {**self.routines[0], **body}
         return {"routines": self.routines}
 
