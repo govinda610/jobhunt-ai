@@ -128,6 +128,7 @@ function meView(said) {
     ${KB.me.telegram ? `<label class="switch"><input type="checkbox" data-ring="tgring" ${KB.state.tgring ? "checked" : ""}><span><b>In Telegram too</b><br><span class="small soft">Off: Telegram gets everything without a sound once this app rings on a device of yours.</span></span></label>` : ""}
     <h2>What I may do without asking</h2><p class="soft">Everything is off until you turn it on. Money, posts and first messages always ask.</p>
     ${ALONE.map(([kind, label, why]) => `<label class="switch"><input type="checkbox" data-mode="${kind}" ${me.policy.modes[kind] === "auto" ? "checked" : ""}><span><b>${label}</b><br><span class="small soft">${why}</span></span></label>`).join("")}
+    <h2 id="agents">Your other agents</h2><div id="agentkeys">${agentKeys()}</div>
     ${signingIn(me)}${me.owner ? peopleView() : ""}
     <h2>The street</h2><label class="switch"><input type="checkbox" data-ring="still" ${KB.state.still ? "checked" : ""}><span><b>A quiet street</b><br><span class="small soft">No splashes, no chases, nobody handing over a car. People and traffic still pass.</span></span></label>
     <div class="row leave"><button class="btn" data-do="places">My city and the time of day</button><button class="btn" data-do="signout">Sign out</button></div></section></div>`;
@@ -355,6 +356,36 @@ const Push = {
   },
 };
 Push.look().catch(() => {});
+
+/* ---------- the person's other agents: Claude Code, Codex, Pi, Cursor ---------- */
+const agentKeys =
+  () => `<p class="soft">Claude Code, Codex, Cursor or a script can look things up here, add a job, or ask me something. They can't say yes for you: whatever goes out still waits for your tap.</p>
+  <ul class="rows">${KB.me.agents.map((one) => `<li class="it"><div><b>${esc(one.name)}</b> <span class="soft">${one.used ? `last here ${day(one.used)}` : "not been here yet"}</span></div><button class="btn" data-do="agentdrop" data-id="${one.id}">Take its key away</button></li>`).join("")}</ul>
+  <form id="newagent" class="q"><label for="agentname">Let another agent in</label><div class="row tight"><input type="text" id="agentname" placeholder="For example: Claude Code" autocomplete="off" maxlength="40"><button class="btn">Make a key</button></div></form>`;
+const copyLine = (label, id, words) =>
+  `<label for="${id}">${label}</label><div class="row tight"><input type="text" readonly id="${id}" value="${esc(words)}"><button class="btn" data-do="copyline" data-id="${id}">Copy</button></div>`;
+async function letAgentIn(name) {
+  const made = await api("agents/new", { name });
+  KB.me.agents = made.agents;
+  $("#agentkeys").innerHTML = agentKeys();
+  sheet(`<div class="stack q"><h2 id="sheet-title">A key for ${esc(made.agents.at(-1).name)}</h2><p>I show it only now. Whoever has it can read your job hunt, so it goes into that agent and nowhere else.</p>
+    ${copyLine("Claude Code: run this in a terminal", "ak-claude", `claude mcp add --transport http --scope user kabootar ${made.url} --header "Authorization: Bearer ${made.key}"`)}
+    ${copyLine("Others that speak MCP: this address", "ak-url", made.url)}${copyLine("With this header", "ak-head", `Authorization: Bearer ${made.key}`)}
+    ${copyLine("On a command line: kabootar login asks for the key", "ak-key", made.key)}
+    <div class="row"><button class="btn go" data-do="close">Done</button></div></div>`);
+}
+const AGENTS_DO = {
+  copyline: (d) =>
+    navigator.clipboard.writeText($(`#${d.id}`).value).then(
+      () => toast("Copied."),
+      () => $(`#${d.id}`).select(),
+    ),
+  agentdrop: (d) =>
+    api("agents/drop", { id: d.id }).then(
+      (left) => ((KB.me.agents = left.agents), ($("#agentkeys").innerHTML = agentKeys()), toast("Its key no longer opens anything.")),
+      (error) => toast(error.message),
+    ),
+};
 
 /* ---------- signing in, and the others on this server ---------- */
 function signingIn(me) {

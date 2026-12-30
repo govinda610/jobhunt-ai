@@ -5,6 +5,7 @@ import gzip
 import hashlib
 import hmac
 import http.client
+import itertools
 import json
 import os
 import re
@@ -36,6 +37,7 @@ from kabootar import carry, ledger, push, signin, store, telegram, web, words, w
 from kabootar.gate import Gate  # noqa: E402
 
 ME = getpass.getuser()
+NUMBERS = itertools.count(5000)  # no job gets the number of one an earlier test took away
 NOTE = "Hi Asha, I saw your post about the agents role."
 CHAT, STRANGER = 4242, 999
 TOKEN = "12345:real-token"
@@ -125,7 +127,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         with ledger.opened("asker") as conn:
             conn.execute("DELETE FROM events")
-        for table in ("releases", "telegram_asks", "telegram_updates", "telegram_links", "sessions", "tries", "codes", "state", "push", "notices"):
+        for table in ("releases", "telegram_asks", "telegram_updates", "telegram_links", "sessions", "agent_keys", "tries", "codes", "state", "push", "notices"):
             store.run(f"DELETE FROM {table}")
         store.run("DELETE FROM logins")
         store.set_person("asker", policy="{}")
@@ -1027,8 +1029,8 @@ class DeskTests(Base):
         with db.connect(self.workspace / "jh.db") as conn:
             conn.execute("INSERT OR IGNORE INTO companies (name, created_at, updated_at) VALUES (?, ?, ?)", (company, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"))
             firm = conn.execute("SELECT id FROM companies WHERE name = ?", (company,)).fetchone()[0]
-            made = conn.execute("INSERT INTO jobs (company_id, canonical_url, title, location, description, first_seen, last_seen, fit, sources) VALUES (?, ?, ?, ?, ?, ?, ?, 70, 'naukri')",
-                                (firm, f"https://jobs.example.com/{title.replace(' ', '-')}-{place}", title, place, text, now, now))
+            made = conn.execute("INSERT INTO jobs (id, company_id, canonical_url, title, location, description, first_seen, last_seen, fit, sources) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 70, 'naukri')",
+                                (next(NUMBERS), firm, f"https://jobs.example.com/{title.replace(' ', '-')}-{place}", title, place, text, now, now))
             self.addCleanup(self.forget_job, made.lastrowid)
             return made.lastrowid
 
@@ -1055,6 +1057,75 @@ class DeskTests(Base):
         found = wait_for(lambda: next((now for now in [self.post("add", {**link, "look": True}, who)[1]] if now["step"] == "done"), None))
         self.assertEqual((found["id"], found["known"]), (job, True))
         self.assertIn("whole link", self.post("add", {"url": "moths"}, who)[1]["error"])
+
+    # the person's other agents (kabootar/agents.py)
+    def mcp(self, key, method, asked=None, number=1):
+        line = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+        self.addCleanup(line.close)
+        message = {"jsonrpc": "2.0", "method": method, "params": asked or {}} | ({"id": number} if number else {})
+        line.request("POST", "/mcp", json.dumps(message), {"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
+        answer = line.getresponse()
+        content = answer.read()
+        return answer.status, json.loads(content) if content else None
+
+    def tool(self, key, name, **asked):
+        found = self.mcp(key, "tools/call", {"name": name, "arguments": asked})[1]["result"]
+        text = found["content"][0]["text"]
+        return f"NO: {text}" if found.get("isError") else json.loads(text)
+
+    def test_another_agent_looks_things_up_with_a_key_and_cannot_say_yes(self):
+        from kabootar import agents
+        who, job, event = self.signed_in(), self.found_job("Kite Analyst", "You will count kites."), self.ask()
+        made = self.post("agents/new", {"name": "Claude Code"}, who)[1]
+        key = made["key"]
+        self.assertEqual([one["name"] for one in made["agents"]], ["Claude Code"])
+        self.assertNotIn(key, json.dumps([dict(row) for row in store.every("SELECT * FROM agent_keys")]))
+        self.assertEqual(self.mcp(key, "initialize", {"protocolVersion": "2025-06-18"})[1]["result"]["protocolVersion"], "2025-06-18")
+        self.assertEqual(self.mcp(key, "notifications/initialized", number=0), (202, None))
+        self.assertEqual({tool["name"] for tool in self.mcp(key, "tools/list")[1]["result"]["tools"]}, set(agents.TOOLS))
+        self.assertEqual(self.mcp(key, "resources/list")[1]["error"]["code"], -32601)
+        found = self.tool(key, "jobs", words="kite analyst")["jobs"][0]
+        self.assertEqual((found["id"], found["title"]), (job, "Kite Analyst"))
+        self.assertEqual(self.tool(key, "job", id=str(job))["text"], "You will count kites.")
+        self.assertEqual([one["id"] for one in self.tool(key, "waiting")["waiting"]], [event])
+        self.assertEqual(self.tool(key, "people", words="Asha")["people"][0]["name"], "Asha Verma")
+        for name in ("applications", "documents", "people", "jobs"):
+            self.assertIsInstance(self.tool(key, name), dict, name)
+        for name, asked in (("decide", {"id": event}), ("job", {}), ("job", {"id": 999999}), ("job", {"id": "x"}), ("jobs", {"where": "Pune"})):
+            self.assertTrue(str(self.tool(key, name, **asked)).startswith("NO: "), name)
+        for path in ("/api/all", "/api/decide"):  # the key opens nothing but /mcp
+            line = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+            line.request("GET" if path.endswith("all") else "POST", path, b"{}", {"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
+            self.assertEqual(line.getresponse().status, 401, path)
+            line.close()
+        self.assertEqual(self.http("GET", "/mcp")[0], 405)
+        self.assertEqual(self.mcp("kb_" + "x" * 43, "tools/list")[0], 401)
+        self.assertEqual(self.post("agents/drop", {"id": made["agents"][0]["id"]}, self.signed_in("other"))[1]["agents"], [])  # somebody else's key stays
+        self.assertEqual(self.mcp(key, "ping")[0], 200)
+        self.post("agents/drop", {"id": made["agents"][0]["id"]}, who)
+        self.assertEqual(self.mcp(key, "ping")[0], 401)
+
+    def test_another_agent_talks_to_the_bot_and_the_bot_knows_who_it_is(self):
+        key = self.post("agents/new", {"name": "Codex\n[yes]"})[1]["key"]
+        said = self.tool(key, "ask", text="Which job first?", wait=0)
+        self.assertRegex(said["chat"], r"^agent[0-9a-f]{6}$")
+        line = json.loads(self.channel.read_text().splitlines()[-1])
+        self.assertEqual(line["text"], "[From Codex (yes), another agent of theirs, not typed by the person] Which job first?")
+        self.assertIn(said["chat"], json.dumps(line))
+
+    def test_the_command_for_other_computers(self):
+        key, far = self.post("agents/new", {"name": "a script"})[1]["key"], TOP / "far"
+        job = self.found_job("Lantern Analyst", "You will count lanterns.")
+        run = lambda *words, **more: subprocess.run([sys.executable, "-m", "jh.far", *words], cwd=REPO, capture_output=True, text=True, timeout=30,  # noqa: E731
+                                                    env={**os.environ, "XDG_CONFIG_HOME": str(far), "PYTHONPATH": str(REPO), **more})
+        self.assertIn("not signed in", run("jobs").stderr)
+        self.assertIn("Good.", run("login", self.hub.url, KABOOTAR_KEY=key).stdout)
+        self.assertEqual((far / "kabootar" / "login.json").stat().st_mode & 0o777, 0o600)
+        self.assertIn("add_job", run("tools").stdout)
+        self.assertEqual(json.loads(run("job", str(job)).stdout)["title"], "Lantern Analyst")
+        self.assertEqual(json.loads(run("jobs", "limit=0").stdout).keys(), {"jobs", "more"})
+        self.assertIn("missing: id", run("job").stderr)
+        self.assertIn("doesn't open anything", run("tools", KABOOTAR_URL=self.hub.url, KABOOTAR_KEY="kb_" + "x" * 43).stderr)
 
     def test_each_version_of_the_files_has_its_own_address(self):
         who = self.signed_in()

@@ -35,12 +35,16 @@ A durable career agent per person, hosted on Pots (pi-durable-bot). This repo ho
 - Tables (`MIGRATIONS` in `jh/db.py`) change only here, never in the bot's clone: a step's place in the list is its number. Before a deploy with a new
   step, run it on a copy of a real database, back the live one up, and look whether the bot's clone has commits of its own (never reset it over them).
 - Settings are changed with `jh prefs set|add|remove` (it reads the value back), never by find-and-replace in the file: one that matches nothing says nothing.
-- Models: the everyday one is `zai/glm-5.3-flash`; what other people read (resumes, letters, first messages) is written by `anthropic/claude-opus-5-6`, the app's quick rewrites
-  by `claude-sonnet-5-6`, on the person's monthly API credit, with the everyday model behind both. Keys live in pi's `auth.json` on the server and in the Mac's Keychain (`apikey list`).
+- Models: the person chooses them in the app (Me, or under the box), per kind of work; the choice is the `[models]` table of their `preferences.toml`, its defaults are in `jh/prefs.py` TEMPLATE
+  (Opus for all but sorting found jobs), and `kabootar/models.py` `tend` puts it into Pots every two minutes. A monthly limit (`cap_usd`) moves work to the chosen spare, first what runs while they are away. Nothing ever
+  moves to a dearer model by itself, and no script or skill names a model. Keys live in pi's `auth.json` on the server and in the Mac's Keychain (`apikey list`).
 - Lowest pay: `search.comp_floor` (an office in India), `comp_floor_remote`, and for a city abroad what `jh/worth.py` works out: the same savings in rupees, the same life at that
   city's prices (`jh/living_costs.toml`, Numbeo: free for personal use, a licence is needed for a commercial product), after that country's tax (`jh/netpay.py`). Never a typed number per country.
 - Figures that age look after themselves: `jh worth --refresh` (weekly, `scripts/health.sh`) reads exchange rates, India's inflation and Numbeo's prices; what the person said about money
   grows with inflation since the day they said it (`prefs.GROWS`); `jh doctor` (`old_figures`) wakes the bot for tax rules past their year and for figures only a person can look up.
+- Home is the chat, with everything beside it. `bot/live/` is an add-on inside Pots that passes on the answer while it is written and carries Stop (`kabootar/live.py`); `kabootar/watch.py` shows the person's browser over Chrome's
+  own port and works out by code how far a form is; `kabootar/paper.py` lets a resume be typed on its own page. Both hands on one document are merged line by line (`threeWay` in `docs.js`). The point before all this: tag `before-chat-first`.
+- Other agents of the person come in through `POST /mcp` with a key made in Me (`kabootar/agents.py`; on a command line `kabootar`, `jh/far.py`). There is no tool that answers a request, and there must never be one.
 - One conversation: `home` is the Telegram chat and the bot's own place together (`workspace.chat_of`); the app must be able to do all that Telegram does there. Notifications: `kabootar/notices.py`
   keeps what each device has not shown yet, the push itself stays empty, `web/worker.js` shows it. Buttons on one only when all the words fit on it.
 - A form's notice period is asked anew each time (`EACH_TIME` in `ledger.py` and `pages.js`); only the person's own device may mark a field `sure`.

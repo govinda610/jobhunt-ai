@@ -23,6 +23,8 @@ BEST, SPARE = USUAL["chat"], USUAL["spare"]
 THINKING = ("low", "medium", "high")
 FIRST_TO_SAVE = ("work", "sort")  # these change to the spare model at SAVE_AT of the month's money, the others only when it is gone
 SAVE_AT = 0.7
+LONG_PAGE = 100_000  # tokens of the bot's conversation: a model paid by use reads them all again at every step, and at 40 times the price after an hour's pause
+QUIET = 600  # seconds since the last message before it is asked to turn the page
 TRY_AGAIN = 3600  # seconds until a model that did not answer is tried again
 PLANS = ("zai", "qwen-token-plan-individual", "minimax", "kimi-coding", "antigravity", "agy", "claude-bridge", "openai-codex")  # paid by the month, whatever is used
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -146,7 +148,26 @@ def tend(home, bot_dir, ask_bot, stuck):
         keep(home, {**found, "spare": away})
     put_in_place(bot_dir, now(home, "chat"), use["thinking"])
     follow_routines(ask_bot, now(home, "work"))
+    shorten(bot_dir, ask_bot)
     return news(use, before, away, usd)
+
+
+def shorten(bot_dir, ask_bot):
+    """A long page is turned: the bot writes its notes and begins a fresh one; its log and memory stay. Pots itself would wait until the model can't hold more."""
+    if in_place(bot_dir).split("/")[0] in PLANS or (ask_bot("GET", "/status", None) or {"busy": True}).get("busy"):
+        return
+    used = (ask_bot("GET", "/context", None) or {}).get("used", 0)
+    if used < LONG_PAGE or time.time() * 1000 - last_word(bot_dir) < QUIET * 1000:
+        return
+    ask_bot("POST", "/wake", {"from": "kabootar", "id": f"long-page-{int(time.time() // TRY_AGAIN)}", "note":  # the same name within an hour is one wake
+            f"Housekeeping, nothing for the person: your page has about {used // 1000},000 tokens and every step reads all of it, at their cost. Turn the page now. First bring notes.md up to date: "
+            "what is open and true now, whom you wait for, what you promised (short; leave out what is over or stands in jh). What must last goes into memory. "
+            "Then pots turn-page with a short note to yourself. Don't write to the person about it."})
+
+
+def last_word(bot_dir):
+    rows = workspace.ask_log(bot_dir, "SELECT MAX(at) AS at FROM gw_events")
+    return rows[0]["at"] or 0 if rows else 0
 
 
 def news(use, before, away, usd):

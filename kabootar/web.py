@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
-from kabootar import ledger, notices, push, signin, store
+from kabootar import agents, ledger, notices, push, signin, store
 from kabootar.hub import DeskError
 from kabootar.telegram import verify_app
 
@@ -155,6 +155,8 @@ class Web(BaseHTTPRequestHandler):
     def get(self):
         parts = urlsplit(self.path)
         path, query = parts.path, {key: values[0] for key, values in parse_qs(parts.query).items()}
+        if path == "/mcp":  # nothing is ever sent to an agent unasked, and it has no session here
+            return self.reply(405, b"", "text/plain", Allow="POST")
         if path == "/":
             return self.page("app.html" if signin.session(self.cookie("kb")) else "in.html")
         if re.fullmatch(r"/(join/[\w-]+|in)", path):
@@ -365,7 +367,7 @@ class Web(BaseHTTPRequestHandler):
         row = store.person(person)
         mine = {"me": {"id": person, "name": row["name"], "owner": bool(row["owner"]), "state": row["state"], "problem": row["problem"], "csrf": session["csrf"],
                        "logins": [{"kind": login["kind"], "label": login["label"]} for login in store.every("SELECT kind, label FROM logins WHERE person = ?", person)],
-                       "telegram": bool(store.one("SELECT 1 FROM telegram_links WHERE person = ? AND chat IS NOT NULL", person)), "policy": ledger.policy(person), "notes": ledger.notes(person)},
+                       "telegram": bool(store.one("SELECT 1 FROM telegram_links WHERE person = ? AND chat IS NOT NULL", person)), "policy": ledger.policy(person), "notes": ledger.notes(person), "agents": agents.keys(person)},
                 "build": build(), "state": store.get_state(person), "push": push.public_key(), "ways": {"google": bool(signin.google_client()), "telegram": self.hub.telegram.name if self.hub.telegram else None}}
         if row["owner"]:
             mine["people"] = [{"id": other["id"], "name": other["name"], "state": other["state"]} for other in store.people() if other["id"] != person]
@@ -416,12 +418,22 @@ class Web(BaseHTTPRequestHandler):
             self.close_connection = True
             return self.go("/#/shared")
         asked = self.body()
+        if path == "/mcp":
+            return self.for_agent(asked)
         if self.open_door(path, asked) is not False:
             return
         session = self.session()
         if not secrets.compare_digest(self.headers.get("X-Kabootar") or "", session["csrf"]):
             raise Refuse(403, "This page is old. Reload it.")
         self.json(self.api_post(path, asked, session["person"]) or {"ok": True})
+
+    def for_agent(self, message):
+        """Another agent of the person, with the key they gave it. Its visits don't count as theirs."""
+        key = agents.owner(self.headers.get("Authorization"))
+        if key is None:
+            return self.reply(401, b'{"error": "no such key"}', "application/json", WWW_Authenticate="Bearer")
+        said = agents.answer(self.hub, key, message)
+        self.json(said) if said else self.reply(202, b"", "text/plain")
 
     def api_post(self, path, asked, person):
         hub = self.hub
@@ -486,6 +498,11 @@ class Web(BaseHTTPRequestHandler):
             return self.give_cookie("kb", "", 0)
         if path == "signout/others":
             return signin.end_sessions(person, but=self.cookie("kb"))
+        if path == "agents/new":
+            return {"key": agents.make_key(person, str(asked.get("name") or "")), "url": f"{hub.url}/mcp", "agents": agents.keys(person)}
+        if path == "agents/drop":
+            agents.drop_key(person, str(asked["id"]))
+            return {"agents": agents.keys(person)}
         if path == "invite":
             if not store.person(person)["owner"]:
                 raise Refuse(403, "Only the owner can invite people.")

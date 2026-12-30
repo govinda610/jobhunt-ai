@@ -48,7 +48,7 @@ the network keeps growing when no job is open.
 | D13 | Writing must sound like the user. |
 | D14 | Company intel matters (reviews, culture, interview process by role, pay). No question bank. |
 | D15 | Subagents on the cheapest flash models of the newest generation. |
-| D16 | Models: default `zai/glm-5.3-flash`; the bot may use any provider the user has configured in pi (Pots uses pi's model layer and `~/.pi/agent` logins). Locally that is zai, the Qwen token plan, MiniMax, claude-bridge, Antigravity; deployed, the same coding plans and API keys. |
+| D16 | Models (since 30 Dec 2026): the person chooses provider and model per kind of work in the app; Opus by default, a monthly limit, and a spare it falls back to (§16a). |
 | D17 | Target both roles and companies, chosen at onboarding; the agent also surfaces companies and dream roles the user didn't know about. |
 | D18 | Companies are the hub: a sixth `jh` table, and a living dossier per company (open roles, people map, hiring signals, intel, status). |
 | D19 | Referrals: warm first, but cold referrals from strangers are a real tier, not skipped. Follow-up after 3 days, not 5. |
@@ -642,12 +642,10 @@ Lightsail is full) and never depend on the user's machines being on or the user 
 ### 16a. Models
 
 The bot uses whatever providers the user has configured in pi; Pots reads pi's model layer and logins
-(`~/.pi/agent`). Default model: `zai/glm-5.3-flash`. Suggested split, all changeable in `bot.json`:
-- main bot: `zai/glm-5.3-flash` (default; step up to `zai/glm-5.3` for heavier sessions if wanted)
-- background children (scan triage, verify, health, people search): `zai/glm-5.3-flash`
-- reviewer child for outgoing drafts: a different family, e.g. `minimax/MiniMax-M3.1-Flash`
-- fallback order when a plan's quota runs out: Qwen token plan -> MiniMax -> Antigravity
-- claude-bridge only for rare hard calls the user asks for.
+(`~/.pi/agent`). Which one does what is the person's choice in the app, kept as `[models]` in `preferences.toml` and carried out by
+`kabootar/models.py`: `chat` (the bot itself), `write` (letters, resumes), `quick` (small rewrites), `work` (helpers that start by the clock),
+all Opus by default; `sort` (hundreds of small judgements a day) stays on a flat-rate plan; `spare` takes over when a model doesn't answer or the
+month's money (`cap_usd`) is used: work done while they are away moves at 70% of it, their talks and letters only at the limit. Never to a dearer one by itself.
 Verified with Pots 0.9.7 installed (2026-12-17): `pots login --list` shows zai (incl. `zai/glm-5.3-flash`), the
 Qwen token plan, MiniMax, Kimi, Groq, OpenAI, xAI and llama.cpp from pi's logins. Pi-extension providers are not
 inherited: they load only from `"extensions"` in `$POTS_HOME/settings.json` (`npm:pi-claude-bridge` for Claude);
@@ -692,7 +690,7 @@ plus custom pages the agent writes for one-off needs (a relocation comparison, a
 (approve, choose, comment) wake the bot immediately.
 
 **Now also: the app, Kabootar** (`kabootar/`, 2026-12-27). A pigeon carries your letters, and nothing flies without your yes. Installable
-on phone, tablet and laptop. Pages: Today, Jobs, Applied (every application: what needs the person first, then by stage; on a phone it opens from Today), People (each with a page of their own), a page for each company (`company.py`: the card, ratings, pay, people, jobs; Follow and Never show me set its tier), a page for each interview (`interview.py`: the brief, then "How did it go?"), the offers side by side with present pay (`offers.js`), the week in numbers (`week.js`; from Today on Sundays, from Applications always) with the weekly review's one or two proposals, Approve (an application says beside the button when a fact in its resume isn't in the usual one, and shows old and new: `changes.js`), Documents, Chat (the same conversation as Telegram), settings. Everything the bot
+on phone, tablet and laptop. Since 30 Dec 2026 Home is the chat itself: the answer as it is written, what needs the person, the live browser beside it (take over, give back, submit), and resumes typed on their own page. Pages: Home, Jobs, Applied (every application: what needs the person first, then by stage; on a phone it opens from Today), People (each with a page of their own), a page for each company (`company.py`: the card, ratings, pay, people, jobs; Follow and Never show me set its tier), a page for each interview (`interview.py`: the brief, then "How did it go?"), the offers side by side with present pay (`offers.js`), the week in numbers (`week.js`; from Today on Sundays, from Applications always) with the weekly review's one or two proposals, Approve (an application says beside the button when a fact in its resume isn't in the usual one, and shows old and new: `changes.js`), Documents, Chat (the same conversation as Telegram), settings. Everything the bot
 wrote can be corrected where it is shown. Sign-in: email and password, Google, Telegram; people come in by invite, and their account, browser
 and bot are made by `deploy/person.sh` in under a minute. The first visit is six questions, saved as they are answered.
 - `kabootar/` runs as its own Unix user: `web.py` (pages, API), `ledger.py` (approvals), `gate.py` (the bots' socket), `telegram.py`,
@@ -700,6 +698,10 @@ and bot are made by `deploy/person.sh` in under a minute. The first visit is six
 - Standard library only, like `jh`. The page is plain JavaScript without a build step.
 - `python3 -m kabootar.demo` runs all of it on a laptop with made-up people: use it for every change and every review. Deployment: `deploy/README.md`.
 - Not built yet: the optional view two people share, and letting two bots talk.
+
+**Other agents** (since 30 Dec 2026): Claude Code, Codex, Cursor or a script reach Kabootar at `POST /mcp` (plain JSON-RPC, no session) or with the
+command `kabootar`, each with a key of its own from Me. They look up jobs, people, applications, documents and what waits, add a job, and talk to the bot
+(`ask`, in a chat the person sees). Answering a request is no tool: a yes stays the person's. claude.ai's own connectors need OAuth and don't work yet.
 
 ## 18. What makes it better than what exists
 

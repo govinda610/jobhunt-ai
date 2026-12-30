@@ -87,6 +87,7 @@ class ModelTests(unittest.TestCase):
         self.bot = self.home.parent
         (self.bot / "bot.json").write_text(json.dumps({"model": "zai/glm-5.3-flash", "thinking": "low", "channels": []}))
         self.routines, self.usd = [{"name": "prepare", "child": "x", "model": "old/one", "cron": "0 10 * * *", "timeout_ms": 600000}, {"name": "backup", "run": "y"}], 0
+        self.busy, self.used, self.woken = False, 40_000, []
         patch = mock.patch.object(models, "count", side_effect=lambda home, bot: self.usd)
         patch.start()
         self.addCleanup(patch.stop)
@@ -95,7 +96,12 @@ class ModelTests(unittest.TestCase):
         if method == "POST":
             if "timeout" in body and "child" in body:
                 return None  # Pots: "--timeout is for --run"
+            if path == "/wake":
+                self.woken.append(body)
+                return {}
             self.routines[0] = {**self.routines[0], **body}
+        if path in ("/status", "/context"):
+            return {"busy": self.busy, "used": self.used}
         return {"routines": self.routines}
 
     def tend(self, stuck=None):
@@ -108,6 +114,20 @@ class ModelTests(unittest.TestCase):
         self.assertEqual((bot["model"], bot["thinking"], bot["channels"]), ("zai/glm-5.3", "high", []))
         self.assertEqual((self.routines[0]["model"], self.routines[0]["cron"]), (models.BEST, "0 10 * * *"))
         self.assertIn("# which model does what", (self.home / "profile" / "preferences.toml").read_text())
+
+    def test_a_long_page_is_turned_when_it_costs_and_nobody_is_talking(self):
+        self.tend()
+        self.assertEqual(self.woken, [])
+        self.used = 420_000
+        for busy, last, wanted in ((True, 0, 0), (False, time.time() * 1000, 0), (False, 0, 1)):
+            self.busy = busy
+            with mock.patch.object(models, "last_word", return_value=last):
+                self.tend()
+            self.assertEqual(len(self.woken), wanted)
+        self.assertIn("420,000 tokens", self.woken[0]["note"])
+        models.choose(self.home, {"chat": "zai/glm-5.3"})  # paid by the month: Pots' own limit is enough
+        self.tend()
+        self.assertEqual(len(self.woken), 1)
 
     def test_nonsense_is_refused(self):
         for wrong in ({"chat": "a b"}, {"thinking": "wild"}, {"cap_usd": -1}, {"colour": "red"}):

@@ -7,6 +7,20 @@ Telegram. Nothing goes out in your name until you have read it and said yes.
 **Try it with made-up people:** `python3 -m kabootar.demo`. The plan is [`PLAN.md`](PLAN.md); running it on a server is
 [`deploy/README.md`](deploy/README.md).
 
+## From other agents
+
+In the app: Me, **Your other agents**, make a key. Then Claude Code (`claude mcp add --transport http kabootar https://HOST/mcp --header "Authorization: Bearer KEY"`),
+anything else that speaks MCP, or a terminal:
+
+```
+uv tool install git+https://github.com/govinda610/jobhunt-ai   # brings `kabootar`
+kabootar login https://HOST
+kabootar jobs words="data analyst" limit=5
+kabootar ask "Which of these should I apply to first?"
+```
+
+They can look things up, add a job and ask the bot for work. They can't say yes: whatever goes out still waits for you.
+
 ## How it is built
 
 - **Host:** [Pots](https://github.com/Crokily/pi-durable-bot) on [Pi Durable](https://docs.earendil.com/pi/latest/durable):

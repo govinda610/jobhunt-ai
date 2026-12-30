@@ -40,6 +40,13 @@ CREATE TABLE IF NOT EXISTS sessions (
     created_at REAL NOT NULL,
     seen_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS agent_keys ( -- the person's other agents (kabootar/agents.py)
+    key_hash TEXT PRIMARY KEY,        -- the key itself is shown once and never stored
+    person TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    used_at REAL
+);
 CREATE TABLE IF NOT EXISTS codes (    -- everything that works once and for a while: invites, sign-in links, OAuth states
     code_hash TEXT PRIMARY KEY,
     kind TEXT NOT NULL,

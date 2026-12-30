@@ -9,6 +9,7 @@ Events, one JSON object a line:
   {"at": "news", "n": NUMBER}           something was written in the log: the app reads it (`chat`)"""
 
 import json
+import os
 import queue
 import shutil
 import socket
@@ -136,7 +137,8 @@ class Live:
         reached = self.say_to_bot({"do": "stop"})
         helpers = call("POST", "/children/stop", {"all": True, "by": "the person, in the app"})
         if shutil.which("systemctl"):
-            subprocess.run(["systemctl", "--user", "stop", "--no-block", f"pots-*-{self.bot_dir.name}-*.scope"], capture_output=True, timeout=15, check=False)
+            subprocess.run(["systemctl", "--user", "stop", "--no-block", f"pots-*-{self.bot_dir.name}-*.scope"], capture_output=True, timeout=15, check=False,
+                           env={"XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}", **os.environ})  # a service of the system isn't told where the person's own systemd is
         return {"stopped": reached, "helpers": 0 if "No children" in str(helpers) else str(helpers).count("Stopped ")}
 
     def go(self):

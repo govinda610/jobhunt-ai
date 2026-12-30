@@ -10,6 +10,7 @@ dependencies = []
 
 [project.scripts]
 jh = "jh.cli:main"
+kabootar = "jh.far:main"
 
 [tool.setuptools]
 packages = ["jh"]

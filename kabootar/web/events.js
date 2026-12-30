@@ -301,6 +301,7 @@ const DO = {
   ...CHANGES_DO,
   ...CARDS_DO,
   ...HOME_DO,
+  ...AGENTS_DO,
   night: () => (City.sky(City.dark ? "day" : "night"), nav()),
   places,
   find,
@@ -827,6 +828,7 @@ const SUBMIT = {
   },
   typing: () => flushKeys(),
   invite: () => invite({ name: $("#who").value.trim() }, $("#who").value.trim() || "someone new"),
+  newagent: () => letAgentIn($("#agentname").value.trim()).catch((error) => toast(error.message)),
   async password() {
     $("#pwsay").textContent = "";
     try {
