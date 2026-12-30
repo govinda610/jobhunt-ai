@@ -37,10 +37,13 @@ READ_FORM = r"""(() => {
     return own && !/^(attach|upload|select\.*|choose file|drop.*)$/i.test(own) ? own : around || own || clean(e.placeholder) || e.name || "";
   };
   const must = (e, q) => e.required || e.getAttribute("aria-required") === "true" || /[*✱]\s*$/.test((words(e.labels?.[0]) || e.closest(AROUND)?.querySelector("legend,label")?.innerText || "").trim()) || /\(required\)/i.test(q);
+  /* a password or a code: only that something stands there. A box that was a password once stays one, also when it shows its letters. */
+  const hush = globalThis.hush ??= new WeakSet();
+  const secret = (e) => { if (e.type === "password" || /one-time-code|cc-|password/.test(e.autocomplete || "") || /passw|passcode|one.?time|\botp\b|\bpin\b|\bcvv\b|(verification|security|access|login|confirmation|sms).{0,12}code|captcha|card number/i.test(named(e) + " " + e.name + " " + e.id)) hush.add(e); return hush.has(e); };
   const value = (e) => {
     if (e.type === "file") return [...e.files].map((f) => f.name).join(", ") || clean(e.closest(AROUND)?.innerText.match(/[\w ().-]+\.(pdf|docx?)\b/i)?.[0]);
     if (e.tagName === "SELECT") return e.selectedIndex > 0 || e.value ? clean(e.selectedOptions[0]?.text) : "";
-    if (e.type === "password" || /one-time-code/.test(e.autocomplete)) return e.value ? "filled" : "";
+    if (secret(e)) return e.value ? "filled" : "";
     if (e.value) return e.value.slice(0, 4000);
     if (e.isContentEditable) return e.innerText.trim().slice(0, 4000);
     if (e.getAttribute("role") === "combobox" || e.getAttribute("aria-haspopup") === "listbox") return clean(e.closest('[class*="control"],[class*="select"]')?.querySelector('[class*="singleValue"],[class*="single-value"],[class*="multiValue"]')?.innerText) || (e.tagName === "BUTTON" ? clean(e.innerText).replace(/^select one$/i, "") : "");
@@ -53,7 +56,7 @@ READ_FORM = r"""(() => {
     const q = named(e), key = tick ? "tick " + (e.name || q) : e, had = fields.get(key);
     const v = tick ? (e.checked ? clean(words(e.labels?.[0])) || "yes" : "") : value(e);
     if (had) { had.v = [had.v, v].filter(Boolean).join(", "); had.must ||= must(e, q); }
-    else fields.set(key, { q, v, must: must(e, q) || e.type === "radio" && must(e.closest(AROUND) || e, q), kind: tick ? e.type : e.type === "file" ? "file" : e.tagName === "TEXTAREA" ? "long" : "text" });
+    else fields.set(key, { q, v, must: must(e, q) || e.type === "radio" && must(e.closest(AROUND) || e, q), kind: secret(e) ? "secret" : tick ? e.type : e.type === "file" ? "file" : e.tagName === "TEXTAREA" ? "long" : "text" });
   }
   let at = document.activeElement;
   while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
@@ -142,16 +145,24 @@ class Watch:
                 if not tab:
                     raise OSError("no tab is open")
                 self.watch(tab)
-            except (OSError, ValueError, KeyError, RuntimeError) as error:  # the tab was closed, or Chrome starts again
+            except Exception as error:  # noqa: BLE001 - the tab was closed, or Chrome starts again; whatever it is, the next look is a new one
+                if not isinstance(error, (OSError, ValueError, KeyError, RuntimeError)):
+                    print(f"watch: {error!r}", flush=True)
                 if not self.reachable():
                     self.tell({"at": "none", "why": str(error)[:200]})
-                    self.start()
+                    self.wake_chrome()
                 time.sleep(1)
+
+    def wake_chrome(self):
+        try:
+            self.start()
+        except Exception as error:  # noqa: BLE001 - tried again in a second
+            print(f"watch: Chrome doesn't start: {error!r}", flush=True)
 
     def reachable(self):
         try:
             return bool(self.tabs())
-        except (OSError, ValueError):
+        except Exception:  # noqa: BLE001
             return False
 
     def watch(self, tab):
@@ -222,12 +233,13 @@ class Watch:
         new = [tab["id"] for tab in self.tabs() if tab["id"] not in before]
         self.wanted = new[0] if new else self.wanted
 
-    def filled(self):
-        """{question: what stands there} on the page that is shown now, read afresh; {} without a page."""
-        if not self.page or self.page["at"] != "page":
-            return {}
-        with cdp.Connection(f"ws://{self.endpoint.partition('//')[2]}/devtools/page/{self.page['tab']}") as chrome:
-            return {field["q"]: field["v"] for field in Page(chrome).form()["fields"]}
+    def filled(self, tab):
+        """(address, {question: what stands there}) of a tab, read afresh. Passwords and codes are left out."""
+        url = next((one["url"] for one in self.tabs() if one["id"] == tab), "")
+        if not url:
+            return "", {}
+        with cdp.Connection(f"ws://{self.endpoint.partition('//')[2]}/devtools/page/{tab}") as chrome:
+            return url, {field["q"]: field["v"] for field in Page(chrome).form()["fields"] if field["kind"] != "secret"}
 
     def to_the_end(self):
         """Their Submit button comes into view, for them to press."""

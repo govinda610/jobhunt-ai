@@ -44,6 +44,8 @@ class Live:
                         self.heard(json.loads(line))
             except (OSError, ValueError):
                 pass
+            except Exception as error:  # noqa: BLE001 - the bot's records are busy, say: this line goes on
+                print(f"live: {error!r}", flush=True)
             self.link = None
             if self.now:  # the bot went away in the middle of it
                 self.tell({"at": "end", "stopped": False})

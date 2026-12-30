@@ -314,16 +314,19 @@ def tell_stuck(number, words_, task):
 
 def hand_over(on):
     """They took the browser over, or gave it back: then what they changed in the form meanwhile, as [{"q", "v"}]."""
+    tab = HANDED.get("tab") if not on else (driving() or {}).get("bot")
     try:
-        there = WATCH.filled()
+        url, there = WATCH.filled(tab) if tab else ("", {})
     except (OSError, ValueError, RuntimeError):  # no page, or it is just changing
-        there = {}
+        url, there = "", {}
     if on:
         HANDED.clear()
-        HANDED.update(there)
+        HANDED.update(tab=tab, url=url, fields=there)
         return {}
     WATCH.follow()
-    return {"changed": [{"q": q, "v": v} for q, v in there.items() if HANDED.get(q, "") != v][:20]}
+    if not url or url != HANDED.get("url"):  # another page than the one the bot had filled in: nobody can tell who typed what
+        return {"changed": []}
+    return {"changed": [{"q": q, "v": v} for q, v in there.items() if HANDED["fields"].get(q, "") != v][:20]}
 
 
 def site(asked):
@@ -494,6 +497,8 @@ FIRST_DAY = ("The person just finished the first questions in the app. Their CV 
 def wake(asked):
     """A word from the app to the bot, in its own channel: a bot that is busy hears it while it works, one that is down when it is
     back. It is written as from "kabootar", so the conversation does not show it as the person's words (workspace.talk)."""
+    if str(asked["id"]).startswith("yes-"):
+        LIVE.go()  # they said yes after a Stop: this must not be ended by it
     write_line(APP, str(asked["note"])[:6000], str(asked["id"]), asked.get("chat"))
     return {}
 
@@ -580,7 +585,7 @@ def locked(work):
 
 
 ROUTES = {
-    "add": add, "stop": stop, "models": which_models,
+    "go": lambda asked: LIVE.go() or {}, "add": add, "stop": stop, "models": which_models,
     "data": data, "chat": chat, "say": say, "status": status, "site": site, "upload": upload, "begin": begin, "wake": wake, "google": google, "telegram": telegram,
     "attach": attach, "history": lambda asked: {"said": workspace.talk(BOT_DIR, chat=str(asked["chat"]), before=asked.get("before"), limit=60)},
     "resumes": lambda asked: workspace.resumes(HOME), "doc/open": lambda asked: {"id": str(asked["id"]), "kind": "resume", **workspace.read_doc(HOME, str(asked["id"]))},

@@ -170,7 +170,7 @@ function paintBrowser(shot) {
   }
   const form = $(".bbar [data-do=openform]");
   if (form) {
-    const there = barePath(shot.url).startsWith(barePath(form.dataset.url)) || (app && openForm()?.app === app);
+    const there = samePosting(shot.url, form.dataset.url) || (app && openForm()?.app === app);
     form.hidden = there; // it is open already
     if (!there && !botBrowses() && !Browse.opened.has(form.dataset.url)) {
       Browse.opened.add(form.dataset.url); // once: after that the person may go where they like

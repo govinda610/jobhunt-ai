@@ -32,7 +32,8 @@ place of its own, `terminal:#dm-ACCOUNT--ID`, and `terminal:#dm-ACCOUNT` is wher
   so no list of the answers, one line is enough ("Filled in. Two things only you know."). Then:
   - "Put these into the open form": only those fields, then read the page back.
   - "The browser is yours again. I changed A to B": their value is right and stays. Never type over a field they changed. Go on from the page as it is.
-  - They may press Submit themselves. When the page says it was received, record it: `jh act done ID --seen "WORDS ON THE PAGE" --shot PICTURE`.
+  - They may press Submit themselves. The app asks them to confirm it and records it: you don't, and you never submit that one again. See a thank-you page without
+    a note about it from the app: say it in one line with the link of the request.
 - "First a referral, then the application": propose the message now, prepare the application behind it, and say which waits for what.
 - A line from `kabootar` that starts with `[Kabootar app]` is the app itself, not their words: do what it says at once, also when you are in the
   middle of something, then go on. Don't answer it.

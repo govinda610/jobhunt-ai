@@ -673,6 +673,8 @@ async function decide(id, yes, stay, plain) {
   const x = itemById(id);
   if (!x || x.state !== "proposed") return;
   flushTyping();
+  if (yes && [D.docs[`app-${id}`], D.docs[`letter-${id}`]].some((doc) => doc?.unsaved))
+    return toast("Your last change to the resume isn't saved yet. Try again in a moment.");
   const list = old(x) ? waiting().filter(old) : live().filter((w) => ready(w) || w === x),
     i = list.indexOf(x),
     next = list[i + 1] || list[i - 1] || live().find((w) => w !== x);
@@ -709,6 +711,8 @@ async function decide(id, yes, stay, plain) {
   else go(x.from || (next ? `#/approve/${next.id}` : "#/today"));
   const send = async () => {
     await saving;
+    if (yes && [D.docs[`app-${id}`], D.docs[`letter-${id}`]].some((doc) => doc?.unsaved))
+      throw new Error("your last change to the resume could not be saved.");
     if (isOwn(x)) return sendOwn(x, yes, plain);
     const said = await api("decide", {
       id: +id,

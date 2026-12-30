@@ -47,6 +47,8 @@ function onlyHere(css) {
       .join("\n");
   return walk(sheet.cssRules);
 }
+/* the page on screen shows the document as it is now: not while a change of the bot still has to be drawn */
+const isDrawn = (k) => !!PAPER[k]?.drawn && PAPER[k].drawn === JSON.stringify([D.docs[k].look, docData(k)]);
 async function drawPaper(focus) {
   const k = DOC,
     doc = D.docs[k],
@@ -57,6 +59,8 @@ async function drawPaper(focus) {
     try {
       const got = await api("doc/page", { id: k, data: doc.data });
       if (drawPaper.asked !== asked) return; // a newer one is on its way
+      flushTyping(); // what was typed while the server drew
+      if (!got.pdf && JSON.stringify([doc.look, docData(k)]) !== words) return drawPaper(focus);
       PAPER[k] = got.pdf ? got : { ...got, drawn: words };
     } catch (error) {
       if (DOC === k && $("#paper") && !PAPER[k]) $("#paper").innerHTML = `<p class="nopage">I couldn't draw this one: ${esc(error.message)}</p>`;
@@ -74,7 +78,10 @@ async function drawPaper(focus) {
 const remount = () => ($("#embed") ? mountDoc(DOC, $("#embed")) : mountDoc(DOC, $("#main"), true));
 function fillPaper(k) {
   const paper = $("#paper"),
-    { html, css, size, margin } = PAPER[k];
+    { html, css, size, margin } = PAPER[k],
+    typing_ = document.activeElement?.closest?.("#paper .blk"),
+    caret = typing_ && caretIn(typing_),
+    letters = caret && plain(rangeTo(typing_, caret)).replace(/\*\*/g, "").length;
   paper.innerHTML = html;
   deskWatch.disconnect();
   deskWatch.observe($(".desktop"));
@@ -93,6 +100,8 @@ function fillPaper(k) {
     if (SMALL()) continue;
     Object.assign(el, { contentEditable: "true", spellcheck: true, role: "textbox" });
   }
+  const again = typing_ && $(`.blk[data-p="${typing_.dataset.p}"]`, paper);
+  if (again && !SMALL()) caretTo(again, letters || 0); // they go on typing where they were
 }
 const onlyHereReset = () =>
   "background: #fff; color: #000; font: 16px/normal 'Times New Roman', serif; text-align: left; letter-spacing: normal; color-scheme: light;";
@@ -157,12 +166,12 @@ function seeLine(el) {
     desk.scrollBy({ top: box.top - frame.top - desk.clientHeight * 0.35, behavior: CALM.matches ? "auto" : "smooth" });
 }
 /* the same text elsewhere on screen (the page, a field beside it, the box at the bottom) says the same */
-function sameWords_(from) {
+function sameWords_(from, asDrawn) {
   const k = from.dataset.doc;
   for (const el of $$(`.blk[data-p="${from.dataset.p}"]`))
     if (el !== from && el.dataset.doc === k && !$("ins, mark", el)) el.innerHTML = bold([at(docData(k), el.dataset.p)].flat().join(", "));
   if (PAPER[k] && !PAPER[k].pdf && $("#paper")) {
-    if ($(`#paper .blk[data-p="${from.dataset.p}"]`)) PAPER[k].drawn = JSON.stringify([D.docs[k].look, docData(k)]);
+    if (asDrawn && $(`#paper .blk[data-p="${from.dataset.p}"]`)) PAPER[k].drawn = JSON.stringify([D.docs[k].look, docData(k)]);
     fitSheet();
   }
   if (openForm()?.app.id === D.docs[k]?.event) paintRun();
@@ -199,6 +208,12 @@ function openLine(place) {
 }
 /* ---------- Enter and Backspace: a line is cut in two or joined to the one above, at once, without asking the server for the page ---------- */
 const lineAt = (place) => [place.replace(/\.\d+$/, ""), +place.split(".").at(-1)];
+const rangeTo = (el, caret) => {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  range.setEnd(caret.startContainer, caret.startOffset);
+  return range.cloneContents();
+};
 const partOf = (el, from, to) => {
   const range = document.createRange();
   range.selectNodeContents(el);
@@ -253,11 +268,12 @@ function newLines(el, list, why, change, to, letters) {
   clearTimeout(el._t);
   el._t = 0; // its words are taken along here
   flushTyping();
-  const next = structuredClone(docData(k)),
+  const inStep = isDrawn(k),
+    next = structuredClone(docData(k)),
     lines = at(next, list);
   change(lines);
   const units = $$(`#paper .blk[data-p^="${list}."]`).map((line) => line.closest("li, p"));
-  if (!units.length || units.some((unit) => !unit || $$("[data-p]", unit).length > 1)) {
+  if (!inStep || !units.length || units.some((unit) => !unit || $$("[data-p]", unit).length > 1)) {
     changeParts(k, why, (d) => at(d, list).splice(0, Infinity, ...lines), place);
     return;
   }

@@ -96,10 +96,21 @@ const words_ = (text) =>
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
-const barePath = (url) =>
-  bareUrl(url || "")
-    .split(/[?#]/)[0]
-    .replace(/\/$/, "");
+/* is this page of theirs the page of that posting, or one below it (.../apply)? The number of the job often stands behind the "?" */
+function samePosting(page, posting) {
+  let here, there;
+  try {
+    [here, there] = [new URL(page), new URL(posting)];
+  } catch {
+    return false;
+  }
+  const path = (url) => url.pathname.replace(/\/+$/, ""),
+    noise = /^(utm_.*|source|src|ref|referrer|gh_src|lever-.*|trk.*|refid|trackingid|lang|locale|from)$/i,
+    asks = [...there.searchParams].filter(([name]) => !noise.test(name));
+  if (here.host.replace(/^www\./, "") !== there.host.replace(/^www\./, "")) return false;
+  if (path(here) !== path(there) && !path(here).startsWith(`${path(there)}/`)) return false;
+  return (path(there).length > 1 || asks.length > 0) && asks.every(([name, value]) => here.searchParams.get(name) === value);
+}
 /* the field of the application that a question on the page stands for */
 function fieldFor(app, q) {
   const asked = words_(q);
@@ -128,16 +139,21 @@ function sameAnswer(there, mine) {
     (digits(a).length > 6 && (digits(a).endsWith(digits(b)) || digits(b).endsWith(digits(a))))
   );
 }
-/* found by the address of the page; a form of several pages stays theirs as long as it is the same site */
+/* found by the address of the page, and only when that leaves no doubt: the yes goes to what this names. A form of several pages stays the
+   one I was asked to fill in while I work in that tab, or the only one that goes to this site. */
 function runApp() {
-  const here = barePath(Watch.page?.url),
-    host = here.split("/")[0];
-  if (!host || host.startsWith("about:")) return Browse.filling ? itemById(Browse.filling) : null;
-  const fits = (x) => [x.goesTo, x.job?.url].some((url) => url && (here.startsWith(barePath(url)) || barePath(url).startsWith(here))),
-    found = everyItem().find((x) => isApp(x) && ["proposed", "approved"].includes(x.state) && fits(x));
-  if (found) Browse.run = { id: found.id, host };
-  else if (Browse.filling && Browse.run?.id !== Browse.filling) Browse.run = { id: Browse.filling, host };
-  return Browse.run?.host === host ? itemById(Browse.run.id) : null;
+  const page = Watch.page,
+    host = /^https?:/.test(page?.url || "") ? new URL(page.url).host : "";
+  if (!host) return Browse.filling ? itemById(Browse.filling) : null;
+  const mine = everyItem().filter((x) => isApp(x) && ["proposed", "approved"].includes(x.state)),
+    to = (x) => [x.goesTo, x.job?.url].filter(Boolean),
+    found = mine.filter((x) => to(x).some((url) => samePosting(page.url, url))),
+    asked = mine.find((x) => x.id === Browse.filling);
+  if (found.length)
+    return found.length === 1 ? (Browse.run = { id: found[0].id, host, tab: page.tab }) && found[0] : found.includes(asked) ? asked : null;
+  if (asked && page.tab === page.bot) return asked;
+  const here = mine.filter((x) => to(x).some((url) => url.includes(`//${host}/`)));
+  return Browse.run?.host === host && Browse.run.tab === page.tab && here.length < 2 ? itemById(Browse.run.id) : null;
 }
 const atWork = () => botBrowses() && (Talk.busy || !!Live.now || !!Talk.browser.doing);
 /* how it stands with the form: {app, state, all, done, lacks, odd}, or null when no form of an application is open */
@@ -151,7 +167,9 @@ function openForm() {
     done = fields.filter((field) => field.v).length,
     odd = fields
       .map((field) => ({ ...field, mine: fieldFor(app, field.q) }))
-      .filter(({ v, mine, kind }) => v && kind !== "file" && mine && answer(app, mine) && !sameAnswer(v, String(answer(app, mine))));
+      .filter(
+        ({ v, mine, kind }) => v && !["file", "secret"].includes(kind) && mine && answer(app, mine) && !sameAnswer(v, String(answer(app, mine))),
+      );
   const state = LOOKS_SENT.test(`${page.title} ${page.url}`)
     ? "sent"
     : page.held
@@ -209,7 +227,7 @@ function runWords({ app, state, all, lacks, done, odd }) {
     ready: [
       "letter",
       "Filled in. Nothing is sent.",
-      odd.length ? "Look at this before you say yes" : changed || `${plural(done, "answer")} on the page, and they match yours`,
+      `${titleOf(app)}${app.job?.company ? `, ${app.job.company}` : ""}. ${odd.length ? "Look at this before you say yes" : changed || `${plural(done, "answer")} on the page, and they match yours`}`,
     ],
     next: ["read", "This page is filled in", `There is another one after it. ${of}`],
     sending: ["letter", app.started ? "Pressing Submit" : canCallBack(app) ? "It leaves in a moment" : "Next in line", "Because you said so"],
@@ -244,6 +262,8 @@ const runHead = (now, card) => {
 const typedFor = (now, field) =>
   Browse.typed[`${now.app.id}:${field.q}`] ?? String((fieldFor(now.app, field.q) && answer(now.app, fieldFor(now.app, field.q))) || "");
 function askBox(now, field) {
+  if (field.kind === "secret")
+    return `<fieldset><legend>${esc(field.q)}</legend><p class="small">Type this one into the page itself. It never goes through our chat.</p></fieldset>`;
   const options =
       fieldFor(now.app, field.q)?.options || (EACH_TIME.test(field.q) && /notice/i.test(field.q) ? ["15 days", "30 days", "60 days"] : []),
     has = typedFor(now, field),
@@ -330,7 +350,7 @@ const RUNDO = {
   /* kept as their answers too, so that the request says what the page says */
   answers() {
     const now = openForm(),
-      said = now.lacks.filter((field) => field.kind !== "file").map((field) => [field, typedFor(now, field).trim()]);
+      said = now.lacks.filter((field) => !["file", "secret"].includes(field.kind)).map((field) => [field, typedFor(now, field).trim()]);
     if (said.some(([, v]) => !v)) return toast("One is still empty.");
     said.forEach(([field, v]) => keepAnswer(now.app, field.q, v));
     document.activeElement?.blur();

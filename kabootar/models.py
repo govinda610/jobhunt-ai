@@ -196,3 +196,8 @@ def for_words(kind):
     """The model of a small call (kabootar/words.py) in this process's workspace."""
     home = os.environ.get("JH_HOME")
     return now(Path(home), kind) if home else SPARE
+
+
+def spare():
+    home = os.environ.get("JH_HOME")
+    return chosen(Path(home))["spare"] if home else SPARE

@@ -26,24 +26,41 @@ function keep(k, next, why) {
 }
 async function sendChanges(k) {
   const doc = D.docs[k];
-  while (doc.next) {
+  for (let tries = 0; doc.next;) {
     const { data, why } = doc.next;
     doc.next = null;
     try {
       Object.assign(doc, await api("doc/save", { id: k, data, why, rev: doc.rev }));
       doc.base = doc.next ? data : null;
+      doc.unsaved = "";
+      tries = 0;
     } catch (error) {
-      if (error.status !== 409) {
-        toast(error.message);
+      if (error.status === 409) {
+        await takeTheirs(k, data, why);
         continue;
       }
-      /* the bot changed it meanwhile: theirs is the ground, and what the person typed goes on top of it */
-      const newest = await api("doc/open", { id: k }),
-        mine = onTop(doc.base || data, doc.next?.data || data, newest.data);
-      Object.assign(doc, newest, { kind: doc.kind, data: mine, base: newest.data, next: { data: mine, why } });
-      if (DOC === k) drawPage();
+      doc.next ??= { data, why }; // it stays on the list until the server has it
+      doc.unsaved = error.message;
+      if (error.status >= 400 && error.status < 500) {
+        doc.next = null; // the words themselves are the trouble: the next change tries again, with all of them
+        return toast(error.message);
+      }
+      if (!tries++) toast("Not saved yet. I keep trying.");
+      await new Promise((done) => setTimeout(done, Math.min(15000, 1500 * tries)));
     }
   }
+}
+/* the bot changed it meanwhile: theirs is the ground, and what the person did goes on top of it */
+async function takeTheirs(k, sent, why) {
+  const doc = D.docs[k],
+    newest = await api("doc/open", { id: k }).catch(() => null);
+  if (!newest) return void ((doc.next ??= { data: sent, why }), await new Promise((done) => setTimeout(done, 2000)));
+  const moved = new Map(),
+    mine = threeWay(doc.base || sent, doc.next?.data || sent, newest.data, "", moved);
+  Object.assign(doc, newest, { kind: doc.kind, data: mine, base: newest.data, next: { data: mine, why } });
+  /* a line on screen may have another number now: what is typed next goes to the right one */
+  for (const el of $$(".blk")) if (el.dataset.doc === k) el.dataset.p = newPlace(el.dataset.p, moved);
+  if (DOC === k) drawPage();
 }
 /* every text of a document with its place: [["work.0.name", "Lotus"], ...] */
 const textsOf = (value, place = "") =>
@@ -52,16 +69,109 @@ const textsOf = (value, place = "") =>
     : value && typeof value === "object"
       ? Object.entries(value).flatMap(([key, one]) => textsOf(one, place ? `${place}.${key}` : key))
       : [];
-/* what changed from `was` to `mine`, put into `theirs`. Lines that moved are found by their words; one that is gone is left out. */
-function onTop(was, mine, theirs) {
-  const before = new Map(textsOf(was)),
-    there = textsOf(theirs);
-  return textsOf(mine).reduce((all, [place, text]) => {
-    const old_ = before.get(place);
-    if (old_ === text) return all;
-    const to = old_ === undefined || at(theirs, place) === old_ ? place : there.find(([, other]) => other === old_)?.[0] || place;
-    return at(all, to.split(".").slice(0, -1).join(".")) || !to.includes(".") ? put(all, to, text) : all;
-  }, theirs);
+const equal_ = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+/* two people changed `was`: what each did, together. Where both changed the very same words, `mine` stands. `moved` gets, for every
+   list, the new number of each of my lines. */
+function threeWay(was, mine, theirs, place = "", moved = new Map()) {
+  if (Array.isArray(mine) && Array.isArray(theirs)) return bothLists(Array.isArray(was) ? was : [], mine, theirs, place, moved);
+  if (equal_(mine, was)) return theirs;
+  if (equal_(theirs, was)) return mine;
+  const parts = (value) => value && typeof value === "object" && !Array.isArray(value);
+  if (!parts(mine) || !parts(theirs)) return mine;
+  const all = {};
+  for (const key of new Set([...Object.keys(theirs), ...Object.keys(mine)])) {
+    const old_ = parts(was) ? was[key] : undefined,
+      one = !(key in mine)
+        ? equal_(theirs[key], old_)
+          ? undefined
+          : theirs[key]
+        : !(key in theirs)
+          ? equal_(mine[key], old_)
+            ? undefined
+            : mine[key]
+          : threeWay(old_, mine[key], theirs[key], place ? `${place}.${key}` : key, moved);
+    if (one !== undefined) all[key] = one;
+  }
+  return all;
+}
+/* what turned one list into another: [{from, to, lines, at}], `lines` in the place of the lines from..to; the same number of lines one by one */
+function steps(was, now) {
+  const long = Array.from({ length: was.length + 1 }, () => new Array(now.length + 1).fill(0)),
+    same_ = (i, j) => equal_(was[i], now[j]);
+  for (let i = was.length - 1; i >= 0; i--)
+    for (let j = now.length - 1; j >= 0; j--) long[i][j] = same_(i, j) ? long[i + 1][j + 1] + 1 : Math.max(long[i + 1][j], long[i][j + 1]);
+  const found = [];
+  for (let i = 0, j = 0; i < was.length || j < now.length;) {
+    if (i < was.length && j < now.length && same_(i, j)) {
+      i++;
+      j++;
+      continue;
+    }
+    const [from, at_] = [i, j];
+    while ((i < was.length || j < now.length) && !(i < was.length && j < now.length && same_(i, j)))
+      j < now.length && (i === was.length || long[i][j + 1] >= long[i + 1][j]) ? j++ : i++;
+    if (i - from === j - at_) for (let n = 0; n < i - from; n++) found.push({ from: from + n, to: from + n + 1, lines: [now[at_ + n]], at: at_ + n });
+    else found.push({ from, to: i, lines: now.slice(at_, j), at: at_ });
+  }
+  return found;
+}
+function bothLists(was, mine, theirs, place, moved) {
+  const [my, their] = [steps(was, mine), steps(was, theirs)],
+    all = [],
+    numbers = [],
+    clash = (a, b) => a.from < b.to && b.from < a.to,
+    left = their.filter((step) => !my.some((other) => clash(step, other)));
+  let mineAt = 0; // the next of my lines that has no new number yet
+  const put_ = (line, number) => {
+    if (number !== undefined) numbers[number] = all.length;
+    all.push(line);
+  };
+  for (let i = 0; i <= was.length;) {
+    const add = left.find((step) => step.from === i && step.to === i && !step.used);
+    if (add) {
+      add.used = true;
+      add.lines.forEach((line) => put_(line));
+      continue;
+    }
+    const step = my.find((one) => one.from === i && !one.used);
+    if (step) {
+      step.used = true;
+      const other =
+        step.to - step.from === 1 &&
+        step.lines.length === 1 &&
+        their.find((one) => one.from === step.from && one.to === step.to && one.lines.length === 1);
+      step.lines.forEach((line, n) => {
+        const number = step.at + n;
+        put_(other ? threeWay(was[i], line, other.lines[0], `${place}.${number}`, moved) : line, number);
+      });
+      mineAt = step.at + step.lines.length;
+      i = step.to;
+      if (step.to > step.from) continue;
+      if (i === was.length) break;
+    }
+    if (i >= was.length) break;
+    const change = left.find((one) => one.from === i && one.to > i);
+    if (change) {
+      const kept = change.to - change.from === change.lines.length;
+      if (!kept)
+        for (let n = 0; n < change.to - change.from; n++) numbers[mineAt + n] = Math.max(0, all.length + Math.min(n, change.lines.length - 1));
+      change.lines.forEach((line, n) => put_(line, kept ? mineAt + n : undefined));
+      mineAt += change.to - change.from;
+      i = change.to;
+    } else put_(was[i++], mineAt++);
+  }
+  moved.set(place, numbers);
+  return all;
+}
+/* the new place of a line of mine: every list on the way to it may have moved it */
+function newPlace(place, moved) {
+  const way = [];
+  place.split(".").reduce((before, key) => {
+    const numbers = moved.get(before);
+    way.push(numbers && /^\d+$/.test(key) ? (numbers[+key] ?? key) : key);
+    return before ? `${before}.${key}` : key;
+  }, "");
+  return way.join(".");
 }
 
 const blk = (p, v, label, tag = "p") =>
@@ -361,13 +471,14 @@ function store(el, why = `You changed: ${el.getAttribute("aria-label")}`) {
   // into the document this text belongs to, even if another page is already on screen
   const k = el.dataset.doc,
     was = at(docData(k), el.dataset.p),
-    v = same(was, tidy(plain(el)));
+    v = same(was, tidy(plain(el))),
+    asDrawn = isDrawn(k);
   el._t = 0;
   if (JSON.stringify(v) !== JSON.stringify(was ?? "")) {
     keep(k, put(docData(k), el.dataset.p, v), why);
     if (k === DOC) {
       $$('[data-do="undo"]').forEach((b) => (b.disabled = false));
-      sameWords_(el);
+      sameWords_(el, asDrawn);
       drawPage();
     }
   }

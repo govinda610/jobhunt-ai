@@ -175,11 +175,57 @@ class MergeTests(unittest.TestCase):
         done = subprocess.run(["node", "-e", f"{head}\n{source}\nconsole.log(JSON.stringify({code}))"], capture_output=True, text=True, timeout=20, check=True)
         return json.loads(done.stdout)
 
+    def both(self, was, mine, theirs):
+        """The list both made, and the number each of my lines has in it."""
+        return self.run_js(f"(() => {{ const moved = new Map(); const all = threeWay({json.dumps({'l': was})}, {json.dumps({'l': mine})}, {json.dumps({'l': theirs})}, '', moved).l; "
+                           f"return [all, {json.dumps(mine)}.map((_, n) => +newPlace('l.' + n, moved).slice(2))]; }})()")
+
+    def test_lines_cut_joined_and_removed_while_the_bot_changes_others(self):
+        for name, mine, theirs, wanted in (
+            ("joined two", ["A", "B C", "D"], ["A", "B", "C", "D new"], ["A", "B C", "D new"]),
+            ("removed one", ["A", "C", "D"], ["A new", "B", "C", "D"], ["A new", "C", "D"]),
+            ("removed the last", ["A", "B", "C"], ["A new", "B", "C", "D"], ["A new", "B", "C"]),
+            ("cut one in two", ["A", "B1", "B2", "C", "D"], ["A", "B", "C new", "D"], ["A", "B1", "B2", "C new", "D"]),
+            ("typed below a new line", ["A", "B typed", "C", "D"], ["zero", "A", "B", "C", "D"], ["zero", "A", "B typed", "C", "D"]),
+            ("both changed one", ["A", "mine", "C", "D"], ["A", "theirs", "C", "D"], ["A", "mine", "C", "D"]),
+            ("both added", ["A", "B", "C", "D", "mine"], ["A", "B", "C", "D", "theirs"], ["A", "B", "C", "D", "theirs", "mine"]),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.both(["A", "B", "C", "D"], mine, theirs)[0], wanted)
+
+    def test_any_two_changes_keep_what_each_did_and_every_line_its_number(self):
+        wrong = self.run_js("""(() => {
+          let seed = 7; const dice = (n) => (seed = (seed * 48271) % 2147483647) % n, wrong = [];
+          const edit = (list, who) => { list = [...list]; for (let i = dice(3) + 1; i--; ) { const n = dice(list.length + 1), d = dice(3); d === 0 ? list.splice(n, 0, who + dice(1e6)) : list.length && (d === 1 ? list.splice(n % list.length, 1) : (list[n % list.length] = who + dice(1e6))); } return list; };
+          for (let run = 0; run < 4000 && wrong.length < 3; run++) {
+            const was = Array.from({ length: dice(7) }, (_, i) => "w" + i), mine = edit(was, "m"), theirs = edit(was, "t"), moved = new Map(), all = threeWay(was, mine, theirs, "l", moved);
+            const mineNew = mine.filter((x) => x[0] === "m"), back = threeWay(was, mine, was, "l"), other = threeWay(was, was, theirs, "l");
+            const numbered = mine.every((x, n) => x[0] !== "m" || all[+newPlace("l." + n, moved).slice(2)] === x);
+            if (!mineNew.every((x) => all.includes(x)) || !equal_(back, mine) || !equal_(other, theirs) || !numbered || new Set(all).size !== all.length) wrong.push({ was, mine, theirs, all });
+          }
+          return wrong; })()""")
+        self.assertEqual(wrong, [])
+
     def test_what_was_typed_goes_on_top_of_what_the_bot_wrote(self):
         was = {"basics": {"summary": "old"}, "work": [{"highlights": ["one", "two", "three"]}]}
         mine = {"basics": {"summary": "old"}, "work": [{"highlights": ["one", "two!", "three"]}]}
         theirs = {"basics": {"summary": "new"}, "work": [{"highlights": ["zero", "one", "two", "three"]}]}
-        self.assertEqual(self.run_js(f"onTop({json.dumps(was)}, {json.dumps(mine)}, {json.dumps(theirs)})"), {"basics": {"summary": "new"}, "work": [{"highlights": ["zero", "one", "two!", "three"]}]})
+        self.assertEqual(self.run_js(f"threeWay({json.dumps(was)}, {json.dumps(mine)}, {json.dumps(theirs)})"), {"basics": {"summary": "new"}, "work": [{"highlights": ["zero", "one", "two!", "three"]}]})
+
+    def test_a_page_belongs_to_one_posting_only(self):
+        source = (REPO / "kabootar" / "web" / "run.js").read_text()
+        rule = source[source.index("function samePosting"):source.index("/* the field of the application")]
+        for page, posting, wanted in (
+            ("https://boards.greenhouse.io/embed/job_app?for=acme&token=2", "https://boards.greenhouse.io/embed/job_app?for=acme&token=1", False),
+            ("https://boards.greenhouse.io/embed/job_app?for=acme&token=1&utm_source=x", "https://boards.greenhouse.io/embed/job_app?for=acme&token=1", True),
+            ("https://jobs.lever.co/other/abc", "https://jobs.lever.co/acme/123", False),
+            ("https://jobs.lever.co/", "https://jobs.lever.co/acme/123", False),
+            ("https://jobs.lever.co/acme/123/apply", "https://jobs.lever.co/acme/123?lever-source=LinkedIn", True),
+            ("https://jobs.lever.co/acme/1234", "https://jobs.lever.co/acme/123", False),
+            ("https://acme.example/careers", "https://acme.example/", False),
+        ):
+            done = subprocess.run(["node", "-e", f"{rule}\nconsole.log(samePosting({json.dumps(page)}, {json.dumps(posting)}))"], capture_output=True, text=True, timeout=20, check=True)
+            self.assertEqual(done.stdout.strip(), json.dumps(wanted), page)
 
     def test_bold_marks_stay_whole(self):
         self.assertEqual(self.run_js('["a **b****c** d", "x** y**", "** **", "n**o**p"].map(tidy)'), ["a **bc** d", "x **y**", " ", "n**o**p"])
@@ -187,7 +233,7 @@ class MergeTests(unittest.TestCase):
 
 FORM = """<!doctype html><title>Apply</title><body><form>
 <label>Full name * <input id="name" required></label><label>Email <input type="email" value="a@example.com"></label>
-<label>Password <input type="password" value="very secret"></label>
+<label>Password <input type="password" value="very secret"></label><label>Verification code <input value="very secret too"></label>
 <fieldset><legend>Can you start in Pune? *</legend><label><input type="radio" name="p" value="y" required> Yes</label><label><input type="radio" name="p" value="n"> No</label></fieldset>
 <label>Notice period * <select required><option value="">Select</option><option>30 days</option></select></label>
 <input type="hidden" name="token" value="t"><button>Submit application</button></form></body>"""
@@ -216,9 +262,11 @@ class WatchTests(unittest.TestCase):
                 break
         fields = {field["q"]: field for field in page["form"]["fields"]}
         self.assertEqual({q: (field["v"], bool(field["must"])) for q, field in fields.items()},
-                         {"Full name": ("", True), "Email": ("a@example.com", False), "Password": ("filled", False), "Can you start in Pune?": ("", True), "Notice period": ("", True)})
+                         {"Full name": ("", True), "Email": ("a@example.com", False), "Password": ("filled", False), "Verification code": ("filled", False), "Can you start in Pune?": ("", True), "Notice period": ("", True)})
         self.assertNotIn("very secret", json.dumps(page))
         self.assertTrue(page["form"]["send"])
+        self.assertEqual(looking.filled(page["tab"])[1], {"Full name": "", "Email": "a@example.com", "Can you start in Pune?": "", "Notice period": ""})
+        self.assertEqual(looking.filled("no such tab"), ("", {}))
         self.assertGreater(len(picture["picture"]), 1000)
 
 

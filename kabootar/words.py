@@ -51,7 +51,9 @@ def model(system, prompt, longest=1500, kind="sort"):
             return answer(use, system, prompt, longest)
         except (OSError, KeyError, ValueError, NoWords, subprocess.SubprocessError) as error:  # no credit left, no line
             print(f"{use}: {error}", flush=True)
-            spare = models.SPARE if use != models.SPARE else models.BEST
+            spare = models.spare()
+            if use == spare:  # never up to a dearer one by itself: a day without the cheap one would cost a month's money
+                raise NoWords("My writing hand is asleep. Try again in a minute.") from error
             return answer(spare, system, prompt, longest)
 
 

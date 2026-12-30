@@ -118,13 +118,15 @@ function setTracked(rows) {
 
 function take(all) {
   Object.assign(KB, { me: all.me, people: all.people, ways: all.ways, push: all.push, stamp: all.stamp });
-  const items = (all.events || []).map(itemOf);
+  const items = (all.events || []).map(itemOf),
+    unsaved = (doc) => doc && (doc.next || doc.saving || doc.unsaved); // what the person typed is still on its way: saving it takes in what the bot changed
+  if (D.docs) flushTyping();
   Object.assign(D, {
     jobs: [],
     byId: new Map(),
     unlisted: { passed: 0, found: 0, out: 0, ...all.unlisted }, // how many jobs each pile has beyond the rows here
     choices: all.choices || {}, // places, companies and sources to filter by, of every job
-    docs: Object.fromEntries((all.docs || []).map((doc) => [doc.id, doc])),
+    docs: Object.fromEntries((all.docs || []).map((doc) => [doc.id, unsaved(D.docs?.[doc.id]) ? D.docs[doc.id] : doc])),
     settings: all.settings || {},
     looks: all.looks || [],
     chats: all.chats || [],

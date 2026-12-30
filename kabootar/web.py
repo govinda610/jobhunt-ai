@@ -345,8 +345,13 @@ class Web(BaseHTTPRequestHandler):
             self.send_header(name, value)
         self.end_headers()
         self.close_connection = True
+        looked = time.time()
         try:
             for line in self.hub.live(person, what):
+                if time.time() - looked > 15:
+                    looked = time.time()
+                    if not signin.session(self.cookie("kb")):  # signed out meanwhile, on this device or from another
+                        return
                 self.wfile.write(b"data: " + line + b"\n" if line.strip() else b": still here\n")
                 self.wfile.write(b"\n")
                 self.hub.active[person] = time.time()
@@ -390,6 +395,7 @@ class Web(BaseHTTPRequestHandler):
             if name and name in SAID.get(person, []):
                 return {}
             if asked.get("chat") == "home" and hub.telegram and hub.telegram.chat(person):
+                hub.desk(person, "go", {})  # a Stop that still waits for its moment must not end the answer to this
                 hub.say_in_telegram(person, str(asked.get("text") or "").strip()[:12000], (asked.get("files") or [])[:6])
             else:
                 hub.desk(person, "say", asked)
