@@ -136,7 +136,7 @@ def tend(home, bot_dir, ask_bot, stuck):
         before, away = found.get("spare", {}), {}
         for kind in KINDS:
             was = before.get(kind)
-            costs = use[kind].split("/")[0] not in PLANS and use["cap_usd"]
+            costs = use[kind].split("/")[0] not in PLANS
             if costs and usd >= use["cap_usd"] * (SAVE_AT if kind in FIRST_TO_SAVE else 1):
                 away[kind] = {"why": "money", "until": time.time() + 40 * 86400}  # the count starts anew each month
             elif was and was["why"] == "silent" and was["until"] > time.time():
@@ -152,6 +152,8 @@ def tend(home, bot_dir, ask_bot, stuck):
 def news(use, before, away, usd):
     new = {kind: gone["why"] for kind, gone in away.items() if kind not in before}
     spare = use["spare"]
+    if not use["cap_usd"]:  # they want nothing that costs by use: no news
+        new = {kind: why for kind, why in new.items() if why != "money"}
     if new.get("chat") == "silent":
         return [f"{use['chat']} doesn't answer right now. I go on with {spare} and try it again in an hour."]
     if new.get("chat") == "money":

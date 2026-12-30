@@ -66,42 +66,26 @@
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-:is(.msg.bot .words, .composer, .asks .btn:not(.go), .tile, .tally button:not([aria-selected="true"]), .sums button:not([aria-selected="true"])) {
+:is(.asks .btn:not(.go), .tile, .tally button:not([aria-selected="true"]), .sums button:not([aria-selected="true"])) {
   background: var(--glass-firm);
 }
 .composer textarea {
   background: none;
 }
-.cmain,
 #panel {
   --blur: blur(3px);
 }
-.cmain {
-  background: var(--glass-open) padding-box;
-}
-.chead,
+
 .phead {
   background: var(--glass);
 }
-.plist {
-  background: var(--glass-firm);
-}
+
 /* words that stand on the open glass by themselves */
-.thread :is(.dayline, .msgacts:not(:empty), .earlier, .brief > p, .msg > .on),
-.convo > .status:not(:empty) {
-  background: var(--glass-firm);
-  border-radius: 8px;
-}
+
 .thread .dayline {
   padding: 2px 10px;
 }
-.thread :is(.msgacts, .brief > p) {
-  width: fit-content;
-}
-.thread .brief > p {
-  padding: 3px 10px;
-  margin-left: -10px;
-}
+
 .convo > .status:not(:empty) {
   padding: 4px 12px;
 }

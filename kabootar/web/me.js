@@ -121,6 +121,7 @@ function meView(said) {
     `<div class="wrap all"><section class="card"><h1>What I go by</h1><p class="soft">Change anything here and I'll use it from the next job on. Saved as you type.</p>
     ${notes[said] ? `<p class="note">${esc(notes[said])}</p>` : ""}
     ${FIELDS.map(([title, fields, why]) => `<h2>${title}</h2>${why ? `<p class="soft">${why}</p>` : ""}${fields.map(field).join("")}${fields[0][0] === "living_city" ? `<div id="elsewhere">${payElsewhere()}</div>` : ""}`).join("")}
+    <h2>Which model does what</h2><p class="soft">I'm the same bird with any of them. Better ones write better and cost more.</p><div id="models">${modelsView()}</div>
     <h2 id="connections">What I'm connected to</h2><ul class="rows" id="links">${connections()}</ul>
     <label class="switch"><input type="checkbox" data-premium ${me.policy.premium ? "checked" : ""}><span><b>I have LinkedIn Premium</b><br><span class="small soft">Without it, LinkedIn allows ${plural(me.notes.month, "connection note")} a month, and I count them.</span></span></label>
     <h2>When I ring</h2><label class="switch"><input type="checkbox" data-ring="loud" ${KB.state.loud ? "checked" : ""}><span><b>At night too</b><br><span class="small soft">Off: from 11 at night to 7 in the morning I stay quiet, unless you're up and using me. What came meanwhile rings once in the morning.</span></span></label>
@@ -128,8 +129,10 @@ function meView(said) {
     <h2>What I may do without asking</h2><p class="soft">Everything is off until you turn it on. Money, posts and first messages always ask.</p>
     ${ALONE.map(([kind, label, why]) => `<label class="switch"><input type="checkbox" data-mode="${kind}" ${me.policy.modes[kind] === "auto" ? "checked" : ""}><span><b>${label}</b><br><span class="small soft">${why}</span></span></label>`).join("")}
     ${signingIn(me)}${me.owner ? peopleView() : ""}
+    <h2>The street</h2><label class="switch"><input type="checkbox" data-ring="still" ${KB.state.still ? "checked" : ""}><span><b>A quiet street</b><br><span class="small soft">No splashes, no chases, nobody handing over a car. People and traffic still pass.</span></span></label>
     <div class="row leave"><button class="btn" data-do="places">My city and the time of day</button><button class="btn" data-do="signout">Sign out</button></div></section></div>`;
   if (!KB.status) checkStatus();
+  Models.ask().catch((error) => ($("#models").innerHTML = `<p class="soft">${esc(error.message)}</p>`));
   if (said) $("#connections").scrollIntoView({ block: "center" });
 }
 
@@ -333,10 +336,8 @@ const Push = {
       : isApple() && !navigator.standalone
         ? ["Put me on your Home Screen", "Then I'm an app of my own, and I can ring. Tap Share below, then Add to Home Screen.", ""]
         : null;
-    return (
-      words &&
-      `<div class="offer card"><div><b>${words[0]}</b><p class="small soft">${words[1]}</p></div><div class="row">${words[2]}<button class="btn bare" data-do="ringlater">Later</button></div></div>`
-    );
+    if (!words) return "";
+    return `<div class="offer card"><div><b>${words[0]}</b><p class="small soft">${words[1]}</p></div><div class="row">${words[2]}<button class="btn bare" data-do="ringlater">Later</button></div></div>`;
   },
   async turn() {
     const worker = await navigator.serviceWorker.ready,

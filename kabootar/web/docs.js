@@ -542,12 +542,8 @@ async function change(pick, how) {
 }
 
 /* ---------- the wording of one message ---------- */
-async function draft(m, how) {
-  const box = $("#msg"),
-    was = textOf(m);
-  if (!box) return;
-  box.disabled = true;
-  toast(was ? "Rewriting" : "Writing a draft");
+/* the words of a message, written or changed by the model; it knows whom it is for and why */
+async function reworded(m, how, was) {
   const short = m.kind === "connection",
     me = D.basics,
     context = [
@@ -559,20 +555,28 @@ async function draft(m, how) {
       "The writer is looking for a job and wants this one. They never offer to refer or hire anybody.",
       `Who is writing: ${me.name}, ${me.label || ""}. ${me.summary || ""}`,
       D.settings.voice && `How they write: ${D.settings.voice.slice(0, 1500)}`,
-    ];
-  try {
-    const ask =
+    ],
+    ask =
       (how || "Write the message itself, in first person, plain and friendly, naming the reason.") +
       (short ? ` At most ${noteLimit() - 30} characters.` : " At most 90 words.") +
       " Only the message text, no bold, no dashes between clauses.";
-    let text = await post({ mode: "draft", passage: was, context: context.filter(Boolean).join("\n"), text: ask });
-    if (short && text.length > noteLimit())
-      text = await post({
-        mode: "draft",
-        passage: text,
-        context: "Keep the same meaning.",
-        text: `Shorten this to at most ${noteLimit() - 50} characters. Only the message text.`,
-      });
+  const text = await post({ mode: "draft", passage: was, context: context.filter(Boolean).join("\n"), text: ask });
+  if (!short || text.length <= noteLimit()) return text;
+  return post({
+    mode: "draft",
+    passage: text,
+    context: "Keep the same meaning.",
+    text: `Shorten this to at most ${noteLimit() - 50} characters. Only the message text.`,
+  });
+}
+async function draft(m, how) {
+  const box = $("#msg"),
+    was = textOf(m);
+  if (!box) return;
+  box.disabled = true;
+  toast(was ? "Rewriting" : "Writing a draft");
+  try {
+    const text = await reworded(m, how, was);
     keepText(m.id, was);
     S.text[m.id] = text;
     save("text", S.text);

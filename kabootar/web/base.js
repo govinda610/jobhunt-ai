@@ -142,7 +142,7 @@ addEventListener("pagehide", () => {
 
 /* ---------- icons (one stroke) ---------- */
 const I = {
-  today: '<path d="M4 6h16M4 12h10M4 18h7"/><path d="m16 17 2 2 4-4"/>',
+  today: '<path d="m3 11.500 9-7.500 9 7.500"/><path d="M6 9.500V20h12V9.500"/><path d="M10 20v-5.500h4V20"/>',
   jobs: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/>',
   approve: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
   docs: '<path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',

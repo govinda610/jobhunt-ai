@@ -6,7 +6,7 @@ const CITIES = {
     name: "Bengaluru",
     lat: 12.97,
     lon: 77.59,
-    road: ["auto", "auto", "bus", "scooter", "cycle", "car", "scooter"],
+    road: ["auto", "auto", "bus", "scooter", "cycle", "car", "scooter", "rider", "hatch"],
     nap: [0.345, 0.832],
     cat: [0.215, 0.385, 0.832],
     tea: [0.335, 0.875],
@@ -31,7 +31,7 @@ const CITIES = {
     sea: [0.6, 0.835], // seen where the houses end: from the horizon down to the promenade
     lat: 19.08,
     lon: 72.88,
-    road: ["taxi", "taxi", "double", "scooter", "car", "cycle", "taxi"],
+    road: ["taxi", "taxi", "double", "scooter", "car", "cycle", "taxi", "rider"],
     nap: [0.32, 0.775],
     cat: [0.51, 0.74, 0.845],
     tea: [0.315, 0.875],
@@ -55,7 +55,7 @@ const CITIES = {
     name: "Delhi",
     lat: 28.65,
     lon: 77.23,
-    road: ["rick", "auto", "bus", "rick", "scooter", "car", "cycle"],
+    road: ["rick", "auto", "bus", "rick", "scooter", "car", "cycle", "rider", "hatch"],
     nap: [0.3, 0.81],
     cat: [0.41, 0.65, 0.838],
     tea: [0.335, 0.88],
@@ -76,7 +76,7 @@ const CITIES = {
     ],
   },
 };
-const LIFE = { auto: 0.135, bus: 0.24, scooter: 0.13, cycle: 0.135, car: 0.115, taxi: 0.115, double: 0.31, rick: 0.15 }; // heights, as a share of the painting
+const LIFE = { auto: 0.135, bus: 0.24, scooter: 0.13, cycle: 0.135, car: 0.115, hatch: 0.105, rider: 0.13, taxi: 0.115, double: 0.31, rick: 0.15 }; // heights, as a share of the painting
 const WALKERS = {
   sari: 0.122,
   office: 0.126,
@@ -88,6 +88,10 @@ const WALKERS = {
   cat: 0.045,
   cart: 0.125,
   office2: 0.126,
+  nurse: 0.122,
+  builder: 0.126,
+  lawyer: 0.122,
+  painter: 0.13,
   pigeon: 0.05,
 };
 // where each page stands: x in the painting, 0 roofs to 1 street
@@ -228,7 +232,7 @@ const City = (() => {
       ${info[n].pieces.map((p, i) => `<span class="piece ${p.how}" style="left:${p.x * 100}%;top:${p.y * 100}%;width:${p.w * 100}%;height:${p.h * 100}%;transform-origin:${p.px * 100}% ${p.py * 100}%;--d:${-((i * 1.37) % 5)}s"><img src="${img(n)}-day-${i}.webp" alt=""><img class="n" src="${img(n)}-night-${i}.webp" alt=""></span>`).join("")}</div>
       ${
         n === "roof"
-          ? `<div class="kites" aria-hidden="true">${kite("#a3226d", "#ffc21a", 44, 14, 0)}${kite("#00704a", "#fff3cf", 63, 27, -4)}${kite("#ff6f5c", "#14264d", 94, 22, -7)}</div><i class="cat" aria-hidden="true"></i><div id="nap"></div>`
+          ? `<div class="kites" aria-hidden="true">${kite("#a3226d", "#ffc21a", 44, 14, 0)}${kite("#00704a", "#fff3cf", 63, 27, -4)}${kite("#ff6f5c", "#14264d", 94, 22, -7)}</div><i class="cat" aria-hidden="true"></i>`
           : `
       ${c.steam ? `<svg class="steam" aria-hidden="true" viewBox="0 0 20 50" style="left:${c.steam[0] * 100}%;top:${c.steam[1] * 100}%"><path d="M10 50C2 40 18 34 10 24S4 10 12 0"/><path d="M6 50C-1 42 13 34 5 26S1 14 7 6"/></svg>` : ""}
       ${c.signs.map(([to, t, x, y, w, h, ink]) => `<a class="sign" href="${to}" tabindex="-1" aria-hidden="true" style="left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%;font-size:min(calc(var(--H) * .034), calc(var(--W) * ${((w / t.length) * 1.42).toFixed(4)}))${ink ? `;color:${ink}` : ""}"><span>${t}</span></a>`).join("")}<div class="life" aria-hidden="true"></div>`
@@ -472,9 +476,6 @@ const City = (() => {
     },
     get name() {
       return here().name;
-    },
-    get nap() {
-      return here().nap;
     },
     get spots() {
       return here();

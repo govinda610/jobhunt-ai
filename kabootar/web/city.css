@@ -378,9 +378,7 @@ html {
   scale: -1 1;
 }
 
-#nap {
-  position: absolute;
-}
+
 /* on the pages where you work, the city steps back */
 .veil {
   position: absolute;
@@ -413,3 +411,18 @@ html {
 /* no tab bar during the opening scene: the road goes down to the edge */
 .opening #city .layer { bottom: 0; }
 .sea { position: absolute; left: 0; width: 100%; overflow: hidden; background: color-mix(in oklab, #2f7fb0, #10245c calc(var(--night) * 100%)); border-top: 2px solid #14264d; } .sea::before { content: ""; position: absolute; inset: 0 -60px; background: repeating-linear-gradient(90deg, transparent 0 14px, rgb(255 243 207 / 0.75) 14px 30px, transparent 30px 60px) 0 18% / 60px 2px repeat-x, repeating-linear-gradient(90deg, transparent 0 30px, rgb(255 243 207 / 0.6) 30px 52px, transparent 52px 90px) 0 48% / 90px 2px repeat-x, repeating-linear-gradient(90deg, transparent 0 8px, rgb(255 243 207 / 0.7) 8px 34px, transparent 34px 60px) 0 78% / 60px 3px repeat-x; animation: sea 4.5s ease-in-out infinite alternate; } @keyframes sea { to { transform: translateX(26px); } }
+
+/* small scenes on the street (street.js) */
+.actor { will-change: transform; }
+.actor.still b { animation: none; }
+.spatter { position: absolute; border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%; background: #9cc6ec; border: 1.5px solid #14264d; z-index: 990; }
+.puddle { position: absolute; border-radius: 50%; background: radial-gradient(ellipse at 38% 34%, #cfe6fa 0 16%, #8db8e2 17% 100%); border: 2px solid #14264d; z-index: 925; }
+.keyring { position: absolute; z-index: 960; width: 15px; height: 15px; border: 3px solid #14264d; border-radius: 50%; background: #ffc21a; }
+.keyring::after { content: ""; position: absolute; left: 11px; top: 2px; width: 13px; height: 5px; background: #ffc21a; border: 2px solid #14264d; }
+[data-dark] .puddle, [data-dark] .spatter { filter: brightness(0.6); }
+@media (max-width: 720px) {
+  /* the road stands above the message box, so there is something to look at */
+  body:has(.home) #city .layer { bottom: calc(190px + env(safe-area-inset-bottom)); }
+  body:has(.home.rest) #city .layer { bottom: calc(238px + env(safe-area-inset-bottom)); }
+  body:has(.home) #city .street::after { content: ""; position: absolute; left: 0; top: calc(100% - 2px); width: 100%; height: 260px; background: color-mix(in oklab, #3f628f, #16264f calc(var(--night) * 100%)); }
+}

@@ -1,7 +1,7 @@
 "use strict";
 /* The conversations with the bot. "home" is the one that is always there: where it writes on its own, the same as the Telegram chat when
-   that is connected. The others are started here. It is one bot with one memory in all of them. Its answers arrive whole, and it can't
-   be stopped: Stop only asks it to stop. */
+   that is connected. The others are started here. It is one bot with one memory in all of them. What it writes and does meanwhile is
+   in live.js; what stands here is the log. */
 const HOME = "home";
 const Talk = {
   lines: {}, // chat -> its lines, oldest first
@@ -155,6 +155,7 @@ async function send(chat, text, look = "") {
   Talk.files[chat] = [];
   Talk.drafts[chat] = "";
   Talk.used = { chat, at: Date.now() };
+  Live.cut = null;
   await deliver(sent);
 }
 /* one message to the server; its name (id) lets the server drop it when it already came */
@@ -173,10 +174,16 @@ async function deliver(sent) {
   painted();
 }
 const again = deliver;
-/* the bot can't be stopped from here: this asks it to, in words */
-function stop(chat) {
+/* ends what it does: the answer, its helpers, their commands. Where the server can't do that, it is asked to, in words. */
+async function stop(chat) {
+  try {
+    const { stopped } = await api("stop", {});
+    if (stopped) return;
+  } catch (error) {
+    if (error.offline) return toast(error.message);
+  }
   send(chat, "Stop, please. Leave what you're doing for me and wait.");
-  toast("I asked it to stop. It stops at its next step, and says what it had done.");
+  toast("I'll stop after the step I'm in.");
 }
 /* a file for the next message: kept where the bot's own channel keeps them */
 async function attach(chat, file) {
@@ -296,15 +303,24 @@ function placeOf(hash) {
   if (top === "browser") return ["Browser", "Your browser", "See it live, click and type in it"];
   return null;
 }
-const cardsOf = (text) =>
-  placesIn(text)
+/* what a message names: requests to answer here, jobs as a list, the rest as cards */
+function cardsOf(text, asks) {
+  const all = placesIn(text),
+    of = (top) => all.filter((hash) => hash.startsWith(`#/${top}/`)),
+    items = of("approve").map((hash) => itemById(hash.split("/")[2])),
+    jobs = of("jobs").map((hash) => jobById(hash.split("/")[2])),
+    shown = new Set([...items.filter((x) => x && asks.has(x.id)).map((x) => `#/approve/${x.id}`), ...jobs.filter(Boolean).map((job) => `#/jobs/${job.id}`)]);
+  const rest = all
+    .filter((hash) => !shown.has(hash))
     .map((hash) => [hash, placeOf(hash)])
     .filter(([, place]) => place)
     .map(
       ([hash, [kind, name, how]]) =>
         `<a class="thing" href="${hash}"><span class="small">${esc(kind)}</span><b>${esc(name)}</b>${how ? `<span class="small">${esc(how)}</span>` : ""}</a>`,
-    )
-    .join("");
+    );
+  const mine = items.filter((x) => x && asks.has(x.id));
+  return `${jobs.some(Boolean) ? jobsCard(jobs.filter(Boolean)) : ""}${mine.map(mine.length > 2 ? foldedCard : askCard).join("")}${rest.join("")}`;
+}
 /* the files of a line: a picture is shown, sound is played, anything else opens with a tap */
 const filesOf = (line) =>
   line.files?.length
@@ -320,24 +336,8 @@ const filesOf = (line) =>
         })
         .join("")}</span>`
     : "";
-/* a request in the conversation, where it was asked: its exact words, and the yes */
-function askCard(x) {
-  const open = x.state === "proposed" && !old(x),
-    text = isApp(x) ? "" : textOf(x),
-    why = isApp(x) ? "" : blocker(x),
-    to = `#/approve/${x.id}`,
-    lacks = isApp(x) && open ? gaps(x).length : 0,
-    form = isApp(x) && x.form.length ? `${plural(x.form.length, "answer")} and the resume${lacks ? `. ${plural(lacks, "answer")} missing` : ""}` : "";
-  const buttons = !open
-    ? `<a class="btn" href="${to}">${old(x) ? "See it" : "Open"}</a>`
-    : ready(x) === 1 && !why
-      ? `<button class="btn go" data-do="yeshere" data-id="${x.id}">${x.kind === "other" ? verb(x) : "Send"}</button><button class="btn" data-do="nohere" data-id="${x.id}">Skip</button><a class="btn bare" href="${to}">Change it</a>`
-      : `<a class="btn go" href="${to}">${isApp(x) ? "Read it" : "Open it"}</a><button class="btn" data-do="nohere" data-id="${x.id}">Skip</button>`;
-  return `<div class="msg bot req" data-key="ask-${x.id}"><div class="words"><span class="small soft">${kindName(x)}${open ? "" : `, ${old(x) && x.state === "proposed" ? "ran out of time" : stateOf(x).toLowerCase()}`}</span><b>${esc(isApp(x) ? titleOf(x) : nameOf(x))}</b>${x.reason ? `<p>${esc(x.reason)}</p>` : ""}${text ? `<blockquote>${esc(text)}</blockquote>` : ""}${form ? `<p class="small soft">${form}</p>` : ""}${open && why ? `<p class="small">${esc(why)}</p>` : ""}<div class="row">${buttons}</div></div></div>`;
-}
-
 const timeOf = (line) => `<time class="small">${clock(line.at)}</time>`;
-function bubble(line, chat, lastBot) {
+function bubble(line, chat, lastBot, asks) {
   const looking = line.t.match(LOOKING)?.[1].split(";")[0],
     text = line.t.replace(LOOKING, ""),
     key = esc(line.key || "");
@@ -348,40 +348,46 @@ function bubble(line, chat, lastBot) {
     return `<div class="msg me ${line.n ? "" : "going"}" data-key="${key}">${text === "(a file)" && line.files?.length ? "" : `<div class="words">${rich(text)}</div>`}${filesOf(line)}${looking ? `<span class="on small">About ${esc(looking)}</span>` : ""}${late}
       <span class="msgacts">${timeOf(line)}<button data-talk="copy" data-key="${key}">Copy</button><button data-talk="edit" data-key="${key}">Edit and send again</button></span></div>`;
   }
-  return `<div class="msg bot" data-key="${key}"><div class="words">${linked(rich(text))}</div>${filesOf(line)}${cardsOf(text)}
+  return `<div class="msg bot" data-key="${key}"><div class="words">${didHtml(Live.did.get(line.key))}<div class="reply">${linked(rich(text))}</div>${cardsOf(text, asks)}</div>${filesOf(line)}
     <span class="msgacts">${timeOf(line)}<button data-talk="answer" data-key="${key}">Reply</button><button data-talk="copy" data-key="${key}">Copy</button>${lastBot ? `<button data-talk="retry" data-chat="${chat}">Ask again</button>` : ""}</span></div>`;
 }
+/* the conversation, piece by piece: [{key, html}]. A request stands under the newest message that names it; in the main chat, one that
+   no message names stands among the lines of its day. */
 function linesOf(chat) {
   const lines = [...(Talk.lines[chat] || []), ...Talk.sending.filter((s) => s.c === chat).map((s) => ({ ...s, me: true, key: `s${s.at}` }))],
-    lastBot = lines.findLast((line) => !line.me);
+    lastBot = lines.findLast((line) => !line.me),
+    under = new Map();
+  for (const line of lines)
+    if (!line.me) for (const hash of placesIn(line.t)) if (hash.startsWith("#/approve/")) under.set(hash.split("/")[2], line);
   if (chat === HOME) {
-    const from = Talk.whole[HOME] ? 0 : (lines[0]?.at ?? Date.now()); // a request stands among the lines of its day
-    lines.push(...D.items.filter((x) => x.asked >= from && x.state !== "expired").map((x) => ({ at: x.asked, ask: x })));
+    const from = Talk.whole[HOME] ? 0 : (lines[0]?.at ?? Date.now());
+    lines.push(...D.items.filter((x) => x.asked >= from && x.state !== "expired" && !under.has(x.id)).map((x) => ({ at: x.asked, ask: x })));
     lines.sort((a, b) => a.at - b.at);
   }
   let before = "";
-  return lines
-    .map((line) => {
-      const on = new Date(line.at).toDateString() === new Date().toDateString() ? "Today" : day(line.at),
-        head = on !== before ? `<p class="dayline small">${on}</p>` : "";
-      before = on;
-      return head + (line.ask ? askCard(line.ask) : bubble(line, chat, line === lastBot));
-    })
-    .join("");
+  return lines.flatMap((line) => {
+    const on = new Date(line.at).toDateString() === new Date().toDateString() ? "Today" : day(line.at),
+      head = on === before ? [] : [{ key: `on ${on}`, html: `<p class="dayline small">${on}</p>` }],
+      asks = new Set([...under].filter(([, by]) => by === line).map(([id]) => id));
+    before = on;
+    return line.ask
+      ? [...head, { key: `ask-${line.ask.id}`, html: `<div class="msg bot" data-key="ask-${line.ask.id}"><div class="words">${line.ask.reason ? `<p>${esc(line.ask.reason)}</p>` : ""}${askCard(line.ask)}</div></div>` }]
+      : [...head, { key: line.key || `s${line.at}`, html: bubble(line, chat, line === lastBot, asks) }];
+  });
 }
-/* what the bot is doing in this chat right now */
+/* what the bot is doing in this chat, where the live line (live.js) doesn't say it */
 function status(chat) {
   const mine = Talk.sending.some((s) => s.c === chat && !s.failed);
   if (!Talk.awake && (mine || chat === Talk.at)) return `${pg("sleep")}<span>I'm asleep. What you write waits for me.</span>`;
   if (Talk.stuck && (mine || Talk.working.includes(chat))) return `${pg("look")}<span>${esc(cap(Talk.stuck))}</span>`;
-  if (Talk.working.includes(chat) && botBrowses())
+  if (isWorking(chat) && botBrowses())
     return `${pg("look")}<span>${doingThere()}</span><a class="btn" href="#/browser">Watch</a><button class="btn" data-drive="take">Take control</button>`;
+  if (liveIn(chat)) return "";
   if (Talk.working.includes(chat)) return `${pg("read")}<span>${esc(Talk.doing || "Thinking")}<span class="wait"></span></span>`;
   if (mine)
     return `${pg("letter")}<span>${Talk.sending.some((s) => s.c === chat && !s.failed && !s.gone) ? "Sending" : "Sent. I pick it up in a moment"}<span class="wait"></span></span>`;
   return "";
 }
-const isWorking = (chat) => Talk.working.includes(chat) || Talk.sending.some((s) => s.c === chat && !s.failed);
 
 /* names of companies, jobs and people become links to where they live in the app */
 let LINKS, LINKED;
@@ -413,7 +419,7 @@ function linked(html) {
 
 /* ---------- keeping up: quickly while a chat is open, slowly otherwise ---------- */
 let listening;
-const chatting = () => !!(Talk.at && (Ask.open || location.hash.startsWith("#/chat")));
+const chatting = () => !!(Talk.at && (talking() || (Ask.open && !onChatPage())));
 async function listen() {
   clearTimeout(listening);
   if (!document.hidden && KB.me.state !== "new") {
@@ -437,8 +443,9 @@ async function listen() {
     }
   }
   paintLive();
+  followLive();
   const leaving = D.items?.some((x) => x.state === "approved" && !x.stuck && Date.now() - x.yesAt < 6e5);
-  listening = setTimeout(listen, chatting() || leaving || botBrowses() ? 2500 : 15000);
+  listening = setTimeout(listen, leaving || botBrowses() ? 2500 : !chatting() ? 15000 : Live.line?.readyState === EventSource.OPEN ? 5000 : 2500);
 }
 const deciding = () => Object.keys(DECIDING).some((id) => itemById(id)?.state !== "proposed" && Date.now() - itemById(id)?.at < 4000);
 /* the box where a message is written doesn't count: what was sent must still come back */
@@ -468,7 +475,7 @@ async function caughtUp(all) {
   const request = location.hash.match(/^#\/approve\/(\d+)$/)?.[1],
     before = request && itemById(request);
   await refresh(all);
-  if (location.hash.startsWith("#/chat")) return painted();
+  if ($(".home")) return homeAgain();
   if (onJobs()) return (jobsAgain(), nav(), painted()); // nothing on these two moves under the person's eyes
   if ($(".folk")) return (peopleAgain(), nav(), painted());
   if (before && itemById(request)?.state !== "proposed" && followNewer(before)) return;
@@ -476,8 +483,14 @@ async function caughtUp(all) {
   painted();
 }
 function redraw() {
+  if ($(".home")) return homeAgain(); // drawn anew, the message box would lose its words
   const y = scrollY;
   draw();
   scrollTo(0, y);
 }
 document.addEventListener("visibilitychange", () => document.hidden || listen());
+/* on a phone, what can be done with a message (copy it, answer it) comes with a tap on it */
+document.addEventListener("click", (e) => {
+  const words = e.target.closest(".msg > .words");
+  if (words && getSelection().isCollapsed && !e.target.closest("a, button, summary, input, textarea, select, .asked")) words.parentElement.classList.toggle("shown");
+});

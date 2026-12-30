@@ -7,44 +7,12 @@ body {
 }
 
 /* ---------- the Chat page: the list beside one conversation ---------- */
-.chats {
-  display: grid;
-  grid-template-columns: minmax(310px, 24%) minmax(0, 1fr);
-  gap: var(--gut, 14px);
-  height: calc(100dvh - var(--bar) - var(--gut, 14px));
-  min-height: min(420px, 100dvh - var(--bar));
-}
+
 /* the list of chats comes and goes with its button; a phone shows one or the other */
 @media (min-width: 721px) {
-  .chats:not(.listed) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .chats:not(.listed) .clist {
-    display: none;
-  }
 }
-.clist,
-.cmain {
-  min-height: 0;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-.lhead {
-  padding: 14px 14px 10px;
-  display: grid;
-  gap: 10px;
-  border-bottom: 2px solid var(--edge);
-}
-.lhead h1 {
-  font-size: 1.6rem;
-}
-.lhead .between {
-  margin: 0;
-  align-items: center;
-}
-.lbody,
-.plist {
+
+.lbody {
   overflow-y: auto;
   scrollbar-width: thin;
   overscroll-behavior: contain;
@@ -128,26 +96,6 @@ body {
   font: 600 0.75rem/1.4 var(--body);
   color: var(--soft);
   vertical-align: 2px;
-}
-.chead {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 12px 10px 18px;
-  border-bottom: 2px solid var(--edge);
-}
-.chead h1 {
-  flex: 1;
-  min-width: 0;
-  font-size: 1.35rem;
-  line-height: 1.2;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.chead .btn {
-  min-height: 40px;
-  padding: 4px 12px;
 }
 
 /* ---------- one conversation ---------- */
@@ -300,22 +248,7 @@ body {
   max-width: 100%;
 }
 /* a request, where it was asked: read it and answer it without leaving the conversation */
-.req .words {
-  display: grid;
-  gap: 6px;
-  background: var(--page);
-  border: 2px solid var(--ink);
-}
-.req blockquote {
-  margin: 4px 0;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: var(--wash);
-  white-space: pre-line;
-}
-.req .row {
-  margin-top: 6px;
-}
+
 /* "Shall I ring this phone?" */
 .offer {
   display: flex;
@@ -325,11 +258,7 @@ body {
   gap: 10px 18px;
   padding: 12px 16px;
 }
-.convo > .offer {
-  border-width: 0 0 2px;
-  border-radius: 0;
-  box-shadow: none;
-}
+
 .convo {
   position: relative;
 }
@@ -388,25 +317,10 @@ body {
   vertical-align: top;
   border-bottom: 1px solid var(--line);
 }
-.msg:not(.req) blockquote {
-  margin: 0;
-  padding-left: 10px;
-  border-left: 3px solid currentColor;
-  opacity: 0.8;
-}
-.composer .btn.go .i {
-  display: none;
-}
+
 @media (max-width: 720px) {
-  .composer .btn.go .i {
-    display: block;
-    margin: auto;
-  }
 }
-.composer .clip[aria-pressed="true"] {
-  background: var(--coral);
-  color: #14213d;
-}
+
 /* a place in the app the bot linked: a card that opens it */
 .thing {
   display: grid;
@@ -443,10 +357,7 @@ body {
 .asks .btn.go {
   background: var(--go);
 }
-.quiet {
-  align-self: center;
-  color: var(--soft);
-}
+
 .status {
   width: min(76ch, 100% - 32px);
   margin: 0 auto;
@@ -463,93 +374,6 @@ body {
 }
 
 /* ---------- the box ---------- */
-.composer {
-  width: min(76ch, 100% - 24px);
-  margin: 8px auto 12px;
-  padding: 8px;
-  border: 2px solid var(--edge);
-  border-radius: 16px;
-  background: var(--page);
-  color: var(--ink);
-}
-.composer .above {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.composer .above:empty {
-  display: none;
-}
-.composer .above .chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 32px;
-  padding: 2px 4px 2px 10px;
-  background: var(--wash);
-  color: var(--ink);
-  font-size: 0.875rem;
-  max-width: 100%;
-}
-.composer .above .chip button {
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--soft);
-  font-size: 1.1rem;
-  cursor: pointer;
-}
-.composer .above .chip button:hover {
-  background: var(--line);
-  color: var(--ink);
-}
-.composer .row-box {
-  display: flex;
-  align-items: end;
-  gap: 6px;
-}
-.composer textarea {
-  flex: 1;
-  min-width: 0;
-  min-height: 46px;
-  max-height: 34vh;
-  border-color: transparent;
-  background: transparent;
-  resize: none;
-  padding: 10px 8px;
-}
-.composer textarea:focus {
-  border-color: transparent;
-}
-.composer:focus-within {
-  outline: 3px solid color-mix(in oklab, var(--rose) 60%, transparent);
-  outline-offset: 1px;
-}
-.clip {
-  width: 46px;
-  height: 46px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 10px;
-  background: none;
-  color: var(--soft);
-  cursor: pointer;
-}
-.clip:hover {
-  background: var(--wash);
-  color: var(--ink);
-}
-.go-stop {
-  display: flex;
-  gap: 6px;
-}
-.composer .hint {
-  padding: 2px 8px 0;
-}
 
 /* ---------- the panel: a column at the right that the page makes room for; a drawer; on a phone a sheet ---------- */
 #panel {
@@ -567,7 +391,6 @@ body {
   backdrop-filter: var(--blur, none);
   color: var(--ink);
 }
-#panel .composer,
 #panel .thread .lines,
 #panel .status {
   width: calc(100% - 20px);
@@ -618,13 +441,7 @@ body {
   color: #14264d;
   font-size: 0.8125rem;
 }
-.plist {
-  display: flex;
-  flex-direction: column;
-}
-.plist .lhead {
-  border-bottom: 0;
-}
+
 @media (min-width: 1180px) {
   body.asking {
     padding-right: var(--pw);
@@ -689,36 +506,12 @@ body.ask-min #panel > :not(.phead) {
   .phead {
     min-height: 54px;
   }
-  .chats {
-    display: block;
-    height: auto;
-  }
-  .chats.has-one .clist,
-  .chats:not(.has-one) .cmain {
-    display: none;
-  }
-  .clist {
-    min-height: calc(100svh - var(--bar) - 90px);
-  }
-  .cmain {
-    height: calc(100dvh - var(--bar) - 66px - env(safe-area-inset-bottom) - 8px);
-  }
-  body.typing .cmain {
-    height: calc(var(--vh, 100dvh) - var(--bar) - 8px);
-  }
+
   body.typing[data-page="chat"],
   body.typing[data-page="chat"] main {
     padding-bottom: 0;
   }
-  .chead {
-    padding: 6px 6px 6px 2px;
-  }
-  .chead .btn.bare:not(.only-p) {
-    display: none;
-  }
-  .chead h1 {
-    font-size: 1.15rem;
-  }
+
   .msg {
     max-width: 92%;
   }
@@ -726,33 +519,8 @@ body.ask-min #panel > :not(.phead) {
   .status {
     width: calc(100% - 20px);
   }
-  .composer {
-    width: calc(100% - 16px);
-    margin: 6px auto 8px;
-  }
-  .composer .btn.go {
-    width: 46px;
-    padding: 0;
-  }
-  .composer .btn.go span {
-    display: none;
-  }
-  .convo > .offer {
-    flex-wrap: nowrap;
-    padding: 8px 6px 8px 14px;
-  }
-  .convo > .offer .row {
-    flex-wrap: nowrap;
-    flex: none;
-  }
-  .convo > .offer:has(.go) p {
-    display: none;
-  }
+
   /* one conversation fills the screen: only its lines scroll */
-  body:has(.chats.has-one) {
-    overflow: hidden;
-    height: 100dvh;
-  }
 }
 @media (prefers-reduced-motion: no-preference) {
   #panel:not([hidden]) {

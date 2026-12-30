@@ -32,7 +32,8 @@ function layer(name) {
 addEventListener("popstate", () => {
   const now = history.state?.layer;
   if ($("#sheet").open && now !== "sheet") $("#sheet").close();
-  if (Ask.open && !Ask.min && SMALL() && !now && Ask.hash === location.hash) closeAsk();
+  if ($("#chats") && now !== "chats") chats(false);
+  if (Ask.open && !Ask.min && SMALL() && !now && Ask.hash === location.hash && !onChatPage()) closeAsk();
   Ask.hash = location.hash;
 });
 $("#sheet").addEventListener("close", () => history.state?.layer === "sheet" && history.back());
@@ -298,13 +299,15 @@ const DO = {
   ...OFFERS_DO,
   ...WEEK_DO,
   ...CHANGES_DO,
+  ...CARDS_DO,
+  ...HOME_DO,
   night: () => (City.sky(City.dark ? "day" : "night"), nav()),
   places,
   find,
   close,
   yes: (d) => decide(d.id, true),
   no: (d) => decide(d.id, false, !!d.stay),
-  yeshere: (d) => decide(d.id, true, "chat"),
+  yeshere: (d, b) => (takeOff(b), decide(d.id, true, "chat")),
   nohere: (d) => decide(d.id, false, "chat"),
   back: (d) => undecide(d.id),
   reply: () => (WIDE() ? openAsk(HOME, true) : go("#/chat/home")),
@@ -427,7 +430,7 @@ const DO = {
     if (now.trim() && now !== earlier) (S.was[m.id] ??= []).unshift(now);
     save("was", S.was);
     save("text", S.text);
-    route();
+    redraw();
   },
   mine(d) {
     delete S.form[`${d.id}:${d.field}`];

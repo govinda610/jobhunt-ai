@@ -129,28 +129,23 @@ const orgOf = (x) => (x.person?.company && !/^(unknown|unspecified)/i.test(x.per
 
 /* ---------- the bar ---------- */
 const NAV = [
-  ["today", "Today"],
+  ["today", "Home"],
   ["jobs", "Jobs"],
   ["applied", "Applied"],
   ["people", "People"],
   ["approve", "Approve"],
   ["docs", "Documents"],
-  ["chat", "Chat"],
 ];
-const UNDER = { add: "jobs", sent: "today", me: "", site: "", company: "jobs", round: "applied", offers: "applied", week: "applied" };
+const UNDER = { chat: "today", add: "jobs", sent: "today", me: "", site: "", company: "jobs", round: "applied", offers: "applied", week: "applied" };
 function nav() {
   const page = location.hash.split("/")[1] || "today",
-    on = inCanvas() ? "chat" : SMALL() && page === "applied" ? "today" : (UNDER[page] ?? page), // on a phone Today leads there
-    n = forYou().length,
-    news = unreadCount();
-  const badge = (k) =>
-    k === "approve" && n
-      ? `<span class="count num" aria-label="${n} waiting">${n}</span>`
-      : k === "chat" && news
-        ? `<span class="count num" aria-label="${news} with news">${news}</span>`
-        : "";
-  $("#nav").innerHTML = `<div class="wrap"><a class="brand" href="#/today">Kabootar</a>
-    <div class="tabs row">${NAV.map(([k, t]) => `<a class="to ${["docs", "applied"].includes(k) ? "not-p" : ""}" href="#/${k}" ${on === k ? 'aria-current="page"' : ""}>${icon(k)}<span>${t}</span>${badge(k)}</a>`).join("")}</div>
+    on = inCanvas() ? "" : (UNDER[page] ?? page),
+    news = unreadCount(),
+    badge = (n, words) => (n ? `<span class="count num" aria-label="${n} ${words}">${n}</span>` : ""),
+    badges = { approve: badge(forYou().length, "waiting"), today: badge(news, "with news") };
+  $("#nav").innerHTML =
+    `<div class="wrap"><button class="allchats" data-talk="list" aria-expanded="${!!$("#chats")}" aria-label="All chats" title="All chats (Ctrl or Cmd + B)">${icon("side")}</button><a class="brand" href="#/today">Kabootar</a>
+    <div class="tabs row">${NAV.map(([k, t]) => `<a class="to ${k === "docs" ? "not-p" : ""}" href="#/${k}" ${on === k ? 'aria-current="page"' : ""}>${icon(k)}<span>${t}</span>${badges[k] || ""}</a>`).join("")}</div>
     <div class="end"><button class="ask-open" data-do="ask" aria-expanded="${document.body.classList.contains("asking")}" aria-keyshortcuts="Control+J Meta+J" aria-label="Chat beside this page" title="Chat beside this page (Ctrl or Cmd + J)" ${onChatPage() ? "hidden" : ""}>${icon("chat")}<span>Chat here</span></button><button data-do="find" aria-label="Search">${icon("search")}</button>
       <a class="to only-p" href="#/docs" aria-label="Documents" ${page === "docs" ? 'aria-current="page"' : ""}>${icon("docs")}</a>
       <button class="not-p" data-do="places" aria-label="The painted city: ${City.name}" title="Change the painted city">${icon("place")}</button>
@@ -194,13 +189,6 @@ const inTheWorks = () =>
         `<p class="works"><b>I'm preparing your application to <a href="#/jobs/${job.id}">${esc(job.company)}</a></b><br><span class="small">Asked ${ago(S.preparing[job.id]).toLowerCase()}. It comes to Approve for you to read. Nothing has been sent.</span></p>`,
     )
     .join("");
-function today() {
-  const front = forYou(),
-    back = live().filter((x) => !ready(x)),
-    asleep = waiting().filter(old).length;
-  (SMALL() ? todayOnPhone : todayWide)(front, back, asleep, `${count(back.length)} ${back.length === 1 ? "has" : "have"} no letter yet`);
-  land();
-}
 const restOfToday = () => {
   if (!Net.data && !Net.failed) network().then(() => $("#next-people") && ($("#next-people").outerHTML = nextPeople()));
   return `${Push.offer()}${latest()}${weekCard()}${comingUp()}${bestJob()}<div class="two">${otherJobs()}${nextPeople()}</div>${delivered()}`;
@@ -220,54 +208,10 @@ function nextPeople() {
   return `<section class="card" id="next-people"><div class="between"><h2>Write to next</h2><a href="#/people">Everyone</a></div>${n ? `<p class="soft">${plural(n, "company").replace("companys", "companies")} with a job for you ${n === 1 ? "has" : "have"} somebody you know.</p>` : ""}
     <ul class="rows">${next.slice(0, 4).map(row).join("") || `<li class="it soft">${Net.data ? "Nobody right now." : "Going through everyone you know"}</li>`}</ul></section>`;
 }
-const goodbye = `<div class="bye"><p class="card">That's all. I'll be at the tea stall.</p></div>`;
-
-/* six birds a wire, fewer where it is narrow; a low window has room for one wire, a higher one for two */
-const onWires = () => (innerHeight < 790 ? 6 : 12);
-function todayWide(front, back, asleep, noLetter) {
-  const [title, line, , buttons] = greeting(front),
-    rows = [];
-  const each = Math.min(6, Math.floor(innerWidth / 200)); // tags on a wire don't overlap
-  for (let i = 0; i < Math.min(front.length, (onWires() / 6) * each); i += each) rows.push(front.slice(i, i + each));
-  const spots = (n) => (n === 1 ? [50] : Array.from({ length: n }, (_, i) => 14 + (i * 68) / Math.max(n - 1, 3)));
-  const wires = rows.map(
-    (row) => `<div class="wire front">${sagLine}${row.map((x, i) => onWire(x, spots(row.length)[i], poseOf(x), tie(x))).join("")}</div>`,
-  );
-  const empty = back
-    .slice(0, 12)
-    .map(
-      (x, i, a) =>
-        `<span class="bird" data-id="${x.id}" style="${place(a.length === 1 ? 50 : 8 + (i * 84) / (a.length - 1))}">${pg(poseOf(x))}</span>`,
-    );
-  $("#main").innerHTML =
-    `<section class="hero"><div class="wrap top"><div><h1>${title}</h1><p>${line}</p><div class="row">${buttons}${asleep && rows.length > 1 ? `<a class="btn sky" href="#/approve/all">${asleep} fell asleep</a>` : ""}</div>${needsYou()}${inTheWorks()}</div>
-      ${back.length ? `<a class="wire back" href="#/approve/${back[0].id}">${sagLine}${empty.join("")}<span class="tie"><b>${noLetter}</b>I never wrote the words</span></a>` : ""}</div>
-    <div class="lines">${wires.join("") || idleWire()}</div></section>
-  <div class="wrap down">${restOfToday()}</div>${goodbye}`;
-}
-
-/* On a phone the words and the birds take the upper half, and the lower half is the street: nothing covers it. What else waits
-   comes right below. */
-function todayOnPhone(front, back, asleep, noLetter) {
-  const [title, , short, buttons] = greeting(front),
-    n = front.length,
-    wire = `<div class="swipe"><div class="wire front" style="--w:${n * 128 + 20}px">${sagLine}${front.map((x, i) => onWire(x, ((i + 0.5) * 100) / n, poseOf(x), tie(x, true))).join("")}</div></div>`;
-  const also = [
-    back.length &&
-      `<li><a class="also" href="#/approve/${back[0].id}">${pg("look")}<span><b>${noLetter}</b><br><span class="small soft">I never wrote the words</span></span></a></li>`,
-    asleep &&
-      `<li><a class="also" href="#/approve/all">${pg("sleep")}<span><b>${asleep} fell asleep waiting</b><br><span class="small soft">Wake the ones that matter</span></span></a></li>`,
-  ].filter(Boolean);
-  const more = needsYou() + inTheWorks();
-  $("#main").innerHTML =
-    `<section class="hero"><div class="wrap top"><h1>${title}</h1><p>${short}</p><div class="row">${buttons}</div></div>${n ? wire : idleWire()}</section>
-  <div class="wrap down">${also.length || more ? `<section class="card alsos">${more}${also.length ? `<ul class="rows">${also.join("")}</ul>` : ""}</section>` : ""}${restOfToday()}</div>${goodbye}`;
-}
 /* [title, a line under it, the same in fewer words for a phone, buttons] */
 function greeting(front) {
   const found = openJobs().filter((job) => !S.seen[job.id]).length,
-    link = (to, text, main) => `<a class="btn ${main ? "go" : "sky"}" href="#/${to}">${text}</a>`,
-    talk = link("chat", "Talk to me");
+    link = (to, text, main) => `<a class="btn ${main ? "go" : "sky"}" href="#/${to}">${text}</a>`;
   if (front.length)
     return [
       `${count(front.length)} ${front.length === 1 ? "bird is" : "birds are"} ready to fly`,
@@ -281,20 +225,20 @@ function greeting(front) {
       `I found ${found === 1 ? "a job" : `${count(found).toLowerCase()} jobs`} for you`,
       "I read every posting and checked it's still open. I prepare the best ones by myself. Tell me which others you want.",
       "All checked and still open.",
-      link("jobs", `Look at ${found === 1 ? "it" : "them"}`, true) + talk,
+      link("jobs", `Look at ${found === 1 ? "it" : "them"}`, true),
     ];
   if (D.items.length)
     return [
       "Nothing is waiting for you",
       "Nothing needs your yes. I'm out looking for more.",
       "I'm out looking for more.",
-      link("jobs", "Look at the jobs", true) + talk,
+      link("jobs", "Look at the jobs", true),
     ];
   return [
     "I'm out looking for you",
     "When I find something worth your time, I bring it here and ring. You can close the app; I don't sleep much.",
     "I ring when I find something. You can close the app.",
-    link("docs", "See your resume", true) + talk,
+    link("docs", "See your resume", true),
   ];
 }
 /* nobody is waiting: the birds on the wire are only passing the time */
@@ -312,8 +256,6 @@ const idleWire = () =>
   )
     .map(([kind, x]) => `<span class="bird" style="${place(x)}">${pg(kind)}</span>`)
     .join("")}</div>`;
-const napping = (n, cls = "") =>
-  `<a class="doze ${cls}" href="#/approve/all">${pg("sleep")}<span class="tie"><b>${n} fell asleep waiting</b>Wake the ones that matter</span></a>`;
 /* something I can't do without the person */
 function needsYou() {
   const broken = KB.status && KB.status.google === false && KB.ways.google;
@@ -344,17 +286,11 @@ function delivered() {
     ${flown.map((x) => `<li><a href="#/approve/${x.id}">${esc(isApp(x) ? `Application to ${titleOf(x)}` : `${kindName(x)} to ${nameOf(x)}`)}</a><br><span class="small soft">${x.state === "done" ? `Sent, ${ago(x.at).toLowerCase()}` : stateOf(x)}</span></li>`).join("")}
     ${D.applied.length ? `<li><a href="#/applied"><b>${plural(D.applied.length, "application")}</b></a> out in the world</li>` : ""}</ul></section>`;
 }
-/* the ones that ran out of time sleep on a parapet; others live on the roofs and the pavement, on every page */
+/* birds that live on the roofs and the pavement, on every page. On Home ours has his tea where nothing covers him. */
 function residents() {
-  const asleep = onWires() > 6 && forYou().length > 6 ? 0 : waiting().filter(old).length, // a second wire hangs where they sleep
-    spots = City.spots,
-    nap = $("#nap"),
-    page = location.hash.split("/")[1] || "today",
+  const spots = City.spots,
+    home = onChatPage(),
     put = ([x, y], kind, cls = "") => `<span class="regular ${cls}" style="left:${x * 100}%;top:${y * 100}%">${pg(kind)}</span>`;
-  if (nap) {
-    nap.style.cssText = `left:${spots.nap[0] * 100}%;top:${spots.nap[1] * 100}%`;
-    nap.innerHTML = asleep && page === "today" && !SMALL() ? napping(asleep) : "";
-  }
   $$("#city .regular").forEach((bird) => bird.remove());
   $(".roof").insertAdjacentHTML(
     "beforeend",
@@ -362,10 +298,23 @@ function residents() {
       ? put(spots.roof[0], "sleep", "up") + put(spots.roof[1], "radio", "up")
       : put(spots.roof[0], "bath", "up") + put(spots.roof[1], "dance", "up"),
   );
+  if (home && waiting().some(old)) $(".roof").insertAdjacentHTML("beforeend", put(spots.nap, "sleep", "up")); // one of those that ran out of time
   $(".street").insertAdjacentHTML(
     "beforeend",
-    (page === "chat" ? "" : put(spots.tea, "chai")) + put(spots.street[0], "radio") + put(spots.street[1], City.dark ? "sleep" : "seed"),
+    put(spots.street[0], "radio") +
+      (home && !SMALL() ? put(spots.street[1], "chai", "tea") : put(spots.tea, "chai", "tea") + put(spots.street[1], City.dark ? "sleep" : "seed")),
   );
+  clearTimeout(residents.soon);
+  if (home) residents.soon = setTimeout(besideTheBox, $("#city").classList.contains("pan") ? 1300 : 0);
+}
+/* nobody sits behind the message box */
+function besideTheBox() {
+  const box = $(".home .boxdock")?.getBoundingClientRect();
+  if (!box) return;
+  for (const bird of $$("#city .regular")) {
+    const at = bird.getBoundingClientRect();
+    bird.hidden = at.right > box.left && at.left < box.right && at.bottom > box.top && at.top < box.bottom;
+  }
 }
 
 /* ---------- everything carried so far ---------- */
@@ -740,7 +689,8 @@ async function decide(id, yes, stay, plain) {
     saving = D.docs[`app-${id}`]?.saving || D.docs[`letter-${id}`]?.saving;
   if (yes) takeOff($("#perch"));
   Object.assign(x, { state: yes ? "approved" : "rejected", at: Date.now(), hold: yes ? Date.now() + 30000 : 0 });
-  toast(
+  if (stay !== "chat") // there the card itself says it
+   toast(
     yes
       ? signedOut(x)
         ? `Approved. It goes once you're signed in to ${SITES[siteOf(x)]}.`
@@ -805,7 +755,7 @@ async function byHand(id) {
     toast(error.message);
   }
 }
-async function undecide(id) {
+async function undecide(id, stay) {
   try {
     await DECIDING[id];
     const x = itemById(MOVED[id] || id);
@@ -813,6 +763,7 @@ async function undecide(id) {
     const wasYes = x.state === "approved";
     if (x.state !== "proposed") replaceItem((await api("undecide", { id: +x.id })).event);
     if (wasYes) toast("Back on the wire. Nothing went out.", null, "", true);
+    if (stay) return painted();
     takeOff($("#perch") || $("#nav"), true);
     go(`#/approve/${x.id}`);
   } catch (error) {

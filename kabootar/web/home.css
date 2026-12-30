@@ -1,0 +1,207 @@
+/* Home and the conversation. Everything here stands on the painted city; only what must be read gets a sheet of paper. */
+:root {
+  --snap: cubic-bezier(0.23, 1, 0.32, 1);
+  --paper: color-mix(in oklab, var(--page) 90%, transparent);
+  --tabs: 0px; /* the bar at the bottom of a phone */
+}
+#nav .allchats { margin-right: 4px; }
+
+/* ---------- at rest: the city, the birds, and the box in one place whatever happens above it ---------- */
+.home { position: relative; }
+.home.rest { display: block; }
+.home.rest > .thread, .home.rest > .status, .home.rest > .newest { display: none; }
+.home .hero { height: auto; min-height: calc(100svh - var(--bar)); padding-bottom: 210px; }
+.home .hero .front { margin-top: clamp(0px, 2vh, 26px); }
+.boxdock { position: relative; z-index: 12; width: min(780px, 100% - 28px); margin-inline: auto; pointer-events: none; }
+.boxdock > * { pointer-events: auto; }
+.home.rest .boxdock { position: fixed; left: 0; right: 0; bottom: calc(18px + var(--tabs)); }
+.home.rest .down { padding-bottom: 210px; }
+.ideas { display: flex; gap: 8px; margin: 0 96px 10px 0; padding-right: 30px; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 34px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 34px), transparent); }
+.ideas .btn { flex: none; white-space: nowrap; background: var(--page); min-height: 42px; padding: 6px 15px; }
+.ideas .btn:hover { background: var(--wash); }
+.home.talk .ideas, #panel .ideas { display: none; }
+
+/* ---------- the box ---------- */
+.composer { position: relative; width: 100%; padding: 6px 8px 8px; border: 2px solid var(--edge); border-radius: 18px; background: color-mix(in oklab, var(--page) 96%, transparent); color: var(--ink); }
+#panel .boxdock { width: calc(100% - 20px); margin-bottom: 10px; }
+.composer textarea { display: block; width: 100%; min-height: 48px; max-height: 32vh; padding: 12px 10px 6px; border-color: transparent; background: none; font-size: 1.0625rem; resize: none; field-sizing: content; }
+.composer textarea:focus { border-color: transparent; }
+.composer:focus-within { outline: 3px solid color-mix(in oklab, var(--rose) 60%, transparent); outline-offset: 1px; }
+.composer .above { display: flex; flex-wrap: wrap; gap: 6px; }
+.composer .above:empty { display: none; }
+.composer .above .chip { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; max-width: 100%; padding: 2px 4px 2px 10px; background: var(--wash); color: var(--ink); font-size: 0.875rem; }
+.composer .above .chip button { width: 30px; height: 30px; border: 0; border-radius: 6px; background: none; color: var(--soft); font-size: 1.1rem; cursor: pointer; }
+.composer .above .chip button:hover { background: var(--line); color: var(--ink); }
+.boxtools, .boxtools .end, .go-stop { display: flex; align-items: center; gap: 4px; }
+.boxtools .end { margin-left: auto; min-width: 0; }
+.clip { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border: 0; border-radius: 10px; background: none; color: var(--soft); cursor: pointer; }
+.clip:hover { background: var(--wash); color: var(--ink); }
+.composer .clip[aria-pressed="true"] { background: var(--coral); color: #14213d; }
+.mode { display: inline-flex; align-items: center; gap: 4px; min-width: 0; min-height: 44px; padding: 0 8px 0 12px; border: 0; border-radius: 10px; background: none; color: var(--soft); font-weight: 600; white-space: nowrap; cursor: pointer; }
+.mode span { overflow: hidden; text-overflow: ellipsis; }
+.mode:hover { background: var(--wash); color: var(--ink); }
+.mode .i { width: 18px; }
+.composer .btn:is(.sends, .halt) { width: 46px; padding: 0; }
+/* while an answer comes there is one button: Stop, or Send once something is typed */
+.composer:has(#t:placeholder-shown) .halt + .sends, .composer:not(:has(#t:placeholder-shown)) .halt { display: none; }
+.perch { position: absolute; right: 22px; bottom: calc(100% - 5px); height: 78px; pointer-events: none; transition: opacity 0.16s; }
+.perch .pal { height: 100%; }
+#panel .perch { height: 54px; }
+.home.talk .perch { height: 62px; right: 12px; }
+/* he leaves when what he stands before is being read */
+.convo:has(> .newest:not([hidden])) .perch { opacity: 0; }
+
+/* what @, / and the model button offer */
+.offers { position: absolute; z-index: 5; left: 8px; bottom: calc(100% + 8px); width: min(430px, 100% - 16px); max-height: min(420px, 56vh); overflow-y: auto; padding: 6px; border: 2px solid var(--edge); border-radius: 14px; background: var(--page); transform-origin: 20% 100%; transition: opacity 0.14s, transform 0.16s var(--snap); }
+.offers.right { left: auto; right: 8px; transform-origin: 80% 100%; }
+@starting-style { .offers { opacity: 0; transform: scale(0.97); } }
+.offers button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; padding: 6px 12px; border: 0; border-radius: 9px; background: none; color: inherit; text-align: left; cursor: pointer; }
+.offers button > span { display: grid; min-width: 0; line-height: 1.3; }
+.offers button .small { color: var(--soft); }
+.offers :is(button:hover, [aria-selected="true"]) { background: var(--wash); }
+
+/* ---------- talking ---------- */
+.home.talk { display: grid; grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr); height: calc(100dvh - var(--bar) - 14px - var(--tabs)); }
+.home.talk > :is(.talkbar, .newest) { grid-area: auto; }
+.home.talk .hero { grid-row: 1; min-height: 0; padding: 0; }
+.home.talk > .thread { grid-row: 2; margin-top: -8px; -webkit-mask-image: linear-gradient(transparent, #000 26px, #000 calc(100% - 14px), transparent); mask-image: linear-gradient(transparent, #000 26px, #000 calc(100% - 14px), transparent); }
+.home.talk > .status { grid-row: 3; }
+.home.talk > .boxdock { grid-row: 4; }
+.home.talk .hero .top { display: none; }
+.home.talk .front { --h: 50px; --sag: 10px; height: 106px; margin: 0 auto; width: min(1040px, 100% - 380px); }
+.home.talk .front .tie { margin-top: 10px; padding: 3px 9px 4px; font-size: 0; border-radius: 6px; }
+.home.talk .front .tie::before { height: 10px; }
+.home.talk .front .tie b { font-size: 0.875rem; }
+.home.talk .front .bird:hover .tie { font-size: 0.8125rem; z-index: 2; }
+.talkbar { position: absolute; z-index: 13; top: 4px; left: 14px; right: 14px; display: flex; justify-content: space-between; gap: 12px; pointer-events: none; }
+.talkbar > .btn { pointer-events: auto; min-height: 40px; padding: 4px 12px; background: var(--glass-firm); }
+.talkbar > .btn:hover { background: var(--page); }
+.tname { max-width: 11em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talkbar .i { width: 18px; }
+
+.convo .thread .lines { width: min(780px, 100% - 28px); padding: 30px 0 30px; gap: 16px; }
+#panel .thread .lines { width: calc(100% - 20px); padding: 14px 0 26px; }
+.convo > .status { width: fit-content; max-width: calc(100% - 28px); margin: 4px auto 8px; }
+.msg.bot { width: 100%; max-width: 100%; }
+.msg.bot .words { width: fit-content; max-width: 100%; padding: 14px 18px; background: var(--paper); border-radius: 18px 18px 18px 6px; white-space: normal; }
+.msg.bot .words:has(.incard, .did) { width: 100%; }
+.msg .reply { display: flow-root; white-space: pre-line; }
+.msg.me { max-width: 80%; }
+.msg.me .words { border-radius: 18px 18px 6px 18px; }
+.home .newest { bottom: 150px; right: calc(50% - min(390px, 50% - 14px)); }
+.brief { display: grid; gap: 14px; justify-items: start; }
+.brief p { padding: 3px 10px; border-radius: 8px; background: var(--glass-firm); }
+.stopped { margin-top: 10px; color: var(--soft); }
+
+/* what was done for an answer: ticked off while it happens, folded after */
+.did { color: var(--soft); font-size: 0.9375rem; }
+.did + .reply, .reply + .reply { margin-top: 10px; }
+.did li { display: flex; align-items: center; gap: 9px; min-height: 28px; }
+.did .i { width: 17px; height: 17px; }
+.did .at { font-weight: 400; color: var(--soft); overflow-wrap: anywhere; }
+.did li.now { color: var(--ink); font-weight: 600; }
+.did li.now .i { animation: turn 3s linear infinite; }
+@keyframes turn { to { rotate: 1turn; } }
+.did summary { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; font-weight: 600; cursor: pointer; list-style: none; border-radius: 6px; }
+.did summary::-webkit-details-marker { display: none; }
+.did summary:hover { color: var(--ink); }
+.did summary .i { transition: transform 0.16s var(--snap); }
+.did[open] summary .i { transform: rotate(180deg); }
+
+/* ---------- what can be used where it stands ---------- */
+.incard { margin-top: 14px; border-top: 2px solid var(--edge); }
+.words > .incard:first-child { margin-top: 0; border-top: 0; }
+.incard .small { display: block; }
+.jobsin { border-bottom: 0; }
+.jobsin li + li { border-top: 1px solid var(--line); }
+.jobin { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 11px 0; text-decoration: none; }
+.msg .words .jobin { font-weight: 400; }
+.jobin .box { width: 48px; height: 40px; font-size: 1.05rem; }
+.jobin b { display: block; line-height: 1.3; }
+.jobin:hover b { text-decoration: underline; }
+.jobin .f { font: 400 1.5rem/1 var(--display); }
+.asked { display: grid; gap: 10px; padding-top: 14px; }
+.words > .asked:first-child { padding-top: 0; }
+.asked header { display: flex; align-items: center; gap: 12px; }
+.asked header :is(.face, .box) { flex: none; }
+.asked header b { display: block; line-height: 1.3; }
+.asked .row { margin: 0; }
+.ltext { min-height: 3lh; max-height: 46vh; resize: none; field-sizing: content; background: var(--page); }
+.fixes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; min-height: 32px; }
+.fixes .vers { margin-left: auto; }
+.asked blockquote { white-space: pre-line; }
+.gapsin { display: grid; gap: 12px; }
+.gapsin label { display: grid; gap: 5px; font-weight: 600; }
+.gapsin label :is(input, select) { font-weight: 400; }
+.stillso { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.words > .thing { margin-top: 12px; }
+
+/* ---------- all chats ---------- */
+#chats { position: fixed; z-index: 45; inset: 0 auto 0 0; width: min(340px, 88vw); display: flex; flex-direction: column; background: var(--page); border-right: 2px solid var(--edge); color: var(--ink); box-shadow: 14px 0 44px rgb(6 18 48 / 0.28); transition: transform 0.22s cubic-bezier(0.32, 0.72, 0, 1); }
+@starting-style { #chats { transform: translateX(-100%); } }
+#chats > header { display: flex; align-items: center; gap: 6px; padding: 12px 10px 8px 16px; }
+#chats > header b { flex: 1; font: 400 1.35rem/1 var(--display); }
+#chats > input { width: auto; margin: 0 14px 6px; }
+
+/* ---------- models, in Me ---------- */
+.capbox { display: inline-flex; gap: 4px; } .capbox input { width: 6em; min-height: 40px; }
+.spent { height: 8px; margin: 10px 0; border-radius: 4px; background: var(--line); overflow: hidden; } .spent i { display: block; height: 100%; background: var(--leaf); }
+.effort { margin-top: 16px; }
+
+@media (max-width: 720px) {
+  :root { --tabs: calc(66px + env(safe-area-inset-bottom)); }
+  body.typing { --tabs: 0px; }
+  body:has(.home.talk) { overflow: hidden; height: 100dvh; }
+  body:has(.home.talk), body:has(.home.talk) main { padding-bottom: 0; }
+  .home .hero { min-height: calc(100svh - var(--bar) - var(--tabs)); padding-bottom: 176px; }
+  .home .hero .row { flex-wrap: wrap; }
+  .boxdock { width: calc(100% - 16px); }
+  .home.rest .boxdock { bottom: calc(8px + var(--tabs)); }
+  .home.talk { height: calc(var(--vh, 100dvh) - var(--bar) - var(--tabs) - 8px); }
+  .home.talk .front { --h: 38px; --sag: 6px; width: 100%; height: 82px; }
+  .home.talk .front .tie { margin-top: 7px; padding: 2px 7px 3px; max-width: 118px; }
+  .home.talk .front .tie::before { height: 7px; }
+  .home.talk .front .tie b { font-size: 0.8125rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .home.talk .swipe { margin: 0; }
+  .talkbar { position: static; grid-row: 1; margin: 0 8px 4px; }
+  .home.talk:has(.talkbar .btn:first-child) .hero { grid-row: 1; margin-top: 44px; }
+  .talkbar:not(:has(.btn:first-child)) { display: none; }
+  .tname { max-width: 60vw; }
+  .convo .thread .lines { width: calc(100% - 16px); padding-top: 22px; gap: 12px; }
+  .msg.bot .words { padding: 12px 14px; }
+  .home.rest.scrolled .ideas { display: none; }
+  .home.rest.scrolled .composer { background: var(--page); }
+  .ideas { margin: 0 0 8px; padding-right: 74px; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 92px), transparent calc(100% - 58px)); mask-image: linear-gradient(to right, #000 calc(100% - 92px), transparent calc(100% - 58px)); }
+  .perch { right: 10px; height: 58px; }
+  .composer textarea { min-height: 44px; padding: 10px 8px 2px; }
+  .mode { padding: 0 4px 0 8px; }
+  .fixes .link { min-height: 40px; }
+  .asked .row .btn:not(.bare) { flex: 1 1 auto; }
+  #nav .tabs a.to { padding-inline: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .offers, #chats, .did summary .i { transition-property: opacity; }
+  .did li.now .i { animation: none; }
+  @starting-style { .offers, #chats { opacity: 0; transform: none; } }
+}
+.msg blockquote { margin: 0; padding-left: 10px; border-left: 3px solid currentColor; opacity: 0.8; }
+/* words that stand on the open city by themselves */
+.thread :is(.dayline, .msgacts:not(:empty), .earlier, .msg > .on), .convo > .status:not(:empty) { background: var(--glass-firm); border-radius: 8px; }
+.thread .msgacts { width: fit-content; }
+.regular.tea { z-index: 1; }
+.folded { border-top: 1px solid var(--line); }
+.reply + .folded { margin-top: 12px; border-top: 2px solid var(--edge); }
+.folded summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 0; cursor: pointer; list-style: none; }
+.folded summary::-webkit-details-marker { display: none; }
+.folded summary header { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.folded summary header > span:last-child { min-width: 0; }
+.folded summary :is(.face, .box) { flex: none; width: 40px; height: 40px; font-size: 1rem; }
+.folded summary b { display: block; line-height: 1.3; }
+.folded summary .small { display: block; }
+.folded summary > .i { transition: transform 0.16s var(--snap); }
+.folded[open] summary > .i { transform: rotate(180deg); }
+.folded summary:hover b { text-decoration: underline; }
+.folded .asked { margin: 0 0 14px; padding-top: 4px; border-top: 0; }
+.folded .asked > header { display: none; }
+:is(.asked, .folded) .face { font: 700 0.9375rem/1 var(--body); }
+@media (pointer: coarse) { .msg:not(:last-child, .shown) .msgacts { display: none; } }

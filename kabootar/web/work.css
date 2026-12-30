@@ -767,17 +767,11 @@ body.asking .sums [aria-selected="true"] {
 }
 
 /* ---------- a new chat: the briefing has the room ---------- */
-.thread .lines.fresh {
-  justify-content: start;
-  width: min(1180px, 100% - 32px);
-}
+
 .brief h2 {
   font-size: clamp(1.5rem, 2.6vw, 2.3rem);
 }
-.brief > p {
-  margin: 6px 0 16px;
-  font-size: 1.0625rem;
-}
+
 .tiles-4 {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
@@ -817,20 +811,6 @@ body.asking .sums [aria-selected="true"] {
 }
 /* wide enough: a name and what it needs on one line */
 @media (min-width: 721px) {
-  .cmain .tile li a {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 14px;
-    padding: 8px 0;
-  }
-  .cmain .tile li .soft {
-    text-align: right;
-  }
-  .cmain .tile .btn {
-    min-height: 34px;
-    padding: 2px 12px;
-  }
 }
 .tile li a:hover b {
   text-decoration: underline;
@@ -841,9 +821,6 @@ body.asking .sums [aria-selected="true"] {
 .tile .btn {
   min-height: 38px;
   padding: 4px 13px;
-}
-#panel .tiles-4 {
-  grid-template-columns: minmax(0, 1fr);
 }
 
 /* ---------- on a phone ---------- */
@@ -974,9 +951,7 @@ body.asking .sums [aria-selected="true"] {
     flex: none;
     width: 8.6em;
   }
-  .thread .lines.fresh {
-    width: calc(100% - 20px);
-  }
+
   .tiles-4 {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1073,7 +1048,6 @@ body.asking .sums [aria-selected="true"] {
 
 /* a short list ends where its last row is, and the city goes on below it */
 @media (min-width: 721px) {
-  .clist,
   body:not(.asking) .human-list {
     align-self: start;
     max-height: 100%;
@@ -1162,7 +1136,7 @@ body {
 #city .layer {
   pointer-events: none;
 }
-#city :is(.sign, #nap a) {
+#city .sign {
   pointer-events: auto;
 }
 
@@ -1305,10 +1279,6 @@ body {
     min-height: calc(100dvh - var(--bar) - 80px - 3.6rem - 66px - 64px - env(safe-area-inset-bottom));
   }
   /* words in a chat stand on the same soft glass as everywhere else */
-  .cmain {
-    --blur: blur(7px) saturate(1.15);
-    background: var(--glass) padding-box;
-  }
 }
 
 /* a job and what waits for a yes are read closely, small grey words too: the firmer sheet, the city sharp around it */
