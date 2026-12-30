@@ -2,7 +2,7 @@
 profile/preferences.toml; `tend` carries it to where models are used, and puts the spare one in for a while when the chosen one
 costs too much this month or doesn't answer. Nothing here calls a model.
 
-What is in place now is kept in the workspace, .models.json: {"spare": {kind: {"why", "until"}}, "month", "seen", "usd"}."""
+What is in place now is kept in the workspace, .models.json: {"spare": {kind: {"why", "until"}}, "month", "usd", "requests": the last one counted}."""
 
 import json
 import os
@@ -104,18 +104,20 @@ def month():
 
 
 def count(home, bot_dir):
-    """Dollars this month at the providers that charge for each use, read from the bot's own record as it grows. Under LOCK."""
+    """Dollars this month at the providers that charge for each use, from Pots' own list of every request to a model: also those that only keep
+    its cache warm, which the conversation doesn't show. Pots keeps the list for a week; it is read here every two minutes. Under LOCK."""
     found = state(home)
     if found.get("month") != month():
-        found |= {"month": month(), "usd": 0, "seen": found.get("seen", 0)}
+        found |= {"month": month(), "usd": 0}
     begin = datetime.now(IST).replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000
-    rows = workspace.ask_log(bot_dir, """SELECT MAX(e.id) AS newest, SUM(CASE WHEN json_extract(m.value, '$.provider') NOT IN (SELECT value FROM json_each(?)) AND json_extract(m.value, '$.timestamp') >= ?
-                                                THEN json_extract(m.value, '$.usage.cost.total') ELSE 0 END) AS usd
-                                         FROM pi_entries e, json_each(e.record, '$.model') m WHERE e.id > ? AND json_extract(m.value, '$.role') = 'assistant'""",
-                             json.dumps(PLANS), begin, found["seen"])
-    if rows and rows[0]["newest"]:
-        found |= {"seen": rows[0]["newest"], "usd": found["usd"] + (rows[0]["usd"] or 0)}
-    keep(home, found)
+    newest = next((row["n"] or 0 for row in workspace.ask_log(bot_dir, "SELECT MAX(rowid) AS n FROM gw_spans WHERE name = 'pi.ai.request'")), 0)
+    seen = found.pop("seen", None)  # until 30 Dec 2026 this was counted from the conversation: what came before is in `usd` already
+    since = found.get("requests", 0 if seen is None else newest)
+    if newest > since:
+        found["usd"] += workspace.ask_log(bot_dir, """SELECT COALESCE(SUM(json_extract(attributes, '$."cost.total"')), 0) AS usd FROM gw_spans
+                                                      WHERE name = 'pi.ai.request' AND rowid > ? AND rowid <= ? AND start_at >= ? AND json_extract(attributes, '$.provider') NOT IN (SELECT value FROM json_each(?))""",
+                                          since, newest, begin, json.dumps(PLANS))[0]["usd"]
+    keep(home, {**found, "requests": newest})
     return found["usd"]
 
 
@@ -144,7 +146,9 @@ def tend(home, bot_dir, ask_bot, stuck):
             elif was and was["why"] == "silent" and was["until"] > time.time():
                 away[kind] = was
         if stuck and "chat" not in away and use["chat"] != use["spare"] and in_place(bot_dir) == use["chat"]:
-            away["chat"] = {"why": "silent", "until": time.time() + TRY_AGAIN}
+            for kind in KINDS:  # no credit left, or their servers are down: what else goes there would fail as well
+                if use[kind].split("/")[0] == use["chat"].split("/")[0]:
+                    away.setdefault(kind, {"why": "silent", "until": time.time() + TRY_AGAIN})
         keep(home, {**found, "spare": away})
     put_in_place(bot_dir, now(home, "chat"), use["thinking"])
     follow_routines(ask_bot, now(home, "work"))

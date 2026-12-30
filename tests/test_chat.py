@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import socket
+import sqlite3
 import subprocess
 import tempfile
 import threading
@@ -150,9 +151,37 @@ class ModelTests(unittest.TestCase):
         self.tend()
         self.assertIn("doesn't answer", self.tend("overloaded")[0])
         self.assertEqual(json.loads((self.bot / "bot.json").read_text())["model"], models.SPARE)
+        self.assertEqual({models.now(self.home, kind) for kind in models.KINDS}, {models.SPARE})  # no credit: the others would fail too
         with mock.patch.object(models.time, "time", return_value=time.time() + models.TRY_AGAIN + 5):
             self.tend()
             self.assertEqual(models.now(self.home, "chat"), models.BEST)
+
+
+class MoneyTests(unittest.TestCase):
+    def test_every_request_that_costs_is_counted_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            bot, home = Path(folder), Path(folder) / "workspace"
+            home.mkdir()
+            log = sqlite3.connect(bot / "bot.sqlite")
+            self.addCleanup(log.close)
+            log.execute("CREATE TABLE gw_spans (span_id TEXT PRIMARY KEY, name TEXT, start_at INTEGER, end_at INTEGER, attributes TEXT)")
+            now = time.time() * 1000
+
+            def asked(provider, usd, at=now, name="pi.ai.request"):
+                log.execute("INSERT INTO gw_spans VALUES (hex(randomblob(8)), ?, ?, ?, ?)", (name, at, at, json.dumps({"provider": provider, "cost.total": usd})))
+                log.commit()
+            self.assertEqual(models.count(home, bot), 0)
+            for one in (("anthropic", 1.5), ("anthropic", 0.25), ("zai", 9), ("anthropic", 40, now - 32 * 86400e3), ("anthropic", 7, now, "wake")):
+                asked(*one)
+            self.assertEqual(models.count(home, bot), 1.75)
+            self.assertEqual(models.count(home, bot), 1.75)
+            models.add_cost(home, 0.5)
+            asked("anthropic", 1)
+            self.assertEqual(models.count(home, bot), 3.25)
+            models.keep(home, {"month": models.month(), "usd": 11, "seen": 21562})  # as it was counted before: not counted again
+            self.assertEqual(models.count(home, bot), 11)
+            asked("anthropic", 2)
+            self.assertEqual(models.count(home, bot), 13)
 
 
 class PaperTests(unittest.TestCase):
