@@ -239,7 +239,7 @@ class Web(BaseHTTPRequestHandler):
         if not who["refresh_token"]:
             return self.go(f"{home}/google-no")
         client = signin.google_client()
-        self.hub.desk(person, "google", {"client_id": client["client_id"], "client_secret": client["client_secret"], "refresh_token": who["refresh_token"]})
+        self.hub.safe(person, "google", {"client_id": client["client_id"], "client_secret": client["client_secret"], "refresh_token": who["refresh_token"]})
         owner = signin.person_of("google", who["sub"])
         if owner is None:
             signin.add_login(person, "google", who["sub"], who["email"])
@@ -312,20 +312,20 @@ class Web(BaseHTTPRequestHandler):
         if path == "pulse":
             if query.get("here"):
                 hub.here[person] = time.time()
-            return self.json({**hub.desk(person, "chat", {"after": int(query.get("after") or 0)}), "stamp": self.stamp(person), "build": build()} if self.settled(person) else {"state": store.person(person)["state"]})
+            return self.json({**self.chat(person, query), "stamp": self.stamp(person), "build": build()} if self.settled(person) else {"state": store.person(person)["state"]})
         if path == "live":
             return self.stream(person, "live")
         if path == "watch":
             return self.stream(person, "watch/still" if query.get("still") else "watch")
         if path == "chat":
-            return self.json(hub.desk(person, "chat", {"after": int(query.get("after") or 0)}))
+            return self.json(self.chat(person, query))
         if re.fullmatch(r"request/\d{1,9}", path):
             try:
                 return self.json(ledger.look(person, int(path[8:])))
             except LookupError:
                 raise Refuse(404, "I don't know that one.") from None
         if path == "status":
-            return self.json(hub.desk(person, "status", {"fresh": query.get("fresh") == "1"}))
+            return self.json({**hub.desk(person, "status", {}), **self.beside(person, "status", {"fresh": query.get("fresh") == "1"}, {"google": None, "sites": {}, "way_out": None})})
         if path == "notice":  # what a notification says, asked by the device itself
             return self.json({"notices": notices.for_device(person, query.get("to", "")), "waiting": hub.waiting(person), "csrf": session["csrf"]})
         if path == "chatfile":
@@ -346,6 +346,18 @@ class Web(BaseHTTPRequestHandler):
         if re.fullmatch(r"look/[\w-]+", path):
             return self.reply(200, hub.desk(person, path), "image/png", "private, max-age=86400")
         self.json({"error": "no such thing"}, 404)
+
+    def chat(self, person, query):
+        """What is new in the conversation, and who has the browser."""
+        return {**self.hub.desk(person, "chat", {"after": int(query.get("after") or 0)}), **self.beside(person, "driving", {}, {"browser": None})}
+
+    def beside(self, person, what, asked, without):
+        """Something of their safe's that belongs to an answer; the answer comes all the same when the safe is silent."""
+        try:
+            return self.hub.safe(person, what, asked, timeout=70)
+        except DeskError as error:
+            print(f"safe {person} {what}: {error}", flush=True)
+            return without
 
     def stream(self, person, what):
         """What the bot writes, or what the person's browser shows, while it happens (server-sent events)."""
@@ -526,7 +538,9 @@ class Web(BaseHTTPRequestHandler):
             return hub.telegram_off(person)
         if path == "say":
             return self.say(person, asked)
-        if path in ("add", "stop", "models", "attach", "history", "found", "title", "more", "rest", "find", "filter", "network", "site", "upload", "ask", "roles", "job", "app", "settings", "company", "company/change", "askbot", "round", "week", "offers", "offer/change", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/swap", "doc/show", "doc/page", "doc/word", "doc/open", "resumes"):
+        if path == "site":
+            return hub.safe(person, path, asked)
+        if path in ("add", "stop", "models", "attach", "history", "found", "title", "more", "rest", "find", "filter", "network", "upload", "ask", "roles", "job", "app", "settings", "company", "company/change", "askbot", "round", "week", "offers", "offer/change", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/swap", "doc/show", "doc/page", "doc/word", "doc/open", "resumes"):
             return hub.desk(person, path, asked)
         raise Refuse(404, "no such thing")
 

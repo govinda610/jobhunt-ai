@@ -1,5 +1,5 @@
 #!/bin/bash
-# One new person: an account, a browser profile, a bot and a desk. Safe to run again after a failure.
+# One new person: an account, a browser profile, a safe, a bot and a desk. Safe to run again after a failure.
 #   person.sh ID NAME [ACCOUNT]      ACCOUNT: a Unix account that exists already; default kb-ID
 # Shared by everyone and read only: the programs in /opt/career-tools and the model logins in /etc/kabootar/models.
 set -euo pipefail
@@ -16,28 +16,25 @@ chmod 750 "$home"
 loginctl enable-linger "$account"
 as mkdir -p -m 700 "$home/.config/systemd/user/pots.service.d" "$home/.config/systemd/user/default.target.wants" "$home/.pi/agent" "$home/.pots/bots/$bot/terminal" "$home/.pots/secrets"
 
-echo "== browser"
+echo "== browser and safe"
 port=$(sed -n "s/^$account //p" /etc/kabootar/chrome-ports)
 if [ -z "$port" ]; then
     owner=$(stat -c %U "$websearch")
     profile() { sudo -u "$owner" sh -c "cd '$websearch' && .venv/bin/python -c \"import json, sys, profiles; $1\" '$id'"; }
     token=$(profile "print(profiles.new_token(sys.argv[1]) if sys.argv[1] in profiles.registry() else profiles.add(sys.argv[1]))" | tail -1)
     port=$(profile "print(profiles.registry()[sys.argv[1]]['chrome_port'])" | tail -1)
-    echo "$account $port" >> /etc/kabootar/chrome-ports
-    "$app/deploy/chrome-ports.sh"
+    printf %s "$token" | "$app/deploy/safe.sh" "$account" "$port"
+    token=$(sudo -u "$owner" sh -c "cd '$websearch' && .venv/bin/python -c 'import sys, profiles; print(profiles.agent_token(sys.argv[1]))' '$id'" | tail -1)  # the bot's own: the same browser, but it can't act as the person
     umask 077
     cat > "$home/.config/career.env" <<ENV
 PATH=$tools/bin:$tools/node/bin:/usr/local/bin:/usr/bin:/bin
 WS_SESSION=career
 WS_MAX_CHARS=30000
-JH_CHROME_CDP=http://127.0.0.1:$port
+JH_SAFE=/run/kabootar-safe/$account/safe.sock
 JH_HOME=$workspace
 JH_GATE=/run/kabootar/gate.sock
 JH_GATE_HOME=$workspace
-KABOOTAR_RELAY=1
 MCP_AUTH_TOKEN=$token
-GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE=$home/.config/gws/credentials.json
-GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file
 NODE_OPTIONS=--import=$app/deploy/telegram-here.mjs
 ENV
     chown "$account:$account" "$home/.config/career.env"

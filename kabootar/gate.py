@@ -26,7 +26,7 @@ class Ask(socketserver.StreamRequestHandler):
 
     def handle(self):
         try:
-            person = self.server.only or store.one("SELECT id FROM people WHERE unix_user = ?", peer_user(self.request))
+            person = self.server.only or store.one("SELECT id FROM people WHERE unix_user = ?", peer_user(self.request).removesuffix("-safe"))  # their safe (kabootar/safe.py) speaks for the same person
             if person is None:
                 return self.answer({"refused": "this account has no person in Kabootar"})
             asked = json.loads(self.rfile.readline(2_000_000))

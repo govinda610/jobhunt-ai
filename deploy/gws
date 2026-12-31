@@ -1,0 +1,25 @@
+#!/usr/bin/python3 -I
+"""`gws` for a bot's account: the person's Google login is in their safe (kabootar/safe.py), which answers reading questions only."""
+
+import base64
+import os
+import pwd
+import sys
+from pathlib import Path
+
+sys.path.insert(0, "/opt/kabootar/app")
+from jh import safe  # noqa: E402
+from jh.shared import UsageError  # noqa: E402
+
+os.environ.setdefault("JH_SAFE", f"/run/kabootar-safe/{pwd.getpwuid(os.getuid()).pw_name}/safe.sock")
+argv = sys.argv[1:]
+try:
+    answer = safe.call("gws", {"argv": argv}, timeout=180)
+    if "file" in answer:
+        named = next((argv[n + 1] for n, word in enumerate(argv[:-1]) if word in ("--output", "-o")), None) or next(word.partition("=")[2] for word in argv if word.startswith(("--output=", "-o=")))
+        Path(named).write_bytes(base64.b64decode(answer["file"]))
+except (UsageError, OSError, StopIteration) as error:
+    sys.exit(f"gws: {error}")
+sys.stderr.write(answer["err"])
+sys.stdout.write(answer["out"])
+sys.exit(answer["code"])

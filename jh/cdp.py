@@ -1,4 +1,5 @@
-"""Print HTML to PDF with a running Chrome over the DevTools protocol (stdlib only).
+"""Print HTML to PDF with a running Chrome over the DevTools protocol (stdlib only), or have the safe do it (jh/safe.py) for an
+account that may not touch the browser.
 
 The server's Chrome runs as another user and cannot read the bot's files, so the HTML is sent as text
 (Page.setDocumentContent) in a new tab and the PDF comes back as base64. The endpoint is JH_CHROME_CDP
@@ -14,6 +15,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlparse
 
+from jh import safe
 from jh.shared import UsageError
 
 DEFAULT_ENDPOINT = "http://127.0.0.1:9333"
@@ -35,6 +37,8 @@ def sealed(html):
 
 def print_pdf(html, page_size=None, scale=1.0):
     """PDF bytes of `html`. page_size None keeps the page's own CSS @page size; "A4" or "Letter" overrides it."""
+    if safe.on():
+        return base64.b64decode(safe.call("print", {"html": html, "page_size": page_size, "scale": scale})["pdf"])
     endpoint = os.environ.get("JH_CHROME_CDP", DEFAULT_ENDPOINT)
     try:
         with urllib.request.urlopen(f"{endpoint}/json/version", timeout=10) as response:
@@ -42,7 +46,8 @@ def print_pdf(html, page_size=None, scale=1.0):
     except (urllib.error.URLError, OSError) as error:
         raise UsageError(f"no Chrome at {endpoint} ({error}); start it or set JH_CHROME_CDP")
     with Connection(browser_url) as chrome:
-        target = chrome.call("Target.createTarget", url="about:blank")["targetId"]
+        room = chrome.call("Target.createBrowserContext", disposeOnDetach=True)["browserContextId"]  # without anybody's logins
+        target = chrome.call("Target.createTarget", url="about:blank", browserContextId=room)["targetId"]
         try:
             session = chrome.call("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
             frame = chrome.call("Page.getFrameTree", session=session)["frameTree"]["frame"]["id"]
@@ -54,7 +59,7 @@ def print_pdf(html, page_size=None, scale=1.0):
                 options["paperWidth"], options["paperHeight"] = PAGE_SIZES[page_size]
             data = chrome.call("Page.printToPDF", session=session, **options)["data"]
         finally:
-            chrome.call("Target.closeTarget", targetId=target)
+            chrome.call("Target.disposeBrowserContext", browserContextId=room)
     return base64.b64decode(data)
 
 

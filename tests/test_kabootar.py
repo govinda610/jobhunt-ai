@@ -1,5 +1,6 @@
 """The app and the approval service, end to end: the real socket, web server and desk, a fake Telegram, and the real jh."""
 
+import base64
 import getpass
 import gzip
 import hashlib
@@ -28,12 +29,12 @@ TOP = Path(ROOT.name)
 # Whoever runs the tests, a bot in its own workspace too: nothing here may reach the real one, its approval service or its keys.
 for name in [name for name in os.environ if name.startswith(("JH_", "KABOOTAR_"))]:
     del os.environ[name]
-os.environ.update(HOME=str(TOP), JH_HOME=str(TOP / "nowhere"), KABOOTAR_HOME=str(TOP / "home"), KABOOTAR_DESKS=str(TOP / "desks"))
+os.environ.update(HOME=str(TOP), JH_HOME=str(TOP / "nowhere"), KABOOTAR_HOME=str(TOP / "home"), KABOOTAR_DESKS=str(TOP / "desks"), KABOOTAR_SAFES=str(TOP / "safes"))
 
 from jh import act, prefs, remote  # noqa: E402
-from jh.shared import open_db  # noqa: E402
+from jh.shared import UsageError, open_db  # noqa: E402
 from kabootar import hub as hubs  # noqa: E402
-from kabootar import carry, ledger, push, signin, store, telegram, web, words, workspace  # noqa: E402
+from kabootar import carry, ledger, push, safe, signin, store, telegram, web, words, workspace  # noqa: E402
 from kabootar.gate import Gate  # noqa: E402
 
 ME = getpass.getuser()
@@ -94,6 +95,7 @@ class Base(unittest.TestCase):
     def start(cls):
         """Everything once, for all the classes below."""
         (TOP / "desks" / ME).mkdir(parents=True, exist_ok=True)
+        (TOP / "safes" / ME).mkdir(parents=True, exist_ok=True)
         cls.workspace = TOP / "bots" / "career" / "workspace"
         cls.bin = TOP / "bin"
         cls.bin.mkdir(exist_ok=True)
@@ -103,7 +105,7 @@ class Base(unittest.TestCase):
             tool.chmod(0o755)
         cls.gate_path = str(TOP / "gate.sock")
         cls.env = {**os.environ, "PATH": f"{cls.bin}:{os.environ['PATH']}", "JH_HOME": str(cls.workspace), "JH_GATE": cls.gate_path, "JH_GATE_HOME": str(cls.workspace),
-                   "KABOOTAR_DESK": str(TOP / "desks" / ME / "desk.sock"), "KABOOTAR_USER": ME, "PYTHONPATH": str(REPO), "HOME": str(TOP), "JH_CHROME_CDP": "http://127.0.0.1:9"}
+                   "KABOOTAR_DESK": str(TOP / "desks" / ME / "desk.sock"), "KABOOTAR_USER": ME, "PYTHONPATH": str(REPO), "HOME": str(TOP), "JH_SAFE": str(TOP / "safes" / ME / "safe.sock")}
         subprocess.run([sys.executable, "-m", "jh.cli", "init"], cwd=REPO, env=cls.env, check=True, capture_output=True)
         store.prepare()
         if not store.person("asker"):
@@ -115,14 +117,15 @@ class Base(unittest.TestCase):
         cls.patch.start()
         cls.port, cls.bots_port = free_port(), free_port()
         cls.hub = hubs.Hub(f"http://127.0.0.1:{cls.port}")
-        cls.hub.deliver = lambda person, event, name, note: cls.hub.desk(person, "wake", {"id": name, "note": note})  # never a real browser
+        Base.deliver, cls.hub.deliver = staticmethod(cls.hub.deliver), lambda person, event, name, note: cls.hub.desk(person, "wake", {"id": name, "note": note})  # the safe's own way is in WallTests
         cls.hub.telegram = telegram.Telegram(cls.hub, TOKEN, cls.hub.url)
         telegram.serve_bots(TOKEN, cls.bots_port, cls.hub.url)
         for work in (Gate(cls.gate_path, cls.hub.act).serve_forever, cls.hub.telegram.run, cls.hub.release):
             threading.Thread(target=work, daemon=True).start()
         web.serve(cls.hub, cls.port)
         cls.desk = subprocess.Popen([sys.executable, "-m", "kabootar.desk"], cwd=REPO, env=cls.env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-        wait_for(lambda: (TOP / "desks" / ME / "desk.sock").exists())
+        cls.safe = subprocess.Popen([sys.executable, "-m", "kabootar.safe"], cwd=REPO, env={**cls.env, "KABOOTAR_SAFE": cls.env["JH_SAFE"], "KABOOTAR_BOT_USER": ME}, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+        wait_for(lambda: (TOP / "desks" / ME / "desk.sock").exists() and Path(cls.env["JH_SAFE"]).exists())
 
     def setUp(self):
         with ledger.opened("asker") as conn:
@@ -153,6 +156,12 @@ class Base(unittest.TestCase):
         note = TOP / "note.txt"
         note.write_text(words)
         return self.jh("act", "propose", "--kind", "message", "--target", f"contact:{contact}", "--payload", str(note), "--summary", "Write to Asha", "--why", "Asha is hiring for the agents role.")["id"]
+
+    def ask_to_connect(self, name="Meera Iyer"):
+        """A request the bot carries out itself, in the browser."""
+        contact, note = self.contact(name, connected="no"), TOP / "note.txt"
+        note.write_text("Hello there")
+        return self.jh("act", "propose", "--kind", "connect", "--target", f"contact:{contact}", "--payload", str(note), "--summary", "Connect", "--why", "They hire.")["id"]
 
     # what a browser does
     def http(self, method, path, body=None, cookies=None, csrf="", origin=None, kind="application/json"):
@@ -203,8 +212,9 @@ def setUpModule():
 
 
 def tearDownModule():
-    Base.desk.terminate()
-    Base.desk.wait()
+    for program in (Base.desk, Base.safe):
+        program.terminate()
+        program.wait()
     Base.patch.stop()
 
 
@@ -233,7 +243,7 @@ class GateTests(Base):
         self.assertEqual(ledger.get("asker", self.ask())["state"], "proposed")
 
     def test_a_yes_can_be_called_back_then_starts_once(self):
-        event = self.ask()
+        event = self.ask_to_connect()
         self.post("decide", {"id": event, "yes": True})
         self.assertIn("call event", self.jh("act", "start", str(event), expect=2)["error"])
         self.post("undecide", {"id": event})
@@ -241,10 +251,10 @@ class GateTests(Base):
         with mock.patch.object(ledger, "HOLD_SECONDS", 0):
             self.post("decide", {"id": event, "yes": True})
             time.sleep(1.1)
-        self.assertEqual(self.jh("act", "start", str(event))["body"], NOTE)
+        self.assertEqual(self.jh("act", "start", str(event))["body"], "Hello there")
         self.jh("act", "start", str(event), expect=2)
         self.assertEqual(self.post("undecide", {"id": event})[0], 400)
-        self.assertEqual(self.jh("act", "done", str(event), "--seen", "last in the thread")["state"], "done")
+        self.assertEqual(self.jh("act", "done", str(event), "--seen", "it says Pending")["state"], "done")
 
     def test_the_bot_is_woken_after_the_wait_and_not_before(self):
         event = self.ask()
@@ -435,10 +445,9 @@ class GateTests(Base):
 
     def test_the_way_out_is_told_as_it_is(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {"JH_WAY_OUT_NOTE": f"{folder}/note", "JH_HOME": folder}):
-            from kabootar import desk  # it runs as one person: it wants to know whose workspace when it starts
-            self.assertIsNone(desk.way_out())  # a server without one: the app doesn't mention it
+            self.assertIsNone(safe.way_out())  # a server without one: the app doesn't mention it
             (Path(folder) / "note").write_text('{"using": "", "join": "https://login.tailscale.com/a/x"}')
-            self.assertEqual(desk.way_out(), {"name": "", "join": "https://login.tailscale.com/a/x"})
+            self.assertEqual(safe.way_out(), {"name": "", "join": "https://login.tailscale.com/a/x"})
 
     def test_a_year_in_a_cv_stays_a_year(self):
         cv = "Acme, 2019 - 2022\nLotus, Mar 2022 to 05/2024"
@@ -478,16 +487,17 @@ class GateTests(Base):
         self.assertIn("already connected", self.jh("act", "start", str(event), expect=2)["error"])
 
     def test_the_browser_goes_ahead_only_behind_a_started_yes(self):
-        send = 'click button "Send" on linkedin.com'
+        send = 'Allow this on www.linkedin.com?\n\nclick button "Send invitation"'
         self.assertFalse(self.hub.covers("asker", send)["allow"])
         self.assertTrue(self.hub.covers("asker", 'click button "Search" on naukri.com')["allow"])
-        event = self.ask()
+        event = self.ask_to_connect()
         self.post("decide", {"id": event, "yes": True})
         self.assertFalse(self.hub.covers("asker", send)["allow"])
         with ledger.opened("asker") as conn:
             conn.execute("UPDATE events SET hold_until = NULL")
         self.jh("act", "start", str(event))
         self.assertTrue(self.hub.covers("asker", send)["allow"])
+        self.assertFalse(self.hub.covers("asker", send.replace("www.linkedin.com", "jobs.acme.test"))["allow"])
 
 
 class RightRequestTests(Base):
@@ -968,8 +978,82 @@ class YesTests(Base):
         ledger.start("asker", event)
         self.assertTrue(self.may('click [3] button "Submit"'))
         self.assertFalse(self.may('click [3] button "Submit"', "jobs.other.test"))
+        for action in ("run this script on the page:\n\ndocument.forms[0].submit()", "call the Chrome DevTools Protocol on the page:\n\nRuntime.evaluate {}", 'click iframe "" at (3, 4)' ):
+            self.assertEqual(self.may(action), action.startswith("click"), action)  # a yes covers no script
         ledger.done("asker", event, "Thank you page")
         self.assertFalse(self.may('click [3] button "Submit"'))
+
+    def test_what_nobody_can_read_or_sends_at_once_needs_a_yes_too(self):
+        for action in ("run this script on the page:\n\nel['cl' + 'ick']()", "run this script in every page this tab loads, before the page's own scripts:\n\n1", "change what this page receives:\n\n[]", 'click iframe "" at (3, 4)',
+                       'click [3] button "Absenden"', 'click [3] button "応募"'):
+            self.assertFalse(self.may(action), action)
+        self.assertTrue(self.may("call the Chrome DevTools Protocol on the page:\n\nAccessibility.getFullAXTree {}"))
+        self.assertFalse(self.may('click [3] button "Apply"', "www.naukri.com"))
+        self.assertTrue(self.may('click [3] button "Apply on company site"', "www.naukri.com"))
+        self.assertTrue(self.may('click [3] button "Apply"', "jobs.acme.test"))
+
+    def approved(self, event):
+        self.hub.decide("asker", event, True, "app")
+        with ledger.opened("asker") as conn:
+            conn.execute("UPDATE events SET hold_until = NULL")
+        store.run("DELETE FROM releases")
+        return ledger.get("asker", event)
+
+    def carried(self, event, answer, starts=True):
+        """What the hub asked of the safe, and what became of the request."""
+        asked = []
+
+        def safe_(person, what, body, timeout=0):
+            asked.append(body)
+            if starts:
+                self.hub.act(person, "start", {"id": body["id"]})
+            return answer
+        with mock.patch.object(self.hub, "safe", safe_), mock.patch.object(self.hub, "notify") as notify:
+            self.deliver("asker", ledger.get("asker", event), "x", "note")
+            wait_for(lambda: asked and not self.hub.carrying and notify.call_count or "stopped" in answer and ledger.get("asker", event)["state"] == "proposed")
+        return asked[0], ledger.get("asker", event)
+
+    def test_a_message_goes_through_the_safe_and_never_through_the_bot(self):
+        event = self.ask()
+        self.approved(event)
+        self.assertIn("by themselves", self.jh("act", "start", str(event), expect=2)["error"])
+        asked, after = self.carried(event, {"sent": "It stands last in the thread.", "picture": "cG5n"})
+        self.assertEqual((asked["how"], asked["body"], asked["card"]["url"]), ("linkedin", NOTE, "https://www.linkedin.com/in/asha-verma"))
+        self.assertEqual((after["state"], after["card"]["seen"], after["card"]["shot"]), ("done", "It stands last in the thread.", True))
+        self.assertEqual((self.workspace / "out" / "sent" / f"{event}.png").read_bytes(), b"png")
+
+    def test_a_message_that_did_not_go_or_is_not_seen_is_said_as_it_is(self):
+        event = self.ask()
+        self.approved(event)
+        self.assertEqual(self.carried(event, {"problem": "the open thread is with Linnea"}, starts=False)[1]["state"], "approved")
+        self.assertIn("hasn't gone out: the open thread is with Linnea", store.get_meta(f"stuck:asker:{event}"))
+        self.assertEqual(self.carried(event, {"stopped": True}, starts=False)[1]["state"], "proposed")
+        self.approved(event)
+        after = self.carried(event, {"problem": "it is not in the thread"})[1]
+        self.assertEqual((after["state"], bool(after["started_at"])), ("approved", True))
+        self.assertIn("I can't see that it arrived", store.get_meta(f"stuck:asker:{event}"))
+
+    def test_a_mail_goes_with_the_files_as_they_were_at_the_yes(self):
+        file = self.workspace / "out" / "cv.pdf"
+        file.parent.mkdir(exist_ok=True)
+        file.write_bytes(b"approved")
+        event = ledger.propose("asker", "email_send", "thread:18c0ffee18c0ffee", "Reply", None, "Thank you!", "She asked.", json.dumps({"to": "Ada <ada@acme.test>", "subject": "Hello", "attachments": ["out/cv.pdf"]}))["id"]
+        self.approved(event)
+        file.write_bytes(b"something else")
+        asked, after = self.carried(event, {"sent": "It is in your Sent folder."})
+        self.assertEqual((asked["how"], asked["card"]["to"], asked["files"]), ("mail", "ada@acme.test", [{"name": "cv.pdf", "content": base64.b64encode(b"approved").decode()}]))
+        self.assertEqual(after["state"], "done")
+        bad = ledger.propose("asker", "email_send", "thread:18c0ffee18c0ffef", "Reply", None, "Hi", "x", json.dumps({"to": "ada@acme.test", "subject": "Hello", "attachments": ["../../../note.txt"]}))["id"]
+        self.assertEqual(self.post("decide", {"id": bad, "yes": True})[0], 400)
+        self.assertEqual(ledger.get("asker", bad)["state"], "proposed")
+
+    def test_a_mail_without_an_address_goes_back_to_the_bot(self):
+        event = ledger.propose("asker", "email_send", "thread:18c0ffee18c0ffee", "Reply", None, "Thank you!", "She asked.", json.dumps({"subject": "Hello"}))["id"]
+        self.approved(event)
+        with mock.patch.object(self.hub, "safe") as safe_:
+            self.deliver("asker", ledger.get("asker", event), "x", "note")
+        safe_.assert_not_called()
+        self.assertIn("--to ADDRESS", self.told_the_bot())
 
     def test_a_yes_that_nobody_acts_on_is_chased_and_the_person_hears_of_it(self):
         event = self.ask()
@@ -985,7 +1069,7 @@ class YesTests(Base):
     def test_a_stopped_message_waits_for_a_yes_again(self):
         event = self.ask()
         ledger.decide("asker", event, True, "app")
-        self.hub.act("asker", "stopped", {"id": event})
+        ledger.stopped("asker", event)
         self.assertEqual(ledger.get("asker", event)["state"], "proposed")
 
     def test_done_needs_what_was_seen(self):
@@ -1270,9 +1354,9 @@ class DeskTests(Base):
             self.assertIn(kept, self.http("GET", asked)[1].headers["Cache-Control"])
 
     def signed_out_of_linkedin(self, out):
-        real = self.hub.desk
+        real = self.hub.safe
         state = {"out": out}
-        patch = mock.patch.object(self.hub, "desk", lambda person, path, *more: {"sites": {"linkedin": not state["out"]}} if path == "status" else real(person, path, *more))
+        patch = mock.patch.object(self.hub, "safe", lambda person, path, *more, **how: {"sites": {"linkedin": not state["out"]}} if path == "status" else real(person, path, *more, **how))
         patch.start()
         self.addCleanup(patch.stop)
         return state
@@ -1473,6 +1557,13 @@ class DeskTests(Base):
         self.assertEqual((line["text"], line["place"]), ("hello there", f"dm-{TOP.name.lower()}"))
 
 
+    def test_the_app_reaches_the_browser_through_the_safe(self):
+        self.assertEqual(self.post("site", {"act": "open", "url": "https://a.example"}), (400, {"error": "your own browser isn't set up yet"}))  # this one has no key
+        who = self.signed_in()[0]
+        self.assertIsNone(self.http("GET", "/api/chat", cookies=who)[1]["browser"])
+        status = self.http("GET", "/api/status", cookies=who)[1]
+        self.assertEqual((status["google"], status["way_out"], set(status["sites"])), (True, None, set(hubs.SITES)))
+
     def test_the_browser_window_opens_web_addresses_and_switches_tabs(self):
         heard = []
 
@@ -1498,16 +1589,14 @@ class DeskTests(Base):
         server = ThreadingHTTPServer(("127.0.0.1", 0), Browser)
         self.addCleanup(server.shutdown)
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        with mock.patch.dict(os.environ, {"JH_HOME": str(self.workspace), "MCP_AUTH_TOKEN": "t"}):
-            from kabootar import desk
-            from jh.shared import UsageError
-            with mock.patch.object(desk, "WS", f"http://127.0.0.1:{server.server_address[1]}"):
+        with mock.patch.dict(os.environ, {"MCP_AUTH_TOKEN": "t"}):
+            with mock.patch.object(safe, "WS", f"http://127.0.0.1:{server.server_address[1]}"):
                 for bad in ("javascript:alert(1)", "file:///etc/passwd", "jobs.example.com", ""):
                     with self.assertRaises(UsageError):
-                        desk.site({"act": "open", "url": bad})
-                desk.site({"act": "open", "url": "https://jobs.example.com/apply"})
-                desk.site({"act": "tab", "id": "t1"})
-                shown = desk.site({})
+                        safe.site({"act": "open", "url": bad})
+                safe.site({"act": "open", "url": "https://jobs.example.com/apply"})
+                safe.site({"act": "tab", "id": "t1"})
+                shown = safe.site({})
         self.assertEqual(heard, [{"type": "open", "url": "https://jobs.example.com/apply"}, {"type": "tab", "id": "t1"}])
         self.assertEqual((shown["title"], shown["tab"], [tab["id"] for tab in shown["tabs"]]), ("Apply", "t2", ["t1", "t2"]))
 

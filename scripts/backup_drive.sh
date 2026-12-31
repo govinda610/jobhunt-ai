@@ -50,6 +50,12 @@ if [ -n "${JH_BACKUP_KEY_FILE:-}" ]; then
     mime="application/pgp-encrypted"
 fi
 
+if [ -n "${JH_SAFE:-}" ]; then  # their Drive is not open to this account: the safe puts it there and tidies up
+    PYTHONPATH=$(dirname "$0")/.. python3 -c 'import sys; from jh import safe
+print("uploaded:", safe.call(f"backup/{sys.argv[2]}", open(sys.argv[1], "rb"), timeout=1800))' "$upload_path" "$upload_name"
+    exit
+fi
+
 python3 - "$folder_name" "$upload_path" "$upload_name" "$mime" "$keep" <<'EOF'
 import json
 import os

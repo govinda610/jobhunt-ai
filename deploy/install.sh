@@ -14,6 +14,7 @@ git -C "$app" pull --quiet --ff-only
 # everybody's `ws` is the one of the search server that runs here
 search=$(sed -n 's|^WEB_SEARCH=||p' /etc/kabootar/env 2>/dev/null || true)
 [ ! -f "${search:-/home/websearch/web-search-mcp}/ws" ] || install -m 755 "${search:-/home/websearch/web-search-mcp}/ws" /opt/career-tools/bin/ws
+ln -sfn "$app/deploy/gws" /opt/career-tools/bin/gws  # the real one is run by the safes alone
 if [ ! -f /etc/kabootar/env ]; then
     host=${1:?the first time needs the hostname}
     cat > /etc/kabootar/env <<ENV
@@ -43,5 +44,6 @@ systemctl enable --quiet kabootar.service kabootar-people.path kabootar-backup.t
 systemctl restart kabootar.service kabootar-chrome-ports.service
 systemctl start kabootar-people.path kabootar-backup.timer
 for desk in $(systemctl list-units --plain --no-legend 'kabootar-desk@*' | awk '{print $1}'); do systemctl restart "$desk"; done
+for safe in $(systemctl list-units --plain --no-legend 'kabootar-safe@*' | awk '{print $1}'); do systemctl restart "$safe"; done
 sleep 2
 curl -fsS -o /dev/null "http://127.0.0.1:8790/about" && echo "Kabootar runs at https://$host"

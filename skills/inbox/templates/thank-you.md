@@ -1,6 +1,6 @@
 # Thank-you after an interview
 
-Send within 24 hours of the round, on the thread of the invite (`gws gmail +reply`). Kind: `email_send`.
+Send within 24 hours of the round, on the thread of the invite (`--target thread:THREAD_ID`). Kind: `email_send`.
 Under 80 words. Name one thing the interviewer said, and answer one thing you did not fully answer in the room
 (only if you have a real answer from `profile/stories.md` or the master CV). No new claims.
 

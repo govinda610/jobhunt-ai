@@ -36,7 +36,7 @@ PORT = int(os.environ.get("KABOOTAR_PORT", "8790"))
 URL = os.environ.get("KABOOTAR_URL", f"http://localhost:{PORT}")
 CHROME = next((path for path in ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", shutil.which("google-chrome"), shutil.which("chromium")) if path and Path(path).exists()), None)
 CDP, FAKE_BROWSER = PORT + 1000, PORT + 2000
-os.environ.update(KABOOTAR_HOME=str(TOP / "home"), KABOOTAR_DESKS=str(TOP / "desks"), KABOOTAR_MOST_PEOPLE="50", KB_LINKED=str(TOP / "linked.txt"))
+os.environ.update(KABOOTAR_HOME=str(TOP / "home"), KABOOTAR_DESKS=str(TOP / "desks"), KABOOTAR_SAFES=str(TOP / "safes"), KABOOTAR_MOST_PEOPLE="50", KB_LINKED=str(TOP / "linked.txt"))
 
 from jh import applications, cdp, db, wsparse  # noqa: E402
 from kabootar import demo_later, ledger, store, web, words  # noqa: E402
@@ -100,8 +100,11 @@ def make_place(person, unix_user):
     home = TOP / "people" / person
     workspace = home / ".pots" / "bots" / "career" / "workspace"
     workspace.mkdir(parents=True, exist_ok=True)
-    env = {**os.environ, "HOME": str(home), "PATH": f"{TOP / 'bin'}:{os.environ['PATH']}", "JH_HOME": str(workspace), "JH_GATE": str(TOP / f"{person}.sock"), "JH_CHROME_CDP": f"http://127.0.0.1:{CDP}",
-           "KABOOTAR_DESK": str(TOP / "desks" / unix_user / "desk.sock"), "WS_URL": f"http://127.0.0.1:{FAKE_BROWSER}", "MCP_AUTH_TOKEN": person, "KABOOTAR_USER": os.environ.get("USER", "me"), "PYTHONPATH": str(REPO)}
+    env = {**os.environ, "HOME": str(home), "PATH": f"{TOP / 'bin'}:{os.environ['PATH']}", "JH_HOME": str(workspace), "JH_GATE": str(TOP / f"{person}.sock"), "JH_SAFE": str(TOP / "safes" / unix_user / "safe.sock"),
+           "KABOOTAR_DESK": str(TOP / "desks" / unix_user / "desk.sock"), "KABOOTAR_USER": os.environ.get("USER", "me"), "PYTHONPATH": str(REPO)}
+    for secret in ("MCP_AUTH_TOKEN", "JH_CHROME_CDP", "WS_URL"):
+        env.pop(secret, None)
+    safe = {**env, "KABOOTAR_SAFE": env["JH_SAFE"], "KABOOTAR_BOT_USER": env["KABOOTAR_USER"], "JH_CHROME_CDP": f"http://127.0.0.1:{CDP}", "WS_URL": f"http://127.0.0.1:{FAKE_BROWSER}", "MCP_AUTH_TOKEN": person}
     subprocess.run([sys.executable, "-m", "jh.cli", "init"], cwd=REPO, env=env, check=True, capture_output=True)
     skills = workspace / ".pi" / "skills"
     skills.mkdir(parents=True, exist_ok=True)
@@ -115,9 +118,11 @@ def make_place(person, unix_user):
     log.close()
     if not (workspace.parent / "bot.json").exists():
         (workspace.parent / "bot.json").write_text(json.dumps({"name": "career", "model": "anthropic/claude-opus-5-6", "thinking": "medium", "channels": []}))
-    (TOP / "desks" / unix_user).mkdir(parents=True, exist_ok=True)
+    for folder in ("desks", "safes"):
+        (TOP / folder / unix_user).mkdir(parents=True, exist_ok=True)
     threading.Thread(target=Gate(TOP / f"{person}.sock", HUB.act, only={"id": person}).serve_forever, daemon=True).start()
     beside([sys.executable, "-m", "kabootar.desk"], cwd=REPO, env=env)
+    beside([sys.executable, "-m", "kabootar.safe"], cwd=REPO, env=safe)
     threading.Thread(target=Bot(person, home, workspace).run, daemon=True).start()
     return workspace
 
@@ -820,7 +825,7 @@ def main():
     if CHROME:
         beside([CHROME, "--headless=new", f"--remote-debugging-port={CDP}", f"--user-data-dir={TOP / 'chrome'}", "--window-size=1280,860", f"--host-resolver-rules=MAP * 127.0.0.1:{FAKE_BROWSER}", "--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable", "--no-first-run", "--mute-audio", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", FAKE_BROWSER), FakeBrowser).serve_forever, daemon=True).start()
-    HUB.deliver = lambda person, event, name, note: HUB.desk(person, "wake", {"id": name, "note": note})  # never the real program: it would go to the real LinkedIn
+    HUB.deliver = lambda person, event, name, note: HUB.desk(person, "wake", {"id": name, "note": note})  # the stand-in bot sends everything here, never the safe
     threading.Thread(target=HUB.release, daemon=True).start()
     HUB.telegram = DemoTelegram()
     store.add_person("asha", "Asha Verma", "kb-asha", owner=True, state="ready")

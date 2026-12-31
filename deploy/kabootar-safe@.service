@@ -1,0 +1,36 @@
+# One person's safe: their Google login, their key to the browser and the browser's port, under an account the bot can't enter.
+# %i is the bot's account; the safe runs as %i-safe (deploy/safe.sh makes it). Its settings are readable by root alone.
+[Unit]
+Description=Kabootar safe of %i
+After=kabootar.service web-search-mcp.service
+
+[Service]
+User=%i-safe
+EnvironmentFile=/etc/kabootar/safes/%i.env
+Environment=HOME=/var/lib/kabootar-safe/%i KABOOTAR_SAFE=/run/kabootar-safe/%i/safe.sock KABOOTAR_BOT_USER=%i KABOOTAR_USER=kabootar PYTHONPATH=/opt/kabootar/app JH_GATE=/run/kabootar/gate.sock KABOOTAR_RELAY=1
+Environment=PATH=/opt/career-tools/bin:/opt/career-tools/node/bin:/usr/bin:/bin KABOOTAR_GWS=/opt/career-tools/lib/node_modules/@googleworkspace/cli/run.js GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file
+WorkingDirectory=/opt/kabootar/app
+ExecStart=/usr/bin/python3 -u -m kabootar.safe
+StateDirectory=kabootar-safe/%i
+StateDirectoryMode=0700
+RuntimeDirectory=kabootar-safe/%i
+RuntimeDirectoryMode=0755
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictSUIDSGID=yes
+LockPersonality=yes
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

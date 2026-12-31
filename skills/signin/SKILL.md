@@ -28,7 +28,8 @@ don't have on a site that offers no code.
 4. **Fetch the code**: `jh code SITE --json` waits up to two minutes and gives `code` or `link` from a mail the site itself signed.
    Asking the site for a code is part of the sign-in, it needs no yes and bothers nobody: it goes to the mail you read.
    Type the code (`ws browse type`), or open the link in the same browser. One small box per
-   digit: type one digit into each, the whole code in the first does nothing. Only for a sign-in you started just now. Nothing
+   digit: type one digit into each, the whole code in the first does nothing. Only for a sign-in you started just now: a site that isn't a known job site is told to the person, and
+   accounts that matter more (Google, Microsoft, GitHub, a bank) are always refused. Nothing
    came: look whether the page names another address or a phone number, press "Send again" once, run it once more.
 5. **An employer's portal that wants a new account** (Workday, iCIMS, Taleo, SuccessFactors): make it. Their email, then
    `{{new_password:EMAIL}}` in the password box and again in the "repeat" box: the server makes up a strong password, keeps it for this

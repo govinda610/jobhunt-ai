@@ -6,7 +6,7 @@ import json
 import os
 import re
 import secrets
-import socket
+import shutil
 import threading
 import time
 from datetime import datetime, timedelta
@@ -14,12 +14,14 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 from jh import audit
+from jh.safe import Line
 from jh.timeutil import iso, parse, utc_now
 from kabootar import carry, ledger, notices, push, store
 from kabootar.signin import Codes
 from kabootar.telegram import IST, clock, describe, expired, title, verb
 
 DESKS = Path(os.environ.get("KABOOTAR_DESKS", "/run/kabootar-desk"))
+SAFES = Path(os.environ.get("KABOOTAR_SAFES", "/run/kabootar-safe"))
 MOST_PEOPLE = int(os.environ.get("KABOOTAR_MOST_PEOPLE", "5"))
 AUDIT_EVERY = 15 * 60
 LATE = {None: 3, "started": 12, "apply": 30}  # minutes after a yes until the bot is asked why nothing happened: not started, started, a long form
@@ -30,25 +32,17 @@ NIGHT, MORNING = 23, 7  # hours, Indian time
 UP = 20 * 60  # seconds since a device last asked for something: they are awake
 SOON = 3  # hours before requests run out of time that the person is told, once
 SITES = {"linkedin": "LinkedIn", "naukri": "Naukri", "indeed": "Indeed", "glassdoor": "Glassdoor"}
+# A script can press anything under any name, so no yes covers one. Those that change nothing have run already (Chrome proves it), and these only look.
+SCRIPT = re.compile(r"(run this script|call the Chrome DevTools|change what this page receives)\b")
+ONLY_LOOKS = re.compile(r"call the Chrome DevTools Protocol on the page:\s+(Page\.(captureScreenshot|getLayoutMetrics|getNavigationHistory|getFrameTree)|DOM\.(get(Document|FlattenedDocument|OuterHTML|BoxModel|ContentQuads|Attributes)|describeNode|querySelector|querySelectorAll|"
+                        r"scrollIntoViewIfNeeded)|Accessibility\.(enable|disable|get\w+|queryAXTree)|DOMSnapshot\.captureSnapshot|CSS\.get\w+|Performance\.getMetrics|Emulation\.set\w+) ")
+ONE_CLICK = re.compile(r"(^|\.)(naukri\.com|foundit\.in|hirist\.(com|tech)|iimjobs\.com|instahyre\.com|shine\.com|timesjobs\.com|cutshort\.io|apna\.co)$")  # there "Apply" sends their profile at once
 
 
 class DeskError(Exception):
     def __init__(self, text, status=502):
         super().__init__(text)
         self.status = status
-
-
-class Line(http.client.HTTPConnection):
-    """HTTP over a Unix socket."""
-
-    def __init__(self, path, timeout):
-        super().__init__("desk", timeout=timeout)
-        self.path = str(path)
-
-    def connect(self):
-        self.sock = socket.socket(socket.AF_UNIX)
-        self.sock.settimeout(self.timeout)
-        self.sock.connect(self.path)
 
 
 class Hub:
@@ -58,12 +52,21 @@ class Hub:
         self.telegram = None  # set when there is a Telegram bot
         self.active = {}  # person -> when a device of theirs last asked for anything
         self.here = {}  # person -> when a device last showed them the conversation
+        self.carrying = set()  # (person, request) that their safe is sending right now
 
-    # ------------------------------------------------------------ the person's desk
+    # ------------------------------------------------------------ the person's desk and safe
 
     def desk(self, person, path, body=None, timeout=200):
-        """Ask the server that runs under the person's own account. Returns JSON, or bytes for a GET."""
-        line = Line(DESKS / store.person(person)["unix_user"] / "desk.sock", timeout)
+        """Ask the server that runs under their bot's account: their files, their bot. Returns JSON, or bytes for a GET."""
+        return self.ask(DESKS / store.person(person)["unix_user"] / "desk.sock", path, body, timeout, "I can't reach your files right now. Try again in a minute.")
+
+    def safe(self, person, path, body, timeout=200):
+        """Ask the server that holds what their bot may not have: their Google account and their browser (kabootar/safe.py)."""
+        return self.ask(SAFES / store.person(person)["unix_user"] / "safe.sock", path, body, timeout, "I can't reach your browser right now. Try again in a minute.")
+
+    @staticmethod
+    def ask(socket, path, body, timeout, sorry):
+        line = Line(socket, timeout)
         try:
             line.request("GET" if body is None else "POST", f"/{path}", None if body is None else json.dumps(body).encode())
             answer = line.getresponse()
@@ -72,7 +75,7 @@ class Hub:
                 return content
             result = json.loads(content)
         except (OSError, http.client.HTTPException, ValueError) as error:
-            raise DeskError("I can't reach your files right now. Try again in a minute.", 503) from error
+            raise DeskError(sorry, 503) from error
         finally:
             line.close()
         if answer.status != 200:
@@ -80,8 +83,9 @@ class Hub:
         return result
 
     def live(self, person, what="live"):
-        """The lines of one of the desk's streams (kabootar/live.py, kabootar/watch.py), one by one."""
-        line = Line(DESKS / store.person(person)["unix_user"] / "desk.sock", 40)  # it gives a sign of life every 15 seconds
+        """The lines of what the bot writes (from the desk, kabootar/live.py) or of their browser (from the safe, kabootar/watch.py), one by one."""
+        account = store.person(person)["unix_user"]
+        line = Line(DESKS / account / "desk.sock" if what == "live" else SAFES / account / "safe.sock", 40)  # it gives a sign of life every 15 seconds
         try:
             line.request("GET", f"/{what}")
             answer = line.getresponse()
@@ -100,19 +104,15 @@ class Hub:
         """One request from a bot through the socket."""
         if op == "said":
             return self.said(person, str(fields["text"]), str(fields.get("chat") or "home"))
-        if op == "stopped":  # the person took the browser over while it was being sent
-            ledger.stopped(person, int(fields["id"]))
-            self.in_telegram("refresh", person, int(fields["id"]))
-            return {}
-        if op == "stuck":  # their own desk could not send what they approved
-            event = ledger.get(person, int(fields["id"]))
-            store.put_meta(f"stuck:{person}:{event['id']}", str(fields["text"])[:400])
-            self.in_telegram("settle", person, event["id"], str(fields["text"])[:400], final=False)
-            return self.notify(person, f"Not sent: {title(event)}", str(fields["text"])[:400], f"#/approve/{event['id']}", f"ask-{event['id']}")
         if op == "covers":
             return self.covers(person, fields["what"])
+        if op == "signing_in":  # their safe gave the bot a code for a site nobody has listed
+            site = str(fields["site"])[:80]
+            return self.notify(person, f"I'm signing in to {site}", "They mailed you a code and I read it. If this surprises you, open the browser and press Stop.", "#/chat/home", f"signin-{site}")
         if op not in ledger.ASKED_BY_BOT:
             raise ledger.Refused(f"a bot cannot do {op!r}")
+        if op == "start" and goes_by(ledger.get(person, int(fields["id"]))) and (person, int(fields["id"])) not in self.carrying:
+            raise ledger.Refused("mails and LinkedIn messages go out by themselves after the yes, never by you")
         result = getattr(ledger, op)(person, **fields)
         if op == "propose":
             result["link"] = f"#/approve/{result['id']}"  # what the bot can link to in a chat of the app
@@ -125,9 +125,7 @@ class Hub:
                 self.in_telegram("ask", person, event)
                 self.ring_for(person, event)
         elif op == "done":
-            self.in_telegram("settle", person, int(fields["id"]), f"✅ Sent, {clock()}")
-            event = ledger.get(person, int(fields["id"]))
-            self.notify(person, f"Sent: {title(event)}", event["card"].get("seen") or "It went out as you approved it.", f"#/approve/{event['id']}", f"ask-{event['id']}")
+            self.tell_sent(person, int(fields["id"]))
         elif op == "withdraw":
             self.in_telegram("settle", person, int(fields["id"]), "I took this one back: it no longer makes sense.")
             notices.settled(person, int(fields["id"]))
@@ -137,13 +135,17 @@ class Hub:
         """May the browser do this now? Only an outward step needs a yes, and then one that was started and fits."""
         asked = re.match(r"Allow this on (\S+)\?\s+(.*)", what, re.DOTALL)
         site, step = (asked[1], asked[2]) if asked else ("", what)
-        if not audit.is_outward({"outcome": "unasked", "action": step}) and not audit.CONNECT.match(re.sub(r'^.*?"', "", step)):
+        if SCRIPT.match(step):
+            return {"allow": bool(ONLY_LOOKS.match(step))}
+        outward = audit.is_outward({"outcome": "unasked", "action": step}) or audit.CONNECT.match(re.sub(r'^.*?"', "", step))
+        blind = re.match(r'click iframe "', step)  # a spot in a frame from another site: nobody can tell what is under it
+        if not outward and not blind and not (ONE_CLICK.search(site) and re.search(r'button "[^"]*\bapply\b(?! (on|at) )', step, re.IGNORECASE) and not audit.NOT_OUTWARD.search(step)):
             return {"allow": True}
         with ledger.opened(person) as conn:
             if not audit.covered(conn, utc_now(), step):
                 return {"allow": False}
-        under_way = [event for event in ledger.list(person, state="approved")["events"] if event["started_at"]]
-        return {"allow": any(event["kind"] != "apply" or same_site(site, form_address(event)) for event in under_way)}  # an application's yes is for its own form
+        under_way = [event for event in ledger.list(person, state="approved")["events"] if event["started_at"] and not goes_by(event)]
+        return {"allow": any(belongs(event, site) for event in under_way)}
 
     def in_telegram(self, what, *args, **more):
         """Telegram is a second window on the ledger: if it is down, nothing else stops."""
@@ -208,6 +210,8 @@ class Hub:
 
     def decide(self, person, event_id, yes, by, body=None, subject=None, seen=None, plain=False, again=False):
         event = ledger.get(person, event_id)
+        if yes and event["state"] == "proposed" and event["card"].get("attachments"):
+            self.keep_files(person, event)
         if yes and event["kind"] == "apply" and event["state"] == "proposed":
             form = json.loads(body or event["body"] or "{}")
             made = self.desk(person, "doc/finish", {"id": event_id, "seen": seen})
@@ -335,14 +339,76 @@ class Hub:
             time.sleep(1)
 
     def deliver(self, person, event, name, note):
-        """A LinkedIn message is sent by a program that checks whose thread it is in (kabootar/carry.py); all else by the bot."""
-        if event["kind"] in carry.KINDS:
-            answer = self.desk(person, "carry", {"id": event["id"]})
-            if answer["taken"]:
-                return
-            note = (f"[Kabootar app] The person said yes to request {event['id']} ({event['target']}), but {answer['why']}. Messages on LinkedIn are sent by a program, never by you: find the right profile or thread "
-                    f"(read only), write it down with `jh contact set CONTACT_ID profile_url=URL`, and it goes by itself within minutes. For somebody who isn't a connection, `jh act withdraw {event['id']}` and propose the same words again with --thread URL.")
-        self.desk(person, "wake", {"id": name, "note": note})
+        """Mails and LinkedIn messages are sent by their safe, exactly as approved; all else by the bot, in the browser."""
+        how = goes_by(event)
+        if how is None:
+            return self.desk(person, "wake", {"id": name, "note": note})
+        there = self.desk(person, "reach", {"kind": event["kind"], "target": event["target"], "to": event["card"].get("to")})
+        card = {**event["card"], "url": event["card"].get("url") or there["url"]}
+        if how == "mail":
+            address = re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", f"{card.get('to') or ''} {event['target']} {there['email'] or ''}")
+            card["to"] = address and address[0]
+        if not (card["to"] if how == "mail" else card.get("who") and carry.way_to(card)):
+            missing = "it has no address: withdraw it and propose the same words again with --to ADDRESS" if how == "mail" else (
+                "neither the profile nor the thread is known. Find the right one (read only), write it down with `jh contact set CONTACT_ID profile_url=URL`, and it goes by itself within minutes. For somebody who isn't "
+                "a connection, withdraw it and propose the same words again with --thread URL")
+            return self.desk(person, "wake", {"id": name, "note": f"[Kabootar app] The person said yes to request {event['id']} ({event['target']}), but {missing}. Mails and messages are sent by a program, never by you."})
+        threading.Thread(target=self.carry, args=(person, event, card, how), daemon=True).start()
+
+    def carry(self, person, event, card, how):
+        """One approved message through their safe, and what came of it."""
+        number = event["id"]
+        if (person, number) in self.carrying:
+            return
+        self.carrying.add((person, number))
+        try:
+            files = self.keep_files(person, event) if how == "mail" else []
+            answer = self.safe(person, "carry", {"id": number, "how": how, "card": card, "target": event["target"], "body": event["body"], "files": files, "asked": event["created_at"]}, timeout=900)
+        except (DeskError, LookupError) as error:
+            answer = {"problem": str(error)}
+        finally:
+            self.carrying.discard((person, number))
+        if answer.get("picture"):
+            self.desk(person, "proof/keep", {"id": number, "picture": answer["picture"]})
+        started = ledger.get(person, number)["started_at"]
+        if "sent" in answer:
+            ledger.done(person, number, answer["sent"], bool(answer.get("picture")))
+            self.desk(person, "touched", {"target": event["target"]})
+            return self.tell_sent(person, number)
+        if "stopped" in answer and not started:
+            ledger.stopped(person, number)
+            return self.in_telegram("refresh", person, number)
+        who = card.get("who") or card.get("to")
+        if started:
+            self.stuck(person, event, f"I sent your {'mail' if how == 'mail' else 'message'} to {who}, but I can't see that it arrived ({answer.get('problem') or 'you took the browser'}). Please have a look yourself.",
+                       f"look, read only, whether it is {'in the sent folder' if how == 'mail' else 'in the thread'}, and close it with `jh act done` or tell the person")
+        else:
+            self.stuck(person, event, f"Your {'mail' if how == 'mail' else 'message'} to {who} hasn't gone out: {answer['problem'].rstrip('.')}.",
+                       "find out why, read only. Nothing was sent, and you never send it yourself: when the profile was wrong, correct it with `jh contact set`, and it is tried again")
+
+    def stuck(self, person, event, said, task):
+        store.put_meta(f"stuck:{person}:{event['id']}", said[:400])
+        self.in_telegram("settle", person, event["id"], said[:400], final=False)
+        self.notify(person, f"Not sent: {title(event)}", said[:400], f"#/approve/{event['id']}", f"ask-{event['id']}")
+        self.desk(person, "wake", {"id": f"stuck-{event['id']}-{int(time.time())}", "note": f"[Kabootar app] Request {event['id']}: {said} The person has been told. Your part: {task}."})
+
+    def tell_sent(self, person, event_id):
+        event = ledger.get(person, event_id)
+        shutil.rmtree(files_folder(person, event_id), ignore_errors=True)
+        self.in_telegram("settle", person, event_id, f"✅ Sent, {clock()}")
+        self.notify(person, f"Sent: {title(event)}", event["card"].get("seen") or "It went out as you approved it.", f"#/approve/{event_id}", f"ask-{event_id}")
+
+    def keep_files(self, person, event):
+        """The attachments as they were when the person said yes, out of the bot's reach from then on."""
+        names, folder = event["card"].get("attachments") or [], files_folder(person, event["id"])
+        if not names:
+            return []
+        if event["state"] == "proposed" or not folder.is_dir():
+            files = self.desk(person, "files", {"names": names})["files"]
+            shutil.rmtree(folder, ignore_errors=True)
+            folder.mkdir(parents=True, mode=0o700)
+            (folder / "files.json").write_text(json.dumps(files))
+        return json.loads((folder / "files.json").read_text())
 
     def chase(self):
         """A yes must not get lost: the bot is asked again, and the person hears that it has not gone out yet."""
@@ -382,7 +448,7 @@ class Hub:
     def signed_out(self, person, site, fresh=False):
         """Whether their browser is signed out of a site for certain: when nobody knows, nothing waits for it."""
         try:
-            return site is not None and self.desk(person, "status", {"fresh": fresh})["sites"].get(site) is False
+            return site is not None and self.safe(person, "status", {"fresh": fresh})["sites"].get(site) is False
         except (DeskError, KeyError):
             return False
 
@@ -437,6 +503,23 @@ class Hub:
                 except Exception as error:  # noqa: BLE001 - tried again next time: the lines are not marked as read
                     print(f"audit {person['id']}: {error}", flush=True)
             time.sleep(AUDIT_EVERY)
+
+
+def goes_by(event):
+    """What sends it after a yes: "mail" and "linkedin" are programs in the person's safe, None is the bot in the browser."""
+    kind, target = event["kind"], event["target"] or ""
+    if kind == "email_send" or kind not in ("apply", "connect") and (event["card"].get("to") or "@" in target):
+        return "mail"
+    return "linkedin" if kind in carry.KINDS and not target.startswith("gig:") else None  # a client on a freelance site is written to there
+
+
+def belongs(event, site):
+    """Whether a yes is for this site: an application for its own form, a connection request for LinkedIn."""
+    return same_site(site, form_address(event)) if event["kind"] == "apply" else event["site"] != "linkedin" or bool(re.search(r"(^|\.)linkedin\.com$", site))
+
+
+def files_folder(person, event_id):
+    return store.HOME / "mail" / f"{person}-{int(event_id)}"
 
 
 def form_address(event):

@@ -64,40 +64,34 @@ to start"), and tell the person.
 7. **Scheduling, in the recruiter's time zone.** Check the calendar for the next week:
    `gws calendar +agenda --days 7 --timezone "TZ"` (TZ is `timezone` in `profile/preferences.toml`). Offer two or three
    free slots, each with both zones spelled out, for example "Tue 22 Dec 15:00 IST (09:30 GMT)". Never send a bare
-   time. Once a slot is confirmed, preview the invite with `gws calendar +insert ... --dry-run`, then create it after
-   approval (`--attendee` emails the interviewers, so it is an `email_send`).
+   time. Once a slot is confirmed, put it in the person's own calendar: `gws calendar +insert --summary ... --start ... --end ...`
+   (no guests: that would be a mail to them).
 8. **Draft the reply.** Read `profile/voice.md`. Pick the shape in `templates/reply-drafts.md`, keep it under 120 words,
    one specific detail. Save it as `out/inbox/YYYY-MM-DD-COMPANY.txt`. Send the draft and the thread to a reviewer child on
    a different model (`task` tool); apply its fixes. Run `jh claims out/inbox/FILE` if the draft has a number, date or title.
-   To place the draft in their Gmail without sending: `gws gmail +reply --message-id MSG_ID --body "$(cat FILE)" --draft`.
-9. **Propose.** `jh act propose --kind email_send --target thread:THREAD_ID --to ADDRESS --summary "Reply to RECRUITER at COMPANY: ONE LINE" --why "REASON" --payload out/inbox/FILE --json`.
+9. **Propose.** `jh act propose --kind email_send --target thread:THREAD_ID --to ADDRESS --subject "Re: THEIR SUBJECT" --summary "Reply to RECRUITER at COMPANY: ONE LINE" --why "REASON" --payload out/inbox/FILE --json`.
    Then stop (AGENTS rule 2): the person sees the exact text and answers.
-10. **On a yes** (AGENTS rule 2): re-check the thread: if the last message is ours, or the
-    thread has changed since the draft, stop and tell the person. Otherwise `jh act start EVENT_ID --json`, and send the `body` it returns on the
-    same thread: `gws gmail +reply --message-id MSG_ID --body "BODY"`. Then `jh act done EVENT_ID --seen "it is in the sent folder, TO, HH:MM"`, then tell the person.
+10. **After a yes** it goes out by itself, in that thread, word for word (AGENTS rule 2); it stops if they answered there themselves meanwhile. You are woken only if it can't go.
 11. **Follow-ups from `jh due --json`.** Each `follow_ups` entry is an application whose `next_action_at` has passed. Send one
-    follow-up (`templates/reply-drafts.md`, follow-up shape) through steps 8-10 with kind `follow_up`. After it goes out,
+    follow-up (`templates/reply-drafts.md`, follow-up shape) through steps 8 and 9 with kind `follow_up` (`--to` and `--target thread:THREAD_ID` as in step 9). With the request,
     move `next_action_at` out with `jh app set APP_ID next_action_at=YYYY-MM-DD` so no second nudge is due.
-12. **Thank-you after an interview**: within 24 hours, use `templates/thank-you.md`, kind `email_send`, steps 8-10.
+12. **Thank-you after an interview**: within 24 hours, use `templates/thank-you.md`, kind `email_send`, steps 8 and 9.
 
 ## Approvals
-- Kind `email_send`: replies, scheduling confirmations, calendar invites, thank-yous, documents sent by mail.
+- Kind `email_send`: replies, scheduling confirmations, thank-yous, documents sent by mail.
 - Kind `follow_up`: one nudge per application.
 - Never auto: first messages to people the person knows, offers (any decision), negotiation (interview-offer skill).
 - No approval needed for pipeline records (`jh app`, `jh mark`, `jh act log`) or for drafting.
-- After approval the bot sends the email itself (AGENTS rule 2).
 
 ## Output
 Decision first, one line per item:
 `3 job mails. ACME invites you to round 2, Tue 22 Dec 15:00 IST: reply with two slots is ready, approve? GLOBEX rejected you. "Data Hub" asked for a fee: flagged, archived.`
-After a send: `Sent to ACME recruiter (thread updated). Pipeline: interview, round 2.`
-Never say "sent" before `jh act done` has succeeded.
+Never say "sent": the app tells them when it is out.
 
 ## Pitfalls
-- Reply on the same thread with `+reply`. A new `+send` with a new subject breaks the record.
+- An answer belongs in its thread: always `--target thread:THREAD_ID`.
 - Read a rejection to the end. "We have decided to move forward with other candidates" is a rejection; "we will keep your profile" from an agency is a `recruiter_reachout`, not a rejection.
 - Interest from a recruiter is not an application: record `recruiter_reachout` until the person says they want the role.
-- A calendar invite emails interviewers. It needs approval every time.
 - Offers and negotiation are not replies you draft here. Hand them to the interview-offer skill.
 - Job-alert digests are not mail to answer; their jobs are collected already.
 - Keep emails short. Three sentences and a question beat a page.

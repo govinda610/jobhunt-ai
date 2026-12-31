@@ -63,16 +63,15 @@ Onboarding asks the questions; this section is what it sets up.
 8. **Client replies** arrive by email (inbox skill) or on the platform (`ws browse read`). Draft the reply in voice and propose it
    as kind `message` (platform) or `email_send` (email).
 9. **Won.** `jh gig set ID status=won`. Fill `templates/contract-scope-and-payment.md` from the agreed scope (advance 30-40% for an
-   unknown client, milestones, IP, late fee). Save `out/gig-ID/contract.md`. Propose it as `email_send` with the file as payload.
+   unknown client, milestones, IP, late fee). Save `out/gig-ID/contract.md`. Propose it as `email_send` with the file as `--attach`.
    Once the advance is paid: `jh gig set ID status=active`.
 10. **Hours.** After each working block: `jh gig set ID hours=N`. Totals feed the realised rate in the weekly review.
 11. **Invoice.** Fill `templates/invoice.html` (every `{{placeholder}}`, including the GST block) into `out/gig-ID/invoice.html`.
     Render: `jh print out/gig-ID/invoice.html --out out/gig-ID/invoice.pdf --json`.
     Check: `jh pdfcheck out/gig-ID/invoice.pdf --json --max-pages 2`, and `grep -c '{{' out/gig-ID/invoice.html` must print 0.
-    Propose the send: `jh act propose --kind email_send --target gig:ID --summary "Invoice INV-NO to CLIENT, AMOUNT CURRENCY" --why "REASON" --payload out/gig-ID/invoice-email.txt --json`.
-12. **Send, then record.** On approve: `jh act start EVENT_ID`, then `gws gmail +send --to CLIENT_EMAIL --subject "Invoice INV-NO" --body "$(cat out/gig-ID/invoice-email.txt)" -a out/gig-ID/invoice.pdf`.
-    Then `jh gig invoice ID --no INV-NO --amount AMOUNT --currency CUR --due YYYY-MM-DD --json` (this sets status `invoiced`),
-    then `jh act done EVENT_ID --seen "WHAT SHOWS IT"`, then tell the person.
+    Propose the send: `jh act propose --kind email_send --target gig:ID --to CLIENT_EMAIL --subject "Invoice INV-NO" --attach out/gig-ID/invoice.pdf --summary "Invoice INV-NO to CLIENT, AMOUNT CURRENCY" --why "REASON" --payload out/gig-ID/invoice-email.txt --json`.
+12. **Record it** with the request: `jh gig invoice ID --no INV-NO --amount AMOUNT --currency CUR --due YYYY-MM-DD --json` (this sets status `invoiced`).
+    After the yes the mail goes out by itself.
 13. **Paid.** When the money lands: `jh gig paid ID`. Note the route and its fees in the reply to the person (Wise, Payoneer, PayPal).
 14. **Chase.** `jh due --json` lists `overdue_invoices`. Chase on 1, 7 and 14 days past due, each a 3-line email
     (`Hi NAME, invoice INV-NO for AMOUNT was due DATE. When can I expect payment? Thank you, NAME.`). Kind `follow_up`.

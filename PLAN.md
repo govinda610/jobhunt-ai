@@ -380,6 +380,10 @@ summarise; they never hold urgent things back.
   can be taken back at any time; a second application is only ever started by the person (`ledger.anew`). A yes nobody acted on for 48 h becomes a question again; requests that ran out a week ago are closed (`ledger.tidy`).
   What may go without asking is the person's setting in the app; the first words to anyone always ask. Without `JH_GATE` (tests, a laptop)
   the ledger is `jh.db` itself, as before.
+- **The safe** (since 31 Dec 2026, `kabootar/safe.py`): the person's Google login, their own key to the browser server and the browser's port lie under an account of their own (`ACCOUNT-safe`), which the bot's
+  account can only ask for four things: mail and calendar to read (codes, sign-in links and password resets hidden), a sign-in code for a job site, a printed page, its backup into Drive. After a yes the
+  safe itself sends mails and LinkedIn messages, exactly the approved words, and brings back what shows that they arrived. Submit and Connect are pressed by the bot in the browser, which asks the service each time: only
+  under a started yes for that very site, and never by a script. What stays possible: the bot can propose bad words that the person approves, and tell what it can read.
 - **Audit after the fact, not a second gate in the browser** (decided 2026-12-21). A per-click pass was rejected: the
   browser's consequential-word test is both too broad (search forms' "Submit", "Apply filters") and too narrow (no
   "Connect"), and asking twice hung work. The server runs `BROWSER_CONFIRM=never`, but logs each action it would have
@@ -393,7 +397,7 @@ summarise; they never hold urgent things back.
 - **Limits YOLO can't lift:** never apply twice (UNIQUE), never inside a company cooldown, at most one application
   per company per quarter unless the user says so, daily caps per kind, never below the fit floor or above the
   ghost ceiling, never to do-not-contact people, never invent facts.
-- **Send order:** re-verify (apply) or check the Gmail thread for our own last message (email), act, record `done`,
+- **Send order:** re-verify (apply) or check the Gmail thread for our own newer message (the safe does), act, record `done`,
   then report. A crash cannot produce a second send.
 - **Brakes:** a checkpoint, captcha wall or "unusual activity" notice on a site stops all automation there until the
   user re-enables it; ten unanswered asks in a row on one channel pause that channel for review.
@@ -696,7 +700,7 @@ on phone, tablet and laptop. Since 30 Dec 2026 Home is the chat itself: the answ
 wrote can be corrected where it is shown. Sign-in: email and password, Google, Telegram; people come in by invite, and their account, browser
 and bot are made by `deploy/person.sh` in under a minute. The first visit is six questions, saved as they are answered.
 - `kabootar/` runs as its own Unix user: `web.py` (pages, API), `ledger.py` (approvals), `gate.py` (the bots' socket), `telegram.py`,
-  `signin.py`, `push.py`, `hub.py`. `desk.py` runs once per person, as that person: it reads and writes their workspace.
+  `signin.py`, `push.py`, `hub.py`. `desk.py` runs once per person, as their bot's account: it reads and writes their workspace. `safe.py` runs once per person under a third account (§8).
 - Standard library only, like `jh`. The page is plain JavaScript without a build step.
 - `python3 -m kabootar.demo` runs all of it on a laptop with made-up people: use it for every change and every review. Deployment: `deploy/README.md`.
 - Not built yet: the optional view two people share, and letting two bots talk.

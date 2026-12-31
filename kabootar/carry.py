@@ -15,7 +15,7 @@ from jh import cdp
 
 THREAD = re.compile(r"https://www\.linkedin\.com/messaging/thread/[\w=-]+/?")
 PROFILE = re.compile(r"https://(?:\w+\.)?linkedin\.com/in/([^/?#\s]+)")
-KINDS = ("message", "referral_ask", "first_message_known")
+KINDS = ("message", "referral_ask", "first_message_known", "follow_up")
 
 # Read in one go, so the name, the box and the messages belong to the same moment.
 LOOK = """(() => {

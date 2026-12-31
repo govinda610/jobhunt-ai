@@ -18,7 +18,8 @@ from jh.timeutil import iso
 ONLY_BY = ((re.compile(r"\b(connect|invite)\b", re.IGNORECASE), ("connect",)),
            (re.compile(r"\b(post|publish)\b", re.IGNORECASE), ("public_post", "profile_edit", "proposal")),
            (re.compile(r"\b(pay|purchase|buy|checkout|transfer)\b", re.IGNORECASE), ("paid_action",)))
-OUTWARD = re.compile(r"\b(send|submit|post|publish|pay|purchase|buy|checkout|transfer|connect|invite)\b", re.IGNORECASE)
+OUTWARD = re.compile(r"\b(send|submit|post|publish|pay|purchase|buy|checkout|transfer|connect|invite|place (?:your |the )?order|(?:ab)?senden|kaufen|bestellen|envoyer|postuler|soumettre|acheter|enviar|postular|comprar|invia(?:re)?|candidati|"
+                     r"verzenden|solliciteren|versturen)\b|送信|応募|提出|購入|提交|申请|申請|购买|發送|发送|지원하기|제출", re.IGNORECASE)
 NOT_OUTWARD = re.compile(r"\b(search|filters?|sort|show results|log ?in|sign ?in|send (?:me )?(?:a |the )?(?:new )?code)\b", re.IGNORECASE)
 ATTACHED = re.compile(r"send the file [^/]*(resume|cv|letter)[^/]*\.(pdf|docx) ", re.IGNORECASE)  # their resume put into a form: allowed, only the Submit after it needs a yes
 CONNECT = re.compile(r"^\s*(connect|invite)\b", re.IGNORECASE)  # LinkedIn's Connect is no word the browser flags

@@ -48,6 +48,9 @@ A durable career agent per person, hosted on Pots (pi-durable-bot). This repo ho
 - One conversation: `home` is the Telegram chat and the bot's own place together (`workspace.chat_of`); the app must be able to do all that Telegram does there. Notifications: `kabootar/notices.py`
   keeps what each device has not shown yet, the push itself stays empty, `web/worker.js` shows it. Buttons on one only when all the words fit on it.
 - A form's notice period is asked anew each time (`EACH_TIME` in `ledger.py` and `pages.js`); only the person's own device may mark a field `sure`.
+- **The safe** (`kabootar/safe.py`, account `ACCOUNT-safe`): the Google login, the person's browser token, the Chrome port, the live browser and all sending of mails and LinkedIn messages. The bot's account may
+  ask it for four things (`FOR_THE_BOT`): `gws` read commands (`mailbox.MAY`), a code for a job site, a printed page, its backup into Drive. Never add one that sends or changes something, and never put a login,
+  a person's token or a browser port into the bot's account again: there it can be read by anything the bot runs. Mail functions without access are in `jh/mailcodes.py`.
 - **Nothing outward by a model's word alone** (after 2026-12-29, when a message went to the wrong person): LinkedIn messages are sent only by `kabootar/carry.py`, which compares the name and the profile on top of the open
   thread right before Send. The server's browser asks the service before every Submit, Send, Post or Connect (`KABOOTAR_RELAY=1`, `hub.covers`: a started yes, and for an application its own site), and `BROWSER_OFF_LIMITS` there
   refuses LinkedIn's Send and every password reset. A yes nobody acts on is chased (`hub.late`); `jh act done` needs `--seen`.

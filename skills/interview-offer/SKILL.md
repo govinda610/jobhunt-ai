@@ -63,10 +63,9 @@ steps 9 and 10 are left.
 ### D. Negotiation
 15. Follow `templates/negotiation-script-outline.md`. Draft in voice, send to a reviewer child, run `jh claims`.
     A button in the app (Ask for more, Ask for time) may have asked for it, with the person's own words: go by them, and say nothing in the chat.
-16. Propose: `jh act propose --kind negotiate --target app:APP_ID --summary "Counter on ROLE: ask X fixed, Y joining" --payload out/<application>/negotiation.txt --json`.
+16. Propose: `jh act propose --kind negotiate --target app:APP_ID --to ADDRESS --subject "Re: THEIR SUBJECT" --thread GMAIL_THREAD_ID --summary "Counter on ROLE: ask X fixed, Y joining" --payload out/<application>/negotiation.txt --json`.
     Follow the approval flow in AGENTS.md. `negotiate` is never auto.
-17. On a yes (AGENTS rule 2): re-check the thread for a reply from the company, `jh act start EVENT_ID`, send the same file on
-    the recruiter's thread (`gws gmail +reply --message-id MSG_ID --body "$(cat FILE)"`), then `jh act done EVENT_ID --seen "WHAT SHOWS IT"`.
+17. After a yes it goes out by itself, in the recruiter's thread (AGENTS rule 2). Did the company write meanwhile: `jh act withdraw EVENT_ID` before they answer, and propose words that fit.
 
 ### E. Pacing parallel processes and deadlines
 18. The person sees this in `#/offers` too, with a "Write to them" button for each. `jh app list --stage interview --json` and `jh app list --stage offer --json` show every live process. When one offer
@@ -88,7 +87,7 @@ steps 9 and 10 are left.
     next stage (background verification, visa, relocation). Set a reminder a week before a date a company names:
     `pots wake --at ... --id docs-APP_ID`.
 24. Sharing: never send an original from `vault/`. Make a redacted copy in `out/<application>/` (Aadhaar and PAN masked), then
-    propose `email_send` with that copy as `--payload`. Nothing in `vault/` is uploaded anywhere.
+    propose `email_send` with that copy as `--attach`. Nothing in `vault/` is uploaded anywhere.
 
 ## Approvals
 - `negotiate`: every counter, pay message or extension tied to pay. Ask, never auto.

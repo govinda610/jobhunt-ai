@@ -5,7 +5,7 @@ one of these two things and nothing else, and names the application clearly. Eve
 import re
 from datetime import datetime, timezone
 
-from jh import act, applications, mailalerts
+from jh import act, applications, mailalerts, mailcodes
 from jh import jobs_store as store
 from jh.shared import UsageError
 from jh.timeutil import iso
@@ -49,16 +49,15 @@ def record_plain(conn, mail):
 
 def plain_news(mail):
     """{stage, company, title, url} of a plain mail, or None."""
-    from jh.cmd_mail import signed_by  # cmd_mail reads the mail and hands it here
     subject = mail["subject"].strip()
-    if signed_by(mail, BOARDS):
+    if mailcodes.signed_by(mail, BOARDS):
         found = VIEWED.search(subject) or SENT.search(subject)
         if found:
-            title, url = linkedin_card(mail) if signed_by(mail, ("linkedin.com",)) else (None, None)
+            title, url = linkedin_card(mail) if mailcodes.signed_by(mail, ("linkedin.com",)) else (None, None)
             return {"stage": "seen" if found.re is VIEWED else "applied", "company": found["company"].strip(), "title": title or title_in(subject, mail["text"]), "url": url}
         found, to = INDEED.search(subject), INDEED_TO.search(mail["text"])
         return {"stage": "applied", "company": to["company"].strip(), "title": found["title"].strip(), "url": None} if found and to else None
-    if not signed_by(mail, SYSTEMS) or not THANKS.search(f"{subject} {mail['text']}") or NOT_PLAIN.search(f"{subject} {mail['text']}"):
+    if not mailcodes.signed_by(mail, SYSTEMS) or not THANKS.search(f"{subject} {mail['text']}") or NOT_PLAIN.search(f"{subject} {mail['text']}"):
         return None
     company = company_in(subject, mail.get("name") or "")
     return company and {"stage": "applied", "company": company, "title": title_in(subject, mail["text"]), "url": None}

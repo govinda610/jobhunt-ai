@@ -1,5 +1,5 @@
 """One person's desk: a small server under that person's own Unix account, so their files are only ever read as them. It
-listens on a Unix socket and answers only the app's account.
+listens on a Unix socket and answers only the app's account. What the bot may not have (Google, the browser) is in kabootar/safe.py.
 
 Environment: JH_HOME (the workspace), JH_GATE (the approval socket), KABOOTAR_DESK (this server's socket), KABOOTAR_USER."""
 
@@ -9,40 +9,30 @@ import os
 import re
 import shutil
 import socket
-import socketserver
 import sqlite3
 import subprocess
 import sys
 import threading
 import time
 import traceback
-import urllib.request
 import uuid
-from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import unquote
 
-from jh import act as acts, add_link, cmd_app, offers, profiles, remote, vetting, week, wsparse
+from jh import act, add_link, cmd_app, offers, profiles, remote, vetting, week, wsparse
 from jh.shared import UsageError, open_db
 from jh.timeutil import iso, utc_now
-from kabootar import asks, carry, company, interview, models, paper, words, workspace
-from kabootar.gate import peer_user
+from kabootar import asks, company, interview, local, models, paper, words, workspace
 from kabootar.live import Live
-from kabootar.watch import Watch
 
 HOME = Path(os.environ["JH_HOME"]).resolve()
 BOT_DIR = HOME.parent
 BOT = BOT_DIR.name
-WS = os.environ.get("WS_URL", "http://127.0.0.1:8765")
-SITES = {"linkedin": "https://www.linkedin.com/login", "naukri": "https://www.naukri.com/nlogin/login", "indeed": "https://secure.indeed.com/auth",
-         "glassdoor": "https://www.glassdoor.co.in/member/profile/login"}
-PRINTING, SEEN = threading.Lock(), {}
+PRINTING = threading.Lock()
 ADDING = {}  # link -> how far the job behind it is: {"step", "id", "known", "error", "paste"}
 LARGEST_FILE, LARGEST_ATTACHED = 12_000_000, 10_000_000  # Pots leaves a bigger attachment where it is
 APP = workspace.APP
 LIVE = None  # what the bot is writing right now; set by main()
-WATCH = None  # the person's browser, live; set by main() where there is one
-HANDED = {}  # what stood in the form when they took the browser over
 
 
 # ---------------------------------------------------------------- reading
@@ -119,7 +109,7 @@ def chat(asked):
     """What is new: lines of the conversation, what the bot is doing, and `jobs`, which changes when the jobs do."""
     after = int(asked.get("after") or 0)
     said = workspace.talk(BOT_DIR, after)
-    return {"said": said, "more": bool(after and said) and bool(workspace.talk(BOT_DIR, max(line["n"] for line in said), limit=1)), **bot_status(), **workspace.doing(BOT_DIR), "browser": cached("driving", 2, driving), "jobs": workspace.jobs_stamp(HOME), "written": workspace.written_by_bot(HOME)}
+    return {"said": said, "more": bool(after and said) and bool(workspace.talk(BOT_DIR, max(line["n"] for line in said), limit=1)), **bot_status(), **workspace.doing(BOT_DIR), "jobs": workspace.jobs_stamp(HOME), "written": workspace.written_by_bot(HOME)}
 
 
 def me():
@@ -180,208 +170,41 @@ def write_line(person, text, name, chat=None, files=()):
         file.write(json.dumps(line, ensure_ascii=False) + "\n")
 
 
-def cached(name, seconds, make):
-    at, value = SEEN.get(name, (0, None))
-    if time.time() - at > seconds:
-        value = make()
-        SEEN[name] = (time.time(), value)
-    return value
-
-
-def google_works():
-    done = subprocess.run(["gws", "auth", "status"], capture_output=True, text=True, timeout=30, check=False)
-    return '"token_valid": true' in done.stdout
-
-
-def way_out():
-    """The person's own device the server's browser leaves through for sites that turn servers away: {"name", "join"} (name empty when none is
-    online, join: the link that lets the server into their Tailscale network, until it is in). None when this server has no such thing."""
-    note = Path(os.environ.get("JH_WAY_OUT_NOTE", "/run/wsm-tailscale-exit.json"))
-    try:
-        found = json.loads(note.read_text())
-    except (OSError, ValueError):
-        return None
-    return {"name": found.get("name") or "", "join": found.get("join") or ""}
-
-
-def status(asked):
-    if asked.get("fresh"):
-        SEEN.clear()
-    return {**bot_status(), "google": cached("google", 1800, google_works), "sites": cached("sites", 900, site_status), "way_out": way_out()}
-
-
-# ---------------------------------------------------------------- the person's own browser on the server
-
-def ws(path, body=None, timeout=60):
-    """The browser server knows whose browser to use from the token. Without one it could answer as somebody else: never ask then."""
-    token = os.environ.get("MCP_AUTH_TOKEN", "")
-    if not token:
-        raise UsageError("your own browser isn't set up yet")
-    ask = urllib.request.Request(f"{WS}{path}", json.dumps(body).encode() if body is not None else None,
-                                 {"Authorization": f"Bearer {token}", "x-requested-with": "web-search-ui", "Content-Type": "application/json"})
-    return urllib.request.urlopen(ask, timeout=timeout)
-
-
-def tell_browser(body=None):
-    """Without a body it is only a look, which starts a browser that isn't running."""
-    try:
-        ws("/ui/api/signin", body, timeout=20).close()
-    except OSError as error:
-        print(f"browser: {error}", flush=True)
-
-
-def site_status():
-    """{site: True (signed in), False (signed out, for certain), or None (nobody knows)}: a yes waits for a site that is False."""
-    done = subprocess.run(["ws", "setup", '{"action":"status","group":"logins"}'], capture_output=True, text=True, timeout=60, check=False)
-    ready = re.search(r"^ready: (.*)$", done.stdout, re.MULTILINE)
-    signed_in = re.findall(r"chrome:(\w+)", ready[1]) if ready else []
-    signed_out = re.findall(r"chrome:(\w+) \[needs_(?:login|setup)\]", done.stdout)
-    return {site: True if site in signed_in else False if site in signed_out else None for site in SITES}
-
-
-CARRYING = {}  # the message on its way right now: {"id", "to", "tab"}
-ONE_AT_A_TIME = threading.Lock()
-
-
-def driving():
-    """Who has the person's browser: {"held": by the person, "bot": the tab the agent works in, "url", "ago", "doing"}. None: there is no such browser."""
-    try:
-        with ws("/ui/api/driving", timeout=4) as answer:
-            found = json.load(answer)
-    except (OSError, ValueError, UsageError):
-        return None
-    if CARRYING.get("tab"):
-        found |= {"bot": CARRYING["tab"], "url": "https://www.linkedin.com/messaging/", "ago": 0, "doing": f"Sending your message to {CARRYING['to']}"}
-    return found
-
-
-def carry_message(asked):
-    """Send an approved LinkedIn message, in a thread of this server: {"taken"}, or why it can't."""
-    event = remote.call("get", id=int(asked["id"]))
-    with open_db(HOME) as conn:
-        contact = profiles.contact_for(conn, event["target"] or "")
-    card = {**event["card"], "url": event["card"].get("url") or (contact["profile_url"] if contact else None)}
-    if not card.get("who") or not carry.way_to(card):
-        return {"taken": False, "why": f"neither the profile nor the thread of {card.get('who') or 'this person'} is known"}
-    threading.Thread(target=deliver, args=(event, card), daemon=True).start()
-    return {"taken": True}
-
-
-def held():
-    return bool((driving() or {}).get("held"))
-
-
-def deliver(event, card):
-    number, started, tab = event["id"], [], None
-
-    def go():
-        with open_db(HOME) as conn:
-            started.append(True)
-            return acts.start_remote(conn, number)["body"]
-
-    with ONE_AT_A_TIME:
-        try:
-            if remote.call("get", id=number)["started_at"]:
-                return
-            tab = carry.Tab()
-            CARRYING.update(id=number, to=card["who"], tab=tab.id)
-            if held():
-                raise carry.Stopped("you have the browser")
-            seen = carry.send(tab, card, event["body"], go, held)
-            keep(number, tab)
-            with open_db(HOME) as conn:
-                acts.done_remote(conn, number, seen, True)
-        except carry.Stopped:
-            remote.call("stopped", id=number)
-        except Exception as error:  # noqa: BLE001 - whatever it was, somebody must hear of it
-            print(f"message {number}: {error!r}", flush=True)
-            if started:
-                keep(number, tab)
-                tell_stuck(number, f"I pressed Send for {card['who']}, but I can't see the message in the thread ({error}). Please look at the thread.", "look in the thread, read only, whether it stands there, and close it with `jh act done` or tell the person")
-            else:
-                tell_stuck(number, f"Your message to {card['who']} hasn't gone out: {error}.", "find out why, read only. Nothing was sent, and you never send it yourself: when the profile was wrong, correct it with `jh contact set`, and it is tried again")
-        finally:
-            if tab and started:
-                time.sleep(4)  # whoever watches sees it land
-            CARRYING.clear()
-            SEEN.pop("driving", None)
-            if tab:
-                try:
-                    tab.close()
-                except (OSError, RuntimeError, ConnectionError):
-                    pass
-
-
-def keep(number, tab):
-    """What the thread looked like, for the person."""
+def keep_proof(asked):
+    """What the thread looked like after a message went out, for the person."""
     folder = HOME / "out" / "sent"
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / f"{number}.png").write_bytes(tab.picture())
+    (folder / f"{int(asked['id'])}.png").write_bytes(base64.b64decode(asked["picture"]))
+    return {}
 
 
-def tell_stuck(number, words_, task):
-    remote.call("stuck", id=number, text=words_)
-    wake({"id": f"stuck-{number}-{int(time.time())}", "note": f"[Kabootar app] Request {number}: {words_} The person has been told. Your part: {task}."})
+def files_of(asked):
+    """The files of a request, as they are now: only from what was made for an application, or their own documents."""
+    found = []
+    for name in asked["names"]:
+        path = (HOME / str(name)).resolve()
+        if not any(path.is_relative_to(HOME / folder) for folder in ("out", "profile")) or not path.is_file():
+            raise UsageError(f"there is no file {name}")
+        found.append({"name": path.name, "content": base64.b64encode(path.read_bytes()).decode()})
+    return {"files": found}
 
 
-def hand_over(on):
-    """They took the browser over, or gave it back: then what they changed in the form meanwhile, as [{"q", "v"}]."""
-    tab = HANDED.get("tab") if not on else (driving() or {}).get("bot")
-    try:
-        url, there = WATCH.filled(tab) if tab else ("", {})
-    except (OSError, ValueError, RuntimeError):  # no page, or it is just changing
-        url, there = "", {}
-    if on:
-        HANDED.clear()
-        HANDED.update(tab=tab, url=url, fields=there)
-        return {}
-    WATCH.follow()
-    if not url or url != HANDED.get("url"):  # another page than the one the bot had filled in: nobody can tell who typed what
-        return {"changed": []}
-    return {"changed": [{"q": q, "v": v} for q, v in there.items() if HANDED["fields"].get(q, "") != v][:20]}
+def reach(asked):
+    """The profile and address of the contact a request goes to, for a card that doesn't name them; an error for someone who may not be written to."""
+    with open_db(HOME) as conn:
+        act.require_allowed(conn, asked["kind"], asked["target"], asked.get("to"))
+        contact = profiles.contact_for(conn, str(asked["target"]))
+    return {"url": contact["profile_url"] if contact else None, "email": contact["email"] if contact and "email" in contact.keys() else None}
 
 
-def site(asked):
-    """The window on the person's browser: open a site or a web address, switch tabs, see it, click and type in it."""
-    act = asked.get("act")
-    if act == "open":
-        url = SITES[asked["site"]] if asked.get("site") else str(asked.get("url") or "")[:2000]
-        if not re.fullmatch(r"https?://[^\s/]+\S*", url):
-            raise UsageError("that isn't a web address")
-        before = {tab["id"] for tab in WATCH.tabs()} if WATCH and WATCH.page else None
-        with ws("/ui/api/signin", {"type": "open", "url": url}):
-            pass
-        if before is not None:
-            WATCH.opened(before)
-        return {}
-    if act == "hold":
-        on = bool(asked.get("on"))
-        with ws("/ui/api/signin", {"type": "hold", "on": on}):
-            SEEN.pop("driving", None)
-        return hand_over(on) if WATCH else {}
-    if act == "end":  # their Submit button, for them to press
-        return {"there": bool(WATCH and WATCH.page and WATCH.to_the_end())}
-    if act == "tab":
-        if WATCH:
-            WATCH.pick(str(asked["id"])[:80])
-        with ws("/ui/api/signin", {"type": "tab", "id": str(asked["id"])[:80]}):
-            return {}
-    if act == "check":
-        done = subprocess.run(["ws", "setup", json.dumps({"action": "test", "source": f"chrome:{asked['site']}"})], capture_output=True, text=True, timeout=120, check=False)
-        SEEN.pop("sites", None)
-        return {"in": "ready" in done.stdout.lower() and "not ready" not in done.stdout.lower() and "[unknown]" not in done.stdout}
-    if act in ("click", "text", "key", "scroll", "back", "close"):
-        if WATCH:
-            WATCH.stir()
-        with ws("/ui/api/signin", {**{key: asked[key] for key in ("x", "y", "text", "key", "dy") if key in asked}, "type": act}):
-            return {}
-    try:
-        with ws("/ui/api/signin", timeout=7) as answer:
-            content, info = answer.read(), json.loads(answer.headers["x-info"])
-    except OSError:  # no picture while a page is loading: the app asks again
-        return {"loading": True}
-    return {"picture": base64.b64encode(content).decode(), "width": info["width"], "height": info["height"], **{key: info[key] for key in ("url", "title", "tab", "tabs", "bot", "held") if key in info},
-            **({"bot": CARRYING["tab"]} if CARRYING.get("tab") else {})}
+def touched(asked):
+    """A message of theirs went out: when they last spoke with this contact."""
+    with open_db(HOME) as conn:
+        contact = profiles.contact_for(conn, str(asked["target"]))
+        if contact:
+            conn.execute("UPDATE contacts SET last_contact = ?, updated_at = ? WHERE id = ?", (iso(utc_now()), iso(utc_now()), contact["id"]))
+            act.log_event(conn, "contact_touch", target=f"contact:{contact['id']}", summary=contact["name"])
+    return {}
 
 
 # ---------------------------------------------------------------- a job the person found themselves
@@ -544,20 +367,6 @@ def all_offers(asked):
         return offers.overview(conn, HOME)
 
 
-def google(asked):
-    """Keep the permission Google gave, where gws reads it."""
-    folder = Path.home() / ".config" / "gws"
-    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    path = Path(os.environ.get("GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE") or folder / "credentials.json")
-    draft = path.with_name(f".{path.name}.new")
-    draft.touch(0o600)
-    draft.write_text(json.dumps({"type": "authorized_user", **{key: asked[key] for key in ("client_id", "client_secret", "refresh_token")}}))
-    draft.replace(path)
-    (folder / "token_cache.json").unlink(missing_ok=True)
-    SEEN.pop("google", None)
-    return {"works": google_works()}
-
-
 def telegram(asked):
     """Give the bot its Telegram channel: through Kabootar, with a token that works only there."""
     secrets = Path(os.environ.get("POTS_HOME") or Path.home() / ".pots") / "secrets"
@@ -598,10 +407,10 @@ def locked(work):
 
 ROUTES = {
     "go": lambda asked: LIVE.go() or {}, "add": add, "stop": stop, "models": which_models,
-    "data": data, "chat": chat, "say": say, "status": status, "site": site, "upload": upload, "begin": begin, "wake": wake, "google": google, "telegram": telegram,
+    "data": data, "chat": chat, "say": say, "status": lambda asked: bot_status(), "upload": upload, "begin": begin, "wake": wake, "telegram": telegram,
     "attach": attach, "history": history,
     "resumes": lambda asked: workspace.resumes(HOME), "doc/open": lambda asked: {"id": str(asked["id"]), "kind": "resume", **workspace.read_doc(HOME, str(asked["id"]))},
-    "carry": carry_message, "interviews": lambda asked: {"coming": workspace.coming_interviews(HOME, float(asked["hours"]))}, "telegram/off": telegram_off,
+    "proof/keep": keep_proof, "files": files_of, "reach": reach, "touched": touched, "interviews": lambda asked: {"coming": workspace.coming_interviews(HOME, float(asked["hours"]))}, "telegram/off": telegram_off,
     "chatfile": lambda asked: workspace.chat_file(BOT_DIR, asked["line"], asked["number"]),
     "found": lambda asked: {"said": workspace.find_said(BOT_DIR, asked["words"])},
     "ask": lambda asked: {"text": words.ask(asked)}, "title": lambda asked: {"title": words.title(str(asked["text"])[:2000])},
@@ -636,71 +445,20 @@ def look_picture(template):
     return path.read_bytes()
 
 
-class Answer(BaseHTTPRequestHandler):
+class Answer(local.Answer):
+    def routes(self):
+        return ROUTES
+
     def do_GET(self):
         folder, _, name = self.path.strip("/").partition("/")
         if folder == "live":
-            return self.stream(LIVE.events())
-        if folder == "watch" and WATCH:
-            return self.stream(WATCH.events(pictures=name != "still"))
+            return self.stream(LIVE.events(), folder)
         self.work({"made": workspace.made, "font": paper.font, "look": look_picture, "sent": lambda name: workspace.sent_file(HOME, name), "resume": lambda name: workspace.resume_picture(HOME, name), "proof": lambda name: workspace.proof(HOME, name), "kept": lambda name: workspace.kept(BOT_DIR, unquote(name))}.get(folder), name)
 
-    def do_POST(self):
-        length = int(self.headers.get("Content-Length") or 0)
-        self.work(ROUTES.get(self.path.strip("/")), json.loads(self.rfile.read(length) or b"{}"))
-
-    def stream(self, events):
-        """Each thing as it happens: one JSON object a line, an empty line now and then."""
-        if peer_user(self.request) not in (self.server.app_user, Path.home().name):
-            return self.reply(403, {"error": "not for you"})
-        self.send_response(200)
-        self.end_headers()
-        try:
-            for event in events:
-                self.wfile.write(b"\n" if event is None else json.dumps(event, ensure_ascii=False).encode() + b"\n")
-        except OSError:
-            events.close()  # the app was closed
-
-    def work(self, do, asked):
-        try:
-            if peer_user(self.request) not in (self.server.app_user, Path.home().name):
-                return self.reply(403, {"error": "not for you"})
-            if do is None:
-                return self.reply(404, {"error": "no such thing"})
-            result = do(asked)
-            self.reply(200, result)
-        except workspace.Stale:
-            self.reply(409, {"error": "This changed somewhere else a moment ago. I've loaded the newest version."})
-        except (workspace.NotFound, LookupError) as error:
-            self.reply(404, {"error": str(error)})
-        except (UsageError, words.NoWords, remote.GateError) as error:
-            self.reply(400, {"error": str(error)})
-        except Exception as error:  # noqa: BLE001 - the app shows a sentence, the journal keeps the rest
-            traceback.print_exc()
-            self.reply(500, {"error": f"something went wrong on my side ({type(error).__name__})"})
-
-    def reply(self, code, result):
-        body = result if isinstance(result, bytes) else json.dumps(result, ensure_ascii=False).encode()
-        self.send_response(code)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def address_string(self):
-        return "app"
-
-    def log_message(self, *args):
-        pass
-
-
-class Desk(socketserver.ThreadingUnixStreamServer):
-    daemon_threads = True
-
-    def __init__(self, path, app_user):
-        self.app_user = app_user
-        Path(path).unlink(missing_ok=True)
-        super().__init__(str(path), Answer)
-        os.chmod(path, 0o666)  # the kernel says who connects; only the app's account is answered
+    def why(self, error):
+        if isinstance(error, workspace.Stale):
+            return 409, "This changed somewhere else a moment ago. I've loaded the newest version."
+        return (400, str(error)) if isinstance(error, words.NoWords) else super().why(error)
 
 
 def watch_chat():
@@ -719,23 +477,6 @@ def watch_chat():
         time.sleep(3)
 
 
-def watch_browser():
-    """A second person's browser asks before each step that could send something. The approval service answers: steps that
-    send nothing go ahead, the others only behind a yes that was just started (KABOOTAR_RELAY=1)."""
-    while True:
-        try:
-            with ws("/ui/api/approvals") as answer:
-                waiting = json.load(answer)
-            for item in waiting:
-                if item["title"] == "Browser action needs your approval":
-                    allow = remote.call("covers", what=item["text"])["allow"]
-                    ws("/ui/api/approvals", {"id": item["id"], "allow": allow}).close()
-        except (OSError, ValueError, remote.GateError) as error:
-            print(f"browser approvals: {error}", flush=True)
-            time.sleep(20)
-        time.sleep(4)
-
-
 def keep_ready():
     """Put the lists of jobs together before anyone asks: with 17,000 jobs, on a busy server, whoever opens the app would wait ten seconds."""
     while True:
@@ -747,18 +488,14 @@ def keep_ready():
 
 
 def main():
-    global LIVE, WATCH
+    global LIVE
     os.umask(0o077)
     LIVE = Live(BOT_DIR)
-    if os.environ.get("JH_CHROME_CDP") and os.environ.get("MCP_AUTH_TOKEN"):
-        WATCH = Watch(os.environ["JH_CHROME_CDP"], about=lambda: cached("driving", 0.6, driving), show=lambda tab: tell_browser({"type": "tab", "id": tab}), start=tell_browser)
     threading.Thread(target=tend_models, daemon=True).start()
-    if os.environ.get("KABOOTAR_RELAY") == "1":
-        threading.Thread(target=watch_browser, daemon=True).start()
     threading.Thread(target=watch_chat, daemon=True).start()
     threading.Thread(target=keep_ready, daemon=True).start()
     print(f"desk of {Path.home().name}: {HOME}", flush=True)
-    Desk(os.environ["KABOOTAR_DESK"], os.environ.get("KABOOTAR_USER", "kabootar")).serve_forever()
+    local.Server(os.environ["KABOOTAR_DESK"], Answer, (os.environ.get("KABOOTAR_USER", "kabootar"), Path.home().name)).serve_forever()
 
 
 if __name__ == "__main__":

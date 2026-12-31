@@ -2,7 +2,7 @@
 
 Placeholders are `{{double braces}}`. Fill every one from the email, the master CV or `profile/voice.md`, never from
 memory. Under 120 words each. One detail specific to this role. No "I am excited to" or "I would be a great fit".
-Use the reply on the same thread (`gws gmail +reply`). Approval kind: `email_send`, or `follow_up` for the nudge.
+The reply goes into the same thread (`--target thread:THREAD_ID`). Approval kind: `email_send`, or `follow_up` for the nudge.
 
 ## 1. Interested (recruiter asked whether you are open)
 
