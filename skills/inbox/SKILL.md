@@ -62,7 +62,8 @@ to start"), and tell the person.
    - scam: `jh mark JOB_ID archived`, then `jh act log --kind scam_flag --target job:JOB_ID --summary "..."`.
    - a reply is owed: `jh app set APP_ID next_action_at=YYYY-MM-DD`.
 7. **Scheduling, in the recruiter's time zone.** Check the calendar for the next week:
-   `gws calendar +agenda --days 7 --timezone "TZ"` (TZ is `timezone` in `profile/preferences.toml`). Offer two or three
+   `gws calendar events list --params '{"calendarId":"primary","timeMin":"2027-01-04T00:00:00+05:30","timeMax":"2027-01-11T00:00:00+05:30","singleEvents":true,"orderBy":"startTime"}'`
+   (their zone is `timezone` in `profile/preferences.toml`). Offer two or three
    free slots, each with both zones spelled out, for example "Tue 22 Dec 15:00 IST (09:30 GMT)". Never send a bare
    time. Once a slot is confirmed, put it in the person's own calendar: `gws calendar +insert --summary ... --start ... --end ...`
    (no guests: that would be a mail to them).

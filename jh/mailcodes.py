@@ -8,9 +8,9 @@ from email.utils import parseaddr
 from urllib.parse import urlsplit
 
 # Who really sends a site's codes, when it is not the site's own domain
-SENDERS = {"linkedin.com": ("linkedin.com",), "glassdoor.com": ("glassdoor.com", "indeed.com"), "glassdoor.co.in": ("glassdoor.com", "indeed.com"), "wellfound.com": ("wellfound.com", "angel.co"),
+SENDERS = {"linkedin.com": ("linkedin.com",), "glassdoor.com": ("glassdoor.com", "indeed.com"), "glassdoor.co.in": ("glassdoor.com", "indeed.com"), "wellfound.com": ("wellfound.com", "angel.co"), "micro1.ai": ("micro1.ai", "micro1.io"),
            "myworkdayjobs.com": ("myworkday.com", "workday.com"), "myworkdaysite.com": ("myworkday.com", "workday.com"), "greenhouse.io": ("greenhouse.io", "greenhouse-mail.io")}
-CODE = r"((?=[A-Z0-9]*\d)[A-Z0-9]{4,8})"
+CODE = r"((?=(?-i:[A-Z0-9]*\d)|(?:[a-z]*\d){2})[A-Z0-9]{4,8})"  # small letters need two digits: "micro1" is a company
 CODES = (re.compile(rf"(?:code|otp|passcode|pin)\b[^\n]{{0,120}}?(?<![\w#/]){CODE}(?!\w)", re.IGNORECASE), re.compile(rf"(?<![\w#/]){CODE}(?!\w)[^.\n]{{0,40}}?\b(?:code|otp|passcode|(?:one.?time|single.?use|temporary) (?:password|pin))\b", re.IGNORECASE))
 SIGN_IN_LINK = re.compile(r"verif|confirm|sign-?in|log-?in|magic|activat|auth", re.IGNORECASE)
 NEVER = re.compile(r"reset your password|password reset|forgot|change your (?:password|email)", re.IGNORECASE)  # nobody asked for these to be followed

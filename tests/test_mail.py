@@ -45,6 +45,7 @@ class CodeTests(MailCase):
             ("linkedin", mail("security-noreply@linkedin.com", "Your code", "<p>Enter the 6-digit code below to verify your identity.</p><b>771204</b>"), "771204"),
             ("novartis.wd3.myworkdayjobs.com", mail("novartis@otp.workday.com", "Verify", "<style>.a123456{}</style><p>Use 20264 as your code, valid until 2026</p>"), "20264"),
             ("talent500.co", mail("careers@talent500.co", "Talent500 - Email Verification Code", "<p>Your verification code is <b>AB12CD</b>. &copy; 2026</p>"), "AB12CD"),
+            ("jobs.micro1.ai", mail("support@micro1.io", "Your 6-digit verification code from micro1", "<p>Your one-time verification code is: 552310</p>"), "552310"),
         ):
             with self.subTest(site=site):
                 self.gmail(message)
