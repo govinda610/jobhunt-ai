@@ -458,8 +458,8 @@ async function lookUp(id) {
   if (location.hash !== `#/approve/${id}`) return;
   if (!event) return missing();
   if (newer && !itemById(newer)) replaceItem((await api(`request/${newer}`)).event);
-  if (!newer || !followNewer(itemOf(event))) {
-    if (newer) return go(`#/approve/${newer}`);
+  if (event.state === "done" || !newer || !followNewer(itemOf(event))) {
+    if (newer && event.state !== "done") return go(`#/approve/${newer}`);
     replaceItem(event);
     route();
   }
