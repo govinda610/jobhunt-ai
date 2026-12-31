@@ -301,6 +301,17 @@ class SweepTests(SweepCase):
         jobs = self.sql("SELECT j.title, c.name, j.sources FROM jobs j JOIN companies c ON c.id = j.company_id ORDER BY c.name, j.title")
         self.assertEqual([(job["name"], job["title"]) for job in jobs], [("Lab", "AI Engineer"), ("Lab", "Member of Technical Staff"), ("Nosite", "AI Engineer")])
 
+    def test_a_single_company_lane_can_be_run_by_name(self):
+        """A targeted repair runs one company's lane without waiting for the sweep to reach it in the queue."""
+        self.jh("company", "add", "Tesla", "--tier", "target")
+        (self.fake / "company-Tesla").write_text("Tesla: 2 jobs\n\nAI Engineer · Tesla · Pune · https://tesla.test/1\nApplied Scientist · Tesla · Pune · https://tesla.test/2\n")
+        dry = self.jh("sweep", "--lane", "company", "--name", "tesla", "--dry-run")
+        self.assertEqual(dry["names"], ["company: Tesla"])
+        report = self.jh("sweep", "--lane", "company", "--name", "Tesla")
+        self.assertEqual(report["done"], 1)
+        self.assertEqual(self.sql("SELECT COUNT(*) c FROM jobs")[0]["c"], 2)
+        self.assertEqual(self.sql("SELECT fails FROM searches WHERE name = 'company: Tesla'")[0]["fails"], 0)
+
 
 class ReadingQueueTests(SweepCase):
     def add(self, name, url=None):

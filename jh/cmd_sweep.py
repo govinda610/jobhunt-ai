@@ -41,8 +41,11 @@ def cmd_sweep(args):
         rescore_if_changed(home, now)
         search, groups = scoring_inputs(home)
         waiting = due(home, whole_plan(home, search), now, args.lane, args.all)
+        if getattr(args, "name", None):
+            want = args.name.lower()
+            waiting = [item for item in waiting if want in item.name.lower()]
         if args.dry_run:
-            return {"due": len(waiting), "lanes": per_lane(waiting)}
+            return {"due": len(waiting), "lanes": per_lane(waiting), "names": [item.name for item in waiting[:20]]}
         report = {"due": len(waiting), "done": 0, "found": 0, "fits": 0, "new": 0, "failed": []}
         until = time.monotonic() + args.minutes * 60
         lanes = {}
@@ -206,6 +209,7 @@ def register(commands, common):
     sweep = commands.add_parser("sweep", parents=[common], help="search every board for every role and place, and every target company's career site")
     sweep.add_argument("--minutes", type=float, default=50, help="stop starting new searches after this long (default 50)")
     sweep.add_argument("--lane", metavar="BOARD", help="only this board, or `company` for the career sites")
+    sweep.add_argument("--name", metavar="NAME", help="only searches whose name contains this (case-insensitive), e.g. one company's lane")
     sweep.add_argument("--all", action="store_true", help="every search, due or not")
     sweep.add_argument("--dry-run", action="store_true", help="say what is due; search nothing")
     sweep.set_defaults(handler=cmd_sweep)
