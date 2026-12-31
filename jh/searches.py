@@ -16,7 +16,7 @@ COUNTRY_NAMES = {"IN": "India", "US": "United States", "GB": "United Kingdom", "
                  "AE": "United Arab Emirates", "SG": "Singapore", "JP": "Japan", "CA": "Canada", "AU": "Australia"}
 LINKEDIN = "linkedin_guest"  # signed out: never the person's account
 CITY_BOARDS = {"IN": [Board(LINKEDIN, 6, 3), Board("indeed", 6, 4), Board("foundit", 8), Board("instahyre", 12), Board("hirist", 12), Board("naukri", 12, 4)]}  # one search a city: Naukri answers a list of cities with a few jobs only
-COUNTRY_BOARDS = {"IN": [Board("iimjobs", 24), Board("shine", 24), Board("freehire", 12)], "AE": [Board("bayt", 24)],
+COUNTRY_BOARDS = {"IN": [Board("iimjobs", 24), Board("freehire", 12)], "AE": [Board("bayt", 24)],
                   "CH": [Board("jobup", 24)], "US": [Board("dice", 24)], "SG": [Board("jobstreet", 24)], "GB": [Board("reed", 24)], "AU": [Board("seek", 24)],
                   "FR": [Board("hellowork", 24)]}
 # Weekly or slower posters: their runs keep a wide window, or a fresh run sees only the last few days of a week's posts

@@ -90,6 +90,12 @@ class PlanTests(unittest.TestCase):
         names = [item.lane for item in searches.plan(self.search, [])]
         self.assertNotIn("remotive", names)
 
+    def test_shine_is_not_planned(self):
+        """ws's shine reader is blocked (HTTP 403 on all 18 searches, 2026-12-31) while shine's own SEO pages serve a plain
+        client: coverage moved to the workspace reader shine-seo (sources/shine.py), so the lane would only fail."""
+        names = [item.lane for item in searches.plan(self.search, [])]
+        self.assertNotIn("shine", names)
+
     def test_indeed_takes_four_pages_in_india(self):
         """Indeed serves only ~50 jobs a page to anonymous readers (2026-12-28), so the sweep must page."""
         plan = searches.plan(self.search, [])
