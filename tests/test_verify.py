@@ -122,6 +122,18 @@ class SingleJobTests(VerifyTestCase):
         row = self.row("SELECT freshness, verified_at FROM jobs WHERE id = ?", (job,))
         self.assertEqual((row["freshness"], row["verified_at"]), ("unverified", None))
 
+    def test_a_gone_posting_that_fails_the_read_is_stored_as_closed(self):
+        job = self.add("gone")
+        self.follow("gone", OPEN_PAGE)
+        self.ok("verify", str(job))
+        # ws exits non-zero and says why when the posting left the company's board
+        (self.fake_dir / "follow-gone.code").write_text("1")
+        ws = Path(self.tmp.name) / "fake_ws.sh"
+        ws.write_text(FAKE_WS.replace('exit "$(cat', 'cat "$FAKE_WS_DIR/follow-$name"; exit "$(cat'))
+        self.follow("gone", "job search failed: this posting is no longer on the company's board", code=1)
+        self.assertEqual(self.ok("verify", str(job))["freshness"], "closed")
+        self.assertEqual(self.freshness(job), "closed")
+
     def test_unclear_page_is_checked_and_stays_unverified(self):
         job = self.add("vague")
         self.follow("vague", "hello")

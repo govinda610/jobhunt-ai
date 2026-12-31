@@ -190,7 +190,7 @@ def verify_job(conn, job, now):
         code, output, _ = sources.run_command(sources.ws_command("jobs", "--url", url, "--follow"))
         judged = wsparse.judge_posting(output, code, url)
     freshness, reason = judged["freshness"], judged["reason"]
-    if code == 0:
+    if code == 0 or freshness == "closed":  # ws also exits non-zero to say a posting is gone: that is an answer
         store.update_row(conn, "jobs", job["id"], {"freshness": freshness, "verified_at": iso(now),
                                                    "verified_where": judged["where"]})
         if freshness == "closed" and job["freshness"] != "closed":
