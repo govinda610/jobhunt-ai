@@ -15,19 +15,17 @@ r() { pots routine add "$@" --bot "$bot"; }
 # puts the model the person picked for this work in its place (kabootar/models.py, follow_routines).
 child_model=${JH_CHILD_MODEL:-zai/glm-5.3-flash}
 
-# The sweep: every role in every place on every board, and every target company's whole career site (jh/searches.py). Each
-# search has its own rhythm (6 to 24 hours); a run does what is due, all boards at once, and the next goes on from there.
-r sweep --every 1h --run "jh sweep --minutes 45" --timeout 60m
-# The person's own extra sources (profile/sources.toml): job-alert emails, readers the bot wrote.
-r scan --every 4h --run "jh scan --no-verify" --timeout 20m
-# Read whole postings, check them open (at the employer when possible), rate companies, four pages at a time.
-r vet --every 1h --run "jh vet --due 400 --minutes 50" --timeout 70m
-# Judge what was read: a small model call a job. Wakes the bot only for a strong new one.
-r judge --every 1h --run "python3 $repo/scripts/judge.py $workspace --limit 80 --tell 82" --timeout 50m
+# The search, three rounds a day at the hours the person uses the app least: a long one at night, two short ones. A round searches every role in
+# every place on every board and every target company's career site (jh/searches.py; each search has its own rhythm, 6 to 24 hours, and a round does what
+# is due), then their own extra sources (profile/sources.toml), reads the whole postings, checks them open, rates companies, and judges
+# them with a small model. Wakes the bot only for a strong new job, or when a part failed.
+r search --cron "0 4 * * *" --run "sh $repo/scripts/search.sh $workspace 90 60 300" --timeout 200m
+r search-day --cron "30 11,18 * * *" --run "sh $repo/scripts/search.sh $workspace 25 20 80" --timeout 75m
+for old in sweep scan vet judge; do pots routine remove "$old" --bot "$bot" >/dev/null 2>&1 || true; done  # the hourly parts of before 31 Dec 2026
 # Is any of this broken, dried up, stuck or missing? Wakes the bot with what to repair (sources skill, Repair).
-r doctor --cron "15 7,13,19 * * *" --run "jh doctor --wake" --timeout 5m
+r doctor --cron "15 7,19 * * *" --run "jh doctor --wake" --timeout 5m
 # Jobs the person already follows: did any close? Then the jobs still on the list that nobody has checked in 72 hours.
-r recheck --cron "0 5 * * *" --run "jh verify --due" --timeout 60m
+r recheck --cron "45 2 * * *" --run "jh verify --due" --timeout 60m
 # Delete the jobs nobody needs any more (closed, or unseen for 30 days; see jh prune).
 r prune --cron "30 3 * * *" --run "jh prune" --timeout 5m
 # Mail about applications, interviews and from recruiters, each looked at once. Wakes the bot (inbox skill) when there is any.
@@ -53,7 +51,7 @@ r activity --every 2m --run "python3 $repo/scripts/activity_page.py $pots_home/b
 r morning-brief --cron "30 8 * * *" --note "Morning brief. If profile/onboarding.md has a todo item, onboarding is not finished: load the onboarding skill and send one line that names the next todo item and asks its question (never a list). If the roles in the [search] table of profile/preferences.toml are empty, send no jobs and stop there. If the run says it is Late by hours, say in one line that it is late (the computer was off), then carry on. Otherwise load the discover skill. Show the person the best vetted jobs (the count is brief_jobs in preferences.toml, default 5): \`jh list --ready --limit <brief_jobs> --json\` only, never unvetted ones; each line as in the discover skill's Output (fit, rating, where it was checked open, your note, best person to ask via \`jh contact path <id>\`). If none are ready, say how many are being vetted. Look in their mail first for anything that came overnight (inbox skill). Add people actions (follow-ups from \`jh due\`, recruiters to answer), approvals waiting (\`jh act list --state proposed\`) and today's interviews (Calendar). One short message, decision first; if nothing is worth their time, say so in one line."
 r digest --cron "0 19 * * *" --note "Evening digest: look in their mail first (inbox skill), then five lines at most. What you did today for them (prepared, sent, repaired), what moved (applications, replies, new contacts), what is waiting on the person (\`jh act list --state proposed\`), and tomorrow's one most useful action."
 # LinkedIn posts: the feed, a few role and city searches, a few connections' own posts, at human pace. Only reads and records.
-r linkedin-posts --cron "40 7,11,15,20 * * *" --run "python3 $repo/scripts/posts.py $workspace" --timeout 40m
+r linkedin-posts --cron "40 7,20 * * *" --run "python3 $repo/scripts/posts.py $workspace" --timeout 40m
 # The network: connections at companies that are hiring, people who posted an opening, new people where nobody is known.
 r network --cron "30 9,16 * * *" --model "$child_model" --thinking medium --child "The network routine. Load the people skill and do its section 'The network routine': run jh network --json, read the profiles, draft one message or connection note per person, and propose each through the approvals flow with the reason and the job. Wake the main agent only when something needs the person beyond their yes in the app."
 # The best few jobs, prepared to the last step, waiting for a yes: resume, letter where it matters, every form field.

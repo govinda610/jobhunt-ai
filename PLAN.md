@@ -336,17 +336,14 @@ cheap model (`--model`), the main bot on a strong one. Times are converted to th
 
 | Routine | When | How | Wakes the bot when |
 |---|---|---|---|
-| sweep | hourly, 45 min | `--run "jh sweep"` | never; each search has its own rhythm (6-24 h), a run does what is due, eight boards at a time |
-| scan | every 4 h | `--run "jh scan --no-verify"` | never; the person's extra sources: alert emails, readers the bot wrote |
-| vet | hourly | `--run "jh vet --due 400"` | never; reads postings (quick line) and looks up employers (slow line) side by side |
-| judge | hourly | `--run scripts/judge.py --tell 82` | a job judged now is strong (a small model call per job, strict, from posting, reviews and news) |
+| search, search-day | 04:00 (long), 11:30 and 18:30 (short) | `--run scripts/search.sh` | a job judged now is strong, or a part failed. One round, one part after the other: `jh sweep` (each search has its own rhythm, 6-24 h, and a round does what is due), `jh scan` (the person's extra sources), `jh vet` (whole postings, still open, employers), `scripts/judge.py` (a small model call per job, strict). At the hours the person uses the app least: hourly rounds kept the server at full load |
 | inbox | every 30 min | `--run "jh mail --wake"` | a mail about an application, an interview or from a recruiter came. Plain "received" and "viewed" mails are recorded without a model (`jh/mailstatus.py`). The agent also looks in the mail itself whenever it helps (AGENTS rule 20) |
 | mail-jobs | every 2 h | `--run scripts/mailjobs.py --wake` | a person or agency offers work and asks for an answer; every opening in any other mail joins the list. Links that would apply by themselves are never opened |
-| doctor | 07:15, 13:15, 19:15 | `--run "jh doctor --wake"` | something is broken, dried up, stuck or missing: it repairs it (sources skill, Repair) |
-| linkedin-posts | 4 times a day | `--run scripts/posts.py` | never; the feed, post searches, connections' own posts: jobs and their posters recorded |
+| doctor | 07:15, 19:15 | `--run "jh doctor --wake"` | something is broken, dried up, stuck or missing: it repairs it (sources skill, Repair) |
+| linkedin-posts | twice a day | `--run scripts/posts.py` | never; the feed, post searches, connections' own posts: jobs and their posters recorded |
 | prepare | 10:00, 17:00 | `--child` (apply skill, prepare routine) | something only the person knows keeps a strong job from being prepared |
 | network | 09:30, 16:30 | `--child` (people skill, network routine) | something needs the person beyond their yes |
-| recheck | daily 05:00 | `--run "jh verify --due"` | a shortlisted or applied job closed since it was found |
+| recheck | daily 02:45 | `--run "jh verify --due"` | a shortlisted or applied job closed since it was found |
 | due | daily 09:30 | `--run "jh due --wake"` | follow-ups, assessments, offer deadlines |
 | interview-brief | 07:00, 18:00 | `--run "jh due --briefs --wake"` | an interview in the next 36 hours has no brief yet |
 | morning-brief | daily 08:30 | `--note` | always: 5 jobs worth acting on (each with its people path; count set in preferences), people actions, approvals, today's interviews |
@@ -516,7 +513,7 @@ permission ended. Every routine reported success throughout, and "healthy" meant
   Cloudflare WARP). `ws` tries, for each site by itself and remembering what worked: the server's own address, WARP (free, always on), then the
   person's own devices: any phone or computer of their Tailscale network that offers itself as an exit node (`web-search-mcp/deploy/egress/tailscale-exit.sh`,
   one at a time, checked every minute), or a Mac's ssh tunnel (`home-exit.sh`). Only the search server may use them. Plain requests go that way
-  for any site; the signed-in browser for those in `CHROME_EXIT_SITES`. A search a site blocked is asked again in the next hourly sweep once a device is
+  for any site; the signed-in browser for those in `CHROME_EXIT_SITES`. A search a site blocked is asked again in the next round once a device is
   there. Not an exit's fault: an empty answer is an answer, never the next reader's bot check.
 - **Naukri is asked city by city, by relevance, four pages** (28 Dec 2026): a list of cities gave 12 jobs where one city gives 20 a page, and newest-first brought any
   job at all.

@@ -64,7 +64,7 @@ description: "Manages the job-source registry (profile/sources.toml). Adds sourc
    to add to ws. Don't edit ws from here.
 
 ## Coverage for this person
-**The sweep covers the ordinary part by itself.** `jh sweep` (every hour) searches every role in `[search]` for every city, country and remote
+**The sweep covers the ordinary part by itself.** `jh sweep` (at 04:00, 11:30 and 18:30) searches every role in `[search]` for every city, country and remote
 on LinkedIn (signed out), Naukri, Indeed, Foundit, Hirist, Instahyre, iimjobs, Shine, the remote and startup boards and each country's own
 boards, all pages, and reads the whole career site of every company of tier `target` and `watching` and about 200 known employers.
 `jh/searches.py` is the list. So a new role, city or country is one change in `preferences.toml`, and a company to follow is

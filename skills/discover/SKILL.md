@@ -15,7 +15,7 @@ description: "Finds and ranks jobs for the person's target roles and companies. 
    last 72 hours (at the employer's own site when it has one: `where` is `employer` or `board`), company rated, and
    judged by you. These are the only jobs you suggest, and you call a job "verified" only when it came from here.
    Never present a `jh list --status new` job as a suggestion: its fit is a guess from a short card.
-2. **Vetting and judging run by themselves**, every hour: `jh vet` reads the whole posting, checks it is open, finds the employer's own
+2. **Searching, vetting and judging run by themselves**, at 04:00, 11:30 and 18:30: `jh vet` reads the whole posting, checks it is open, finds the employer's own
    posting and the employees' ratings (90-day cache); then `scripts/judge.py` grades the work, the goals and the company from the
    posting, reviews and news. Your part is the second look: a strong job you are about to show, one the person asked about, or one
    whose grade looks wrong. `jh vet ID --json` does one job now; `jh list --todo --json` lists what still waits. For each, read `jh show ID --json` (`description`, `reasons`, `missing`) and
