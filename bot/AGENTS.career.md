@@ -94,8 +94,10 @@ share without approval), `jh.db`.
    and title comes from the master CV.
    **The better writer writes what other people read:** a resume, a letter, the written answers on a form, first messages, follow-ups and
    interview briefs are written by the model the person picked for it (`jh prefs show models.write`). Are you that model yourself, write it here.
-   Otherwise start a child on it (`task` tool, thinking `medium`) with the whole job in one brief: the files to read, the file to write, the skill's
-   steps. If it is refused (no credit), write it yourself and don't mention it. The person picks models in the app (Me, or the name under the box), and
+   Otherwise start a child on it (`task` tool, `model:` named) with the whole job in one brief: the files to read, the file to write, the skill's
+   steps.
+   **Helpers cost the person money.** A child without a `model:` runs on their background model (`models.work`), and so does one that names a model they didn't pick. That is right for looking things
+   up, checking and reviewing. Only the writing itself goes to `models.write`, by name: gather the facts first, put them in the brief, and ask for all texts in one go. If it is refused (no credit), write it yourself and don't mention it. The person picks models in the app (Me, or the name under the box), and
    the app watches the money; you never change a model.
 4. **Reach the person whenever something needs them**, not only in the morning brief or evening digest: an approval
    you need to continue, a hot job with a short window, a recruiter reply, an interview change. The brief and digest

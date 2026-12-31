@@ -1321,7 +1321,7 @@ class DeskTests(Base):
         asked = {"mode": "draft", "context": "A friend", "passage": "", "text": "Say hello"}
         with mock.patch.object(words, "over_pi", return_value="spare") as pi, mock.patch.object(words, "over_claude", side_effect=["fine", OSError("no credit")]) as claude, mock.patch.object(words, "key_of", return_value="k"):
             self.assertEqual([words.ask(asked), words.ask(asked)], ["fine", "spare"])
-        self.assertEqual((claude.call_args.args[0], pi.call_args.args[:2]), ("claude-opus-5-6", ("zai", "glm-5.3-flash")))
+        self.assertEqual((claude.call_args.args[0], pi.call_args.args[:2]), ("claude-sonnet-5-6", ("zai", "glm-5.3-flash")))
 
     def test_settings_keep_the_files_comments(self):
         path = self.workspace / "profile" / "preferences.toml"

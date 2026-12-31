@@ -48,7 +48,7 @@ the network keeps growing when no job is open.
 | D13 | Writing must sound like the user. |
 | D14 | Company intel matters (reviews, culture, interview process by role, pay). No question bank. |
 | D15 | Subagents on the cheapest flash models of the newest generation. |
-| D16 | Models (since 30 Dec 2026): the person chooses provider and model per kind of work in the app; Opus by default, a monthly limit, and a spare it falls back to (§16a). |
+| D16 | Models (since 30 Dec 2026): the person chooses provider and model per kind of work in the app; Sonnet for talks and letters, a flat-rate plan for the background, a monthly limit, and a spare it falls back to (§16a). |
 | D17 | Target both roles and companies, chosen at onboarding; the agent also surfaces companies and dream roles the user didn't know about. |
 | D18 | Companies are the hub: a sixth `jh` table, and a living dossier per company (open roles, people map, hiring signals, intel, status). |
 | D19 | Referrals: warm first, but cold referrals from strangers are a real tier, not skipped. Follow-up after 3 days, not 5. |
@@ -643,8 +643,8 @@ Lightsail is full) and never depend on the user's machines being on or the user 
 
 The bot uses whatever providers the user has configured in pi; Pots reads pi's model layer and logins
 (`~/.pi/agent`). Which one does what is the person's choice in the app, kept as `[models]` in `preferences.toml` and carried out by
-`kabootar/models.py`: `chat` (the bot itself), `write` (letters, resumes), `quick` (small rewrites), `work` (helpers that start by the clock),
-all Opus by default; `sort` (hundreds of small judgements a day) stays on a flat-rate plan; `spare` takes over when a model doesn't answer or the
+`kabootar/models.py`: `chat` (the bot itself), `write` (letters, resumes), `quick` (small rewrites), `work` (every helper, by the clock or started
+by the bot; `bot/live/index.js` sees to it) and `sort` (hundreds of small judgements a day). The first three are Sonnet by default, the last two a flat-rate plan; `spare` takes over when a model doesn't answer or the
 month's money (`cap_usd`) is used: work done while they are away moves at 70% of it, their talks and letters only at the limit. Never to a dearer one by itself.
 Verified with Pots 0.9.7 installed (2026-12-17): `pots login --list` shows zai (incl. `zai/glm-5.3-flash`), the
 Qwen token plan, MiniMax, Kimi, Groq, OpenAI, xAI and llama.cpp from pi's logins. Pi-extension providers are not

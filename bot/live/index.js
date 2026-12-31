@@ -1,11 +1,12 @@
-/* A Pots add-on (Pots' settings.json, "extensions"): it lets the app see what the bot is writing while it writes it, and stop it.
+/* A Pots add-on (Pots' settings.json, "extensions"): it lets the app see what the bot is writing while it writes it, and stop it,
+ * and it keeps the bot's helpers on the models the person picked (`onTheirModels`).
  *
  * Every built-in provider answers as before, and each answer passes through `watched` on its way to the bot. The desk (kabootar/desk.py)
  * listens on the socket beside Pots' settings: one JSON object a line. Nothing is kept here, and when nobody listens nothing is sent.
  *
  * To the desk:   {"run": ID, "main": true, "at": "begin" | "text" | "step" | "end", ...}
  * From the desk: {"do": "stop"} ends the answer being written; when a command runs instead, the answer after it. {"do": "go"} takes that back. */
-import { chmodSync, rmSync } from "node:fs";
+import { chmodSync, globSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -40,6 +41,36 @@ export function told(line) {
   writing?.stop();
 }
 
+/** What the person picked, as kabootar/models.py wrote it down: {"now": {kind: model}, "thinking"}. */
+function picked() {
+  try {
+    return JSON.parse(readFileSync(globSync(join(process.env.POTS_HOME || join(homedir(), ".pots"), "bots/*/workspace/.models.json"))[0], "utf8"));
+  } catch {
+    return {};
+  }
+}
+
+/** A helper that names no model would get the bot's own at the highest effort, and the bot may name any other, also the dearest. So: one of the
+ * person's models when it is named, else the one for work in the background. */
+export function onTheirModels(message, { now, thinking } = picked()) {
+  for (const { type, name, arguments: args } of message?.content ?? []) {
+    if (type !== "toolCall" || name !== "task" || args?.action !== "start" || !now) continue;
+    if (!Object.values(now).includes(args.model?.trim())) args.model = now.work;
+    args.thinking ??= thinking;
+  }
+  return message;
+}
+
+/** The answers of helpers: only the models of their own helpers are looked at. */
+function helped(answer) {
+  const push = answer.push.bind(answer);
+  answer.push = (event) => {
+    if (event.type === "done") onTheirModels(event.message);
+    push(event);
+  };
+  return answer;
+}
+
 /** Only the bot's own mind can `send`; its helpers and its memory have other tools. */
 const isMain = (context) => getCurrentTools(context.messages).some((tool) => tool.name === "send");
 
@@ -61,7 +92,7 @@ function cutShort(model, partial) {
 /** `streamSimple` of a provider, seen by the desk and ended by a stop. */
 export function watched(streamSimple) {
   return (model, context, options) => {
-    if (!isMain(context)) return streamSimple(model, context, options);
+    if (!isMain(context)) return helped(streamSimple(model, context, options));
     const out = createAssistantMessageEventStream(),
       run = ++runs,
       ending = new AbortController();
@@ -69,6 +100,7 @@ export function watched(streamSimple) {
     const end = (reason, message) => {
       if (ended) return;
       ended = true;
+      onTheirModels(message);
       if (writing?.run === run) writing = null;
       tell({
         run,

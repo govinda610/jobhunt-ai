@@ -113,7 +113,8 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(self.tend(), [])
         bot = json.loads((self.bot / "bot.json").read_text())
         self.assertEqual((bot["model"], bot["thinking"], bot["channels"]), ("zai/glm-5.3", "high", []))
-        self.assertEqual((self.routines[0]["model"], self.routines[0]["cron"]), (models.BEST, "0 10 * * *"))
+        self.assertEqual((self.routines[0]["model"], self.routines[0]["cron"]), (models.SPARE, "0 10 * * *"))
+        self.assertEqual(models.state(self.home)["now"], {"chat": "zai/glm-5.3", "write": models.BEST, "quick": models.BEST, "work": models.SPARE, "sort": models.SPARE})  # for bot/live/index.js
         self.assertIn("# which model does what", (self.home / "profile" / "preferences.toml").read_text())
 
     def test_a_long_page_is_turned_when_it_costs_and_nobody_is_talking(self):
@@ -136,6 +137,7 @@ class ModelTests(unittest.TestCase):
                 models.choose(self.home, wrong)
 
     def test_the_work_done_alone_saves_first_then_everything(self):
+        models.choose(self.home, {"work": models.BEST, "cap_usd": 100})
         self.usd = 71
         self.assertIn("$71", self.tend()[0])
         self.assertEqual([models.now(self.home, kind) for kind in ("chat", "write", "work")], [models.BEST, models.BEST, models.SPARE])

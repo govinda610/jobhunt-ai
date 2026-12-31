@@ -85,14 +85,14 @@ page = "template"         # "template" (its own size), "A4", "Letter", or "by-co
 overflow = "ask"          # past one page: "ask" (show the options), "drop-bullets" (weakest first) or "shrink" (smaller type)
 
 [models]                  # which model does what; the person picks them in the app (kabootar/models.py carries it out)
-chat = "anthropic/claude-opus-5-6"   # the bot itself
-write = "anthropic/claude-opus-5-6"  # what other people read: resumes, letters, first messages
-quick = "anthropic/claude-opus-5-6"  # a highlighted line made shorter, a wording changed
-work = "anthropic/claude-opus-5-6"   # the routines' helpers
-sort = "zai/glm-5.3-flash"           # reading and grading found jobs and mails: hundreds of small calls a day
-spare = "zai/glm-5.3-flash"          # when the money is gone or the chosen one doesn't answer
-thinking = "medium"                  # low, medium, high
-cap_usd = 100                        # a month, for models that are paid by use; 0: none of those
+chat = "anthropic/claude-sonnet-5-6"   # the bot itself
+write = "anthropic/claude-sonnet-5-6"  # what other people read: resumes, letters, first messages
+quick = "anthropic/claude-sonnet-5-6"  # a highlighted line made shorter, a wording changed
+work = "zai/glm-5.3-flash"             # its helpers: routines, checks, whatever runs in the background
+sort = "zai/glm-5.3-flash"             # reading and grading found jobs and mails: hundreds of small calls a day
+spare = "zai/glm-5.3-flash"            # when the money is gone or the chosen one doesn't answer
+thinking = "medium"                    # low, medium, high
+cap_usd = 10                           # a month, for models that are paid by use; 0: none of those
 
 [audit]                   # approvals audit (jh act audit): outward browser actions with no approval behind them
 action_log = ""           # the browser's action log (web-search-mcp state/browser-actions.jsonl); "" = off

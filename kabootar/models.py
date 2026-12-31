@@ -2,7 +2,8 @@
 profile/preferences.toml; `tend` carries it to where models are used, and puts the spare one in for a while when the chosen one
 costs too much this month or doesn't answer. Nothing here calls a model.
 
-What is in place now is kept in the workspace, .models.json: {"spare": {kind: {"why", "until"}}, "month", "usd", "requests": the last one counted}."""
+What is in place now is kept in the workspace, .models.json: {"spare": {kind: {"why", "until"}}, "month", "usd", "requests": the last one counted,
+"now": {kind: model}, "thinking"}. bot/live/index.js reads the last two, to keep the bot's own helpers on these models."""
 
 import json
 import os
@@ -149,7 +150,7 @@ def tend(home, bot_dir, ask_bot, stuck):
             for kind in KINDS:  # no credit left, or their servers are down: what else goes there would fail as well
                 if use[kind].split("/")[0] == use["chat"].split("/")[0]:
                     away.setdefault(kind, {"why": "silent", "until": time.time() + TRY_AGAIN})
-        keep(home, {**found, "spare": away})
+        keep(home, {**found, "spare": away, "thinking": use["thinking"], "now": {kind: use["spare"] if kind in away else use[kind] for kind in KINDS}})
     put_in_place(bot_dir, now(home, "chat"), use["thinking"])
     follow_routines(ask_bot, now(home, "work"))
     shorten(bot_dir, ask_bot)

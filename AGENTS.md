@@ -36,8 +36,8 @@ A durable career agent per person, hosted on Pots (pi-durable-bot). This repo ho
   step, run it on a copy of a real database, back the live one up, and look whether the bot's clone has commits of its own (never reset it over them).
 - Settings are changed with `jh prefs set|add|remove` (it reads the value back), never by find-and-replace in the file: one that matches nothing says nothing.
 - Models: the person chooses them in the app (Me, or under the box), per kind of work; the choice is the `[models]` table of their `preferences.toml`, its defaults are in `jh/prefs.py` TEMPLATE
-  (Opus for all but sorting found jobs), and `kabootar/models.py` `tend` puts it into Pots every two minutes. A monthly limit (`cap_usd`) moves work to the chosen spare, first what runs while they are away. Nothing ever
-  moves to a dearer model by itself, and no script or skill names a model. Keys live in pi's `auth.json` on the server and in the Mac's Keychain (`apikey list`).
+  (Sonnet for talks and what people read, a flat-rate plan for the background and sorting), and `kabootar/models.py` `tend` puts it into Pots every two minutes. A monthly limit (`cap_usd`) moves work to the chosen spare, first what runs while they are away. Nothing ever
+  moves to a dearer model by itself: `bot/live/index.js` also keeps every helper the bot starts on the models they picked. No script or skill names a model. Keys live in pi's `auth.json` on the server and in the Mac's Keychain (`apikey list`).
 - Lowest pay: `search.comp_floor` (an office in India), `comp_floor_remote`, and for a city abroad what `jh/worth.py` works out: the same savings in rupees, the same life at that
   city's prices (`jh/living_costs.toml`, Numbeo: free for personal use, a licence is needed for a commercial product), after that country's tax (`jh/netpay.py`). Never a typed number per country.
 - Figures that age look after themselves: `jh worth --refresh` (weekly, `scripts/health.sh`) reads exchange rates, India's inflation and Numbeo's prices; what the person said about money
