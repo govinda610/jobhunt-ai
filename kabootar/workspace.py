@@ -402,7 +402,7 @@ def job_row(conn, people, job, ready):
     application = people.applications.get(job["id"])
     return {
         "id": job["id"], "title": job["title"], "company": job["company"] or "Unknown company", "companyId": job["company_id"], "where": job["location"] or "Place not stated", "pay": job["comp_text"], "fit": job["fit"] or 0,
-        "asks": text, "asksN": years, "url": job["employer_url"] or job["canonical_url"], "checked": job["verified_at"] if job["freshness"] == "verified_open" else None, "sources": sources_of(job),
+        "asks": text, "asksN": years, "url": job["employer_url"] or job["canonical_url"], "checked": job["verified_at"] if job["freshness"] == "verified_open" else None, "closed": job["verified_at"] if job["freshness"] == "closed" else None, "sources": sources_of(job),
         "postedAt": job["posted_at"], "remote": is_remote(job), "towns": towns_of(job), "payTop": score.pay_in_floor_currency(job, people.search), "needs": score.move_floor(job, people.search), "rating": job["company_rating"], "ready": ready, "left": still_left(job["missing"]), "seenAt": job["first_seen"], "passedAt": job["judged_at"] if ready else None,
         "saved": job["status"] == "shortlisted", "no": job["label"] == -1, "stage": application and application["stage"], "stageAt": application and application["updated_at"],
         "known": [person["name"] for person in people.at(job["company_id"]) if person["connected"] == "yes"],
@@ -447,6 +447,8 @@ def change_application(home, asked):
             changed = rounds.debrief(conn, home, app_id, asked["went"], asked["next"], when=when, said=str(asked.get("said") or "")[:8000])
         elif act == "sent":
             changed = applications.sent(conn, int(asked["job"]), "person")
+        elif act == "unsent":
+            changed = applications.unsent(conn, int(asked["job"]))
         elif act == "add":
             url = str(asked.get("url") or "").strip()
             if url and not re.fullmatch(r"https?://[^\s/]+\S*", url):
@@ -729,6 +731,14 @@ def set_look(home, doc, template):
     return {}
 
 
+def heir_look(home, was, event):
+    """A new version of a request keeps the design they picked for the one before."""
+    picked = library(home).get(f"app-{was}", {}).get("template")
+    if picked:
+        describe_doc(home, f"app-{event}", template=picked)
+    return {}
+
+
 def swap_doc(home, doc, other):
     """Another resume of theirs instead of the one made for an application: its words and its design. Undo brings the words back."""
     if not (doc.startswith("app-") and other.startswith("cv-")):
@@ -827,13 +837,19 @@ def finish_application(home, event_id, seen=None):
             path = inside(home, form[key])
             if kind == "app":
                 form["template"] = look_of(home, event_id, form)
-            pdf, data = path.with_suffix(".pdf"), read_content(path)
+            pdf, data = path.with_name(file_name(home, key, event_id)), read_content(path)
             if seen and seen.get(key) and seen[key] != version(data):
                 raise UsageError(f"I changed the {key} while you were reading. Have a look at the new one first")
             print_doc(home, f"{kind}-{event_id}", data, pdf)
             form[f"{key}_pdf"] = str(pdf.relative_to(home.resolve()))
             form[f"{key}_sha256"] = hashlib.sha256(pdf.read_bytes()).hexdigest()
     return form
+
+
+def file_name(home, key, event_id):
+    """Each version has a name of its own: on most sites the name is all that shows which file is attached."""
+    who = "-".join(re.findall(r"\w+", basics(home).get("name") or ""))
+    return "-".join(part for part in (who, "Resume" if key == "resume" else "Cover-Letter", str(event_id)) if part) + ".pdf"
 
 
 def word_doc(home, doc):
@@ -1006,12 +1022,12 @@ def kept(bot_dir, url):
 
 
 def talk(bot_dir, after=0, chat=None, before=None, limit=80):
-    """What was said after line `after`, in every chat or in one, oldest first."""
+    """What was said after line `after`, in every chat or in one, oldest first: with `after` the next lines, without it the newest."""
     where, values = where_chat(chat) if chat else ("1", ())
     rows = ask_log(bot_dir, f"""SELECT id, kind, at, message, from_me, text, channel, place, raw FROM gw_events WHERE {IN_CHAT} AND {where} AND id > ? AND id < ?
-                                ORDER BY id DESC LIMIT ?""", *values, after, before or 1 << 60, limit)
+                                ORDER BY id {'ASC' if after else 'DESC'} LIMIT ?""", *values, after, before or 1 << 60, limit)
     said = {}
-    for row in reversed(rows):
+    for row in sorted(rows, key=lambda row: row["id"]):
         if row["kind"] == "edit" and row["message"] in said:
             said[row["message"]] |= {"n": row["id"], "t": row["text"]}
         else:

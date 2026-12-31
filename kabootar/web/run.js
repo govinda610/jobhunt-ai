@@ -387,8 +387,7 @@ const RUNDO = {
 function keepAnswer(app, q, v) {
   const field = fieldFor(app, q);
   if (!field || app.state !== "proposed") return;
-  S.form[`${app.id}:${field.id}`] = field.options?.find((option) => sameAnswer(option, v)) || v;
-  save("form", S.form);
+  typed(app, field, field.options?.find((option) => sameAnswer(option, v)) || v);
   if (location.hash === `#/approve/${app.id}` && !typing()) redraw();
 }
 document.addEventListener("click", (e) => {

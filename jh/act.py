@@ -191,7 +191,7 @@ def read_form(payload_path):
         form = json.loads(Path(payload_path).read_text(encoding="utf-8")) if payload_path else None
     except (OSError, ValueError) as error:
         raise Refused(f"cannot read the filled form in --payload {payload_path}: {error}") from None
-    if isinstance(form, dict) and "fields" not in form:
+    if isinstance(form, dict) and "fields" not in form and not any(isinstance(answer, (dict, list)) for answer in form.values()) and not {"url", "resume", "letter", "template"} & set(form):
         form = {"fields": [{"q": question, "a": answer} for question, answer in form.items()]}
     fields = form.get("fields") if isinstance(form, dict) else form if isinstance(form, list) else None
     if not fields or not all(isinstance(field, dict) and field.get("q") for field in fields):
@@ -203,6 +203,13 @@ def read_form(payload_path):
         if not form.get(name) and beside.exists():
             form[name] = str(beside)
     return json.dumps(form, ensure_ascii=False)
+
+
+def require_files(home, form):
+    """The person sees these beside the form, and they are what is sent."""
+    for name in ("resume", "letter"):
+        if form.get(name) and not (Path(home) / form[name]).is_file():
+            raise Refused(f"there is no such file as {form[name]} ({name}): make it first (tailor skill)")
 
 
 def make_card(conn, contact, job_id, extra):

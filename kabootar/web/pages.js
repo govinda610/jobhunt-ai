@@ -6,7 +6,7 @@ const S = {
   text: load("text", {}), // wording being edited, by request
   form: load("form", {}), // answers being edited, "request:question"
   subject: load("subject", {}),
-  sure: {}, // answers of the day they said are still right, "request:question"
+  sure: load("sure", {}), // answers of the day they said are still right: "request:question" -> {v, at}
   was: load("was", {}), // earlier wordings
   asks: load("asks", []), // started here, from a job, and not sent yet
   seen: load("seen", {}),
@@ -83,10 +83,44 @@ const gaps = (app) => app.form.filter((field) => !field.optional && !String(answ
 /* the notice period, the day they can start: said anew on every form, because what they decide about it can change (EACH_TIME in ledger.py) */
 const EACH_TIME =
   /notice[ -]?period|notice \(|days?.{0,12}notice|how soon|when (can|could|would) you (start|join|be available)|(earliest|available|availability|preferred|expected|proposed|desired).{0,25}(start|join)|days to join/i;
+const eachTime = (field) => EACH_TIME.test(field.q) && !/privacy/i.test(field.q);
+const SURE_FOR = 3 * 864e5; // what they said about it is good for so long
 const sure = (app, field) => {
-  const key = `${app.id}:${field.id}`;
-  return !EACH_TIME.test(field.q) || S.sure[key] === String(answer(app, field)) || !!S.form[key]?.trim(); // typed on this very form: that is an answer
+  const said = S.sure[`${app.id}:${field.id}`];
+  return !eachTime(field) || (said?.v === String(answer(app, field)) && Date.now() - said.at < SURE_FOR);
 };
+function saySure(app, field) {
+  S.sure[`${app.id}:${field.id}`] = { v: String(answer(app, field)), at: Date.now() };
+  save("sure", S.sure);
+}
+/* what they typed as an answer, wherever the box stands */
+function typed(app, field, value) {
+  S.form[`${app.id}:${field.id}`] = value;
+  save("form", S.form);
+  if (eachTime(field)) saySure(app, field); // typed on this very form: that is an answer
+}
+/* an application to the same job that went out before this one: from here, or known from their mail or a site */
+const sameTitle = (a, b) =>
+  !!a &&
+  !!b &&
+  a
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim() ===
+    b
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim();
+function earlier(app) {
+  const other = D.tracked.find(
+    (a) => a.stage !== "preparing" && (a.job === app.job?.id || (sameTitle(a.title, app.job?.title) && sameTitle(a.company, app.job?.company))),
+  );
+  return app.before
+    ? { at: app.before.at, to: `#/approve/${app.before.id}` }
+    : other
+      ? { at: other.sentAt || other.at, to: `#/applied/${other.id}` }
+      : null;
+}
 const toCheck = (app) => app.form.filter((field) => String(answer(app, field)).trim() && !sure(app, field));
 const old = (x) => x.expires && Date.parse(x.expires) < Date.now();
 const waiting = () => everyItem().filter((x) => x.state === "proposed");
@@ -362,6 +396,7 @@ const stateOf = (x) =>
             ? "Sending now"
             : "Next in line",
     rejected: "You skipped it",
+    expired: "Closed",
   })[x.state];
 
 /* a request was replaced by a newer version while it was on screen: go to the new one, the earlier words kept */
@@ -370,9 +405,9 @@ function followNewer(before) {
   if (!newer) return false;
   if (isApp(before))
     for (const field of before.form) {
-      const typed = S.form[`${before.id}:${field.id}`],
+      const mine = S.form[`${before.id}:${field.id}`],
         same = newer.form.find((other) => other.q === field.q);
-      if (typed !== undefined && same && !String(same.a ?? "").trim()) S.form[`${newer.id}:${same.id}`] = typed;
+      if (mine !== undefined && same && !String(same.a ?? "").trim()) S.form[`${newer.id}:${same.id}`] = mine;
     }
   save("form", S.form);
   const words = textOf(before);
@@ -381,7 +416,12 @@ function followNewer(before) {
     save("was", S.was);
   }
   go(`#/approve/${newer.id}`);
-  toast("I replaced this with a newer version. Your earlier words are under Earlier wording.", null, "", true);
+  toast(
+    `This is the newer version. ${isApp(before) ? "What you typed came along." : "Your earlier words are under Earlier wording."}`,
+    null,
+    "",
+    true,
+  );
   return true;
 }
 
@@ -389,7 +429,7 @@ function followNewer(before) {
 function approve(id) {
   if (id === "all") return everything();
   const asked = id && itemById(id);
-  if (id && !asked) return missing();
+  if (id && !asked) return lookUp(id);
   if (asked && asked.state !== "proposed") return gone(asked);
   const line = live(),
     m = asked || line[0] || waiting()[0];
@@ -411,9 +451,22 @@ function approve(id) {
   if (S.draftNow === m.id && !textOf(m) && !noNote(m)) draft(m);
   S.draftNow = "";
 }
+/* a link to a request that isn't in the list: an old one, or one that a newer version took the place of */
+async function lookUp(id) {
+  $("#main").innerHTML = '<div class="wrap all"><section class="card"><p class="soft">Looking it up...</p></section></div>';
+  const { event, newer } = await api(`request/${encodeURIComponent(id)}`).catch(() => ({}));
+  if (location.hash !== `#/approve/${id}`) return;
+  if (!event) return missing();
+  if (newer && !itemById(newer)) replaceItem((await api(`request/${newer}`)).event);
+  if (!newer || !followNewer(itemOf(event))) {
+    if (newer) return go(`#/approve/${newer}`);
+    replaceItem(event);
+    route();
+  }
+}
 const missing = () =>
   ($("#main").innerHTML =
-    `<div class="wrap all"><section class="card"><h1>That one is gone</h1><p>It was taken back, or replaced by a newer version.</p><div class="row after"><a class="btn go" href="#/approve">See what's waiting</a></div></section></div>`);
+    `<div class="wrap all"><section class="card"><h1>I can't find that one</h1><p>There is no request with this number.</p><div class="row after"><a class="btn go" href="#/approve">See what's waiting</a></div></section></div>`);
 
 /* already decided: what went out, and while there is time, the way back */
 const sentFiles = (x) =>
@@ -427,15 +480,34 @@ const sentFiles = (x) =>
       " ",
     )}</p>${x.goesTo ? `<p class="soft">${x.state === "done" ? "Sent" : "Goes"} to <a href="${webLink(x.goesTo)}" target="_blank" rel="noreferrer">${esc(hostOf(x.goesTo))}</a></p>` : ""}`;
 function gone(x) {
-  const yes = x.state !== "rejected",
-    back = canCallBack(x) || !yes;
-  const said = yes ? (x.state === "done" ? "This is what went out:" : "This is what goes out:") : "Nothing was sent.";
+  const yes = ["approved", "done"].includes(x.state),
+    back = canCallBack(x)
+      ? "Call it back"
+      : x.state === "rejected"
+        ? "Put it back"
+        : x.byHand && x.state === "done"
+          ? "I didn't send it after all"
+          : "";
+  const said = yes
+      ? x.byHand
+        ? "These are the answers I had ready:"
+        : x.state === "done"
+          ? "This is what went out:"
+          : "This is what goes out:"
+      : "Nothing was sent.",
+    decided = x.byHand
+      ? "You sent this one yourself."
+      : yes
+        ? "You said yes."
+        : x.state === "expired"
+          ? "It was closed without an answer."
+          : "You skipped this.";
   const what = isApp(x)
     ? `<dl class="facts sentform">${x.form.map((f) => `<div><dt>${esc(f.q)}</dt><dd>${esc(f.a)}</dd></div>`).join("")}</dl>${sentFiles(x)}`
     : `${x.subject ? `<p class="soft">Subject: ${esc(x.subject)}</p>` : ""}<div class="prose note plain">${esc(x.text) || esc(x.about)}</div>`;
   $("#main").innerHTML =
-    `<div class="wrap all"><section class="card"><p class="soft">${kindName(x)}, ${lower(stateOf(x))}${x.state === "approved" ? "" : ` ${ago(x.at).toLowerCase()}`}</p><h1>${esc(titleOf(x))}</h1><p><b>${yes ? "You said yes." : "You skipped this."}</b> ${said}</p>${what}
-    ${yes ? wentSoFar(x) : ""}${x.state === "approved" ? signLine(x) : ""}<div class="row after">${x.state === "approved" && x.started && !x.stuck ? '<a class="btn" href="#/browser">Watch me do it</a>' : ""}${back ? `<button class="btn" data-do="back" data-id="${x.id}">${yes ? "Call it back" : "Put it back"}</button>` : ""}<a class="btn go" href="#/approve">Next one</a></div></section></div>`;
+    `<div class="wrap all"><section class="card"><p class="soft">${kindName(x)}, ${lower(stateOf(x))}${x.state === "approved" ? "" : ` ${ago(x.at).toLowerCase()}`}</p><h1>${esc(titleOf(x))}</h1><p><b>${decided}</b> ${said}</p>${what}
+    ${yes && !x.byHand ? wentSoFar(x) : ""}${x.state === "approved" ? signLine(x) : ""}<div class="row after">${x.state === "approved" && x.started && !x.stuck ? '<a class="btn" href="#/browser">Watch me do it</a>' : ""}${back ? `<button class="btn" data-do="back" data-id="${x.id}">${back}</button>` : ""}${isApp(x) && x.state === "done" ? `<button class="btn" data-do="anew" data-id="${x.id}">Apply again</button>` : ""}<a class="btn go" href="#/approve">Next one</a></div></section></div>`;
 }
 
 /* where an approved one is: each step with its hour, and at the end what I saw, with the picture */
@@ -567,7 +639,7 @@ const oddOf = (app) => {
 };
 const CHECK_ME = "I wrote this from your resume and the posting. Check that every sentence is true of you.";
 function formView(app) {
-  const first = (field) => !String(field.a || "").trim() || EACH_TIME.test(field.q),
+  const first = (field) => !String(field.a || "").trim() || eachTime(field),
     missingFirst = [...app.form].sort((a, b) => first(b) - first(a));
   return `<div class="form">${missingFirst
     .map((field) => {
@@ -607,7 +679,8 @@ const STEPS = ["Found", "Checked", "Tailored", "Your yes", "Sent", "Reply"];
 function appView(app) {
   const job = jobById(app.job?.id) || app.job || {},
     small = innerWidth <= 900,
-    missing = gaps(app).length + toCheck(app).length;
+    missing = gaps(app).length + toCheck(app).length,
+    sent = earlier(app);
   if (!app.form.length) return emptyApp(app, job);
   const docs = [
     ["resume", "Resume", `app-${app.id}`],
@@ -630,9 +703,9 @@ function appView(app) {
   return `<div class="wrap desk wide"><section class="card letter-of-form" data-keep="form-${app.id}"><h1>${esc(job.title || app.about)}</h1><p class="what">${esc([job.company, job.where].filter(Boolean).join(", "))}</p>
       <dl class="mail">${job.fit ? `<div><dt>Fit</dt><dd><a href="#/jobs/${job.id}">${job.fit} out of 100</a>${best.length ? `. ${esc(cap(andList(best)))} fit fully.` : ""}</dd></div>` : ""}<div><dt>Goes to</dt><dd><a href="${webLink(app.goesTo || job.url)}" target="_blank" rel="noreferrer">${esc(hostOf(app.goesTo || job.url))}</a>${job.checked ? `, still open on ${day(job.checked)}` : ""}</dd></div>
       <div><dt>Until</dt><dd>${old(app) ? `It fell asleep on ${day(app.expires)}.` : `${day(app.expires)}. Then it falls asleep and nothing is sent.`}</dd></div></dl>
-      <ol class="steps" aria-label="Progress">${STEPS.map((s, i) => `<li class="${i < 3 ? "done" : i === 3 ? "now" : ""}" ${i === 3 ? 'aria-current="step"' : ""}>${s}</li>`).join("")}</ol>${small ? "" : formView(app)}</section>
+      ${sent ? `<p class="note">You applied to this job on ${day(sent.at)}. <a href="${sent.to}">See what went out</a></p>` : ""}${job.closed ? `<p class="note">This posting was closed when I looked on ${day(job.closed)}.</p>` : ""}${D.docs[`app-${app.id}`] ? "" : '<p class="note">No resume goes with this one.</p>'}<ol class="steps" aria-label="Progress">${STEPS.map((s, i) => `<li class="${i < 3 ? "done" : i === 3 ? "now" : ""}" ${i === 3 ? 'aria-current="step"' : ""}>${s}</li>`).join("")}</ol>${small ? "" : formView(app)}</section>
     <section class="card ${tab === "form" ? "" : "proof"} ${tab === "browser" ? "live" : ""}" data-keep="${tab}-${app.id}"><div class="chips" role="tablist">${tabs.map(([k, t]) => `<button class="chip" role="tab" data-tab="${k}" aria-selected="${tab === k}">${t}</button>`).join("")}</div>${beside}</section>
-    <div class="dock card">${yesButton(app, "Approve and apply", missing)}<button class="btn" data-do="no" data-id="${app.id}">Skip</button><button class="btn bare" data-do="byhand" data-id="${app.id}">I sent it myself</button><span class="grow" id="gap">${old(app) ? "" : gapWords(app) + oddOf(app) + changedWords(app)}</span>${perch(app)}${old(app) ? "" : signLine(app)}</div></div>`;
+    <div class="dock card">${yesButton(app, sent ? "Apply again" : "Approve and apply", missing)}<button class="btn" data-do="no" data-id="${app.id}">Skip</button><button class="btn bare" data-do="byhand" data-id="${app.id}">I sent it myself</button><span class="grow" id="gap">${old(app) ? "" : gapWords(app) + oddOf(app) + changedWords(app)}</span>${perch(app)}${old(app) ? "" : signLine(app)}</div></div>`;
 }
 const emptyApp = (
   app,
@@ -684,7 +757,7 @@ async function decide(id, yes, stay, plain) {
           fields: x.form.map(({ id: number, ...field }) => ({
             ...field,
             a: answer(x, { ...field, id: number }),
-            ...(EACH_TIME.test(field.q) ? { sure: sure(x, { ...field, id: number }) } : {}),
+            ...(eachTime(field) ? { sure: sure(x, { ...field, id: number }) } : {}),
           })),
         })
       : wordsOf(x),
@@ -718,6 +791,7 @@ async function decide(id, yes, stay, plain) {
       id: +id,
       yes,
       plain,
+      again: yes && isApp(x) && !!earlier(x),
       ...(yes
         ? {
             seen: { resume: D.docs[`app-${id}`]?.rev, letter: D.docs[`letter-${id}`]?.rev },
@@ -754,8 +828,19 @@ async function byHand(id) {
   const x = itemById(id);
   try {
     replaceItem((await api("byhand", { id: +id })).event);
-    toast(`Good. ${nameOf(x)} is in Sent, and I won't send it again.`, null, "", true);
+    toast(`Good. ${nameOf(x)} is in Sent, and I won't send it again.`, () => undecide(id), "Undo", true, 15000);
     go("#/sent");
+  } catch (error) {
+    toast(error.message);
+  }
+}
+/* a second application to the same job, because they want it: the form and the resume of the first, to change and to approve */
+async function anew(id) {
+  try {
+    const { event } = await api("anew", { id: +id });
+    await refresh();
+    go(`#/approve/${event.id}`);
+    toast("Here it is again, with the same answers and resume. Change what you like. Nothing goes until you say yes.", null, "", true);
   } catch (error) {
     toast(error.message);
   }
@@ -765,14 +850,14 @@ async function undecide(id, stay) {
     await DECIDING[id];
     const x = itemById(MOVED[id] || id);
     if (!x) return;
-    const wasYes = x.state === "approved";
+    const wasYes = ["approved", "done"].includes(x.state);
     if (x.state !== "proposed") replaceItem((await api("undecide", { id: +x.id })).event);
     if (wasYes) toast("Back on the wire. Nothing went out.", null, "", true);
     if (stay) return painted();
     takeOff($("#perch") || $("#nav"), true);
     go(`#/approve/${x.id}`);
   } catch (error) {
-    toast(error.message);
+    toast(cap(error.message));
   }
 }
 

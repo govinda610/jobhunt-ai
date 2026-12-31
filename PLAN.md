@@ -376,6 +376,8 @@ summarise; they never hold urgent things back.
   signing in, or with a tap on the message the service itself sent. It holds the real Telegram token, so a bot can neither see
   taps nor write over a request. A yes can be called back for 30 seconds; then the bot is told, `jh act start` hands out the
   approved words once, and `jh act done` closes it. A request expires after 48 h and is then checked and asked anew, never sent late.
+  One living request a job, by its number or the address of its form: a newer version takes the older one's place, the person's typed answers and design go along, and links to the old one lead to it. "I sent it myself"
+  can be taken back at any time; a second application is only ever started by the person (`ledger.anew`). A yes nobody acted on for 48 h becomes a question again; requests that ran out a week ago are closed (`ledger.tidy`).
   What may go without asking is the person's setting in the app; the first words to anyone always ask. Without `JH_GATE` (tests, a laptop)
   the ledger is `jh.db` itself, as before.
 - **Audit after the fact, not a second gate in the browser** (decided 2026-12-21). A per-click pass was rejected: the

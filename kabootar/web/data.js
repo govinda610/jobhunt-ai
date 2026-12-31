@@ -51,6 +51,8 @@ function itemOf(event) {
     shot: card.shot,
     stuck: event.stuck || "",
     changed: card.changed_by_person,
+    before: card.before, // the application to the same job that went out earlier
+    byHand: event.approved_by === "app, by hand",
     person: card.who ? { title: card.title || "", company: card.company || "", role: card.role } : null,
     known: card.connected === "yes" ? card.as_of || "" : null,
   };

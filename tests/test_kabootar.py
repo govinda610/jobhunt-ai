@@ -447,8 +447,8 @@ class GateTests(Base):
 
     def test_something_left_empty_is_asked_even_when_that_kind_goes_by_itself(self):
         store.set_person("asker", policy=json.dumps({"modes": {"apply": "auto"}}))
-        card = json.dumps({"job": {"id": 1, "title": "Engineer"}})
         for number, question, answer, state in ((1, "City", "", "proposed"), (2, "City", "Pune", "approved"), (3, "What is your notice period?", "30 days", "proposed")):
+            card = json.dumps({"job": {"id": number, "title": "Engineer"}})
             body = json.dumps({"fields": [{"q": question, "a": answer, "sure": True}]})  # the notice period is asked every time, and a bot can't be sure for them
             self.assertEqual(ledger.propose("asker", "apply", f"job:{number}", "Apply", None, body, "It fits.", card)["state"], state)
 
@@ -488,6 +488,126 @@ class GateTests(Base):
             conn.execute("UPDATE events SET hold_until = NULL")
         self.jh("act", "start", str(event))
         self.assertTrue(self.hub.covers("asker", send)["allow"])
+
+
+class RightRequestTests(Base):
+    """One application a job, whatever happens to its requests on the way."""
+
+    def applying(self, job=7, url="https://jobs.acme.test/7", answers=(("Name", "A"),), company="Acme"):
+        body = json.dumps({"url": url, "fields": [{"q": question, "a": given} for question, given in answers]})
+        return ledger.propose("asker", "apply", f"job:{job}", "Apply", None, body, "It fits.", json.dumps({"job": {"id": job, "title": "Engineer", "company": company, "url": url}}))
+
+    def state(self, event):
+        return ledger.get("asker", event)["state"]
+
+    def test_an_older_version_cannot_come_back_beside_the_newer_one(self):
+        first = self.applying()["id"]
+        ledger.decide("asker", first, False, "app")
+        second = self.applying(answers=(("Name", "B"),))["id"]
+        with self.assertRaisesRegex(ledger.Refused, f"newer version of this, request {second}"):
+            ledger.undecide("asker", first)
+        self.assertEqual(ledger.look("asker", first)["newer"], second)
+        ledger.withdraw("asker", second)
+        ledger.undecide("asker", first)
+        self.assertEqual((self.state(first), ledger.look("asker", first)["newer"]), ("proposed", None))
+        self.assertEqual(self.applying(answers=(("Name", "C"),))["replaced"], first)  # it is the living one again: a new version takes its place
+
+    def test_the_same_form_under_another_number_is_the_same_application(self):
+        first = self.applying()["id"]
+        with self.assertRaisesRegex(ledger.Refused, f"request {first} already asks"):
+            self.applying(job=8, url="https://jobs.acme.test/7/?utm_source=linkedin")
+        ledger.by_hand("asker", first)
+        again = self.applying(job=8)
+        self.assertEqual(ledger.get("asker", again["id"])["card"]["before"]["id"], first)
+        with self.assertRaisesRegex(ledger.Refused, "already applied"):
+            ledger.decide("asker", again["id"], True, "app")
+        ledger.decide("asker", again["id"], True, "app", again=True)
+        self.assertEqual(self.state(again["id"]), "approved")
+
+    def test_only_one_of_two_goes_out(self):
+        first = self.applying()["id"]
+        second = self.applying(job=8, url="https://other.test/8")["id"]
+        with ledger.opened("asker") as conn:  # as it was before these rules: two for one form, both with a yes
+            conn.execute("UPDATE events SET body = (SELECT body FROM events WHERE id = ?), state = 'approved', approved_at = ?", (first, ledger.iso(ledger.utc_now())))
+        ledger.start("asker", first)
+        with self.assertRaisesRegex(ledger.Refused, "goes out once"):
+            ledger.start("asker", second)
+
+    def test_sent_by_hand_by_mistake_is_taken_back(self):
+        event = self.applying()["id"]
+        with mock.patch.object(self.hub, "desk", return_value={}) as desk:
+            self.post("byhand", {"id": event})
+            self.assertEqual(self.post("undecide", {"id": event})[1]["event"]["state"], "proposed")
+        self.assertIn(mock.call("asker", "app", {"act": "unsent", "job": "7"}), desk.call_args_list)
+        self.assertGreater(ledger.get("asker", event)["expires_at"], ledger.iso(ledger.utc_now()))
+        ledger.decide("asker", event, True, "app")
+        self.assertEqual(self.state(event), "approved")
+
+    def test_the_person_can_apply_a_second_time_on_purpose(self):
+        event = self.applying()["id"]
+        self.assertEqual(self.post("anew", {"id": event})[0], 400)
+        ledger.by_hand("asker", event)
+        fresh = self.post("anew", {"id": event})[1]["event"]
+        self.assertEqual((fresh["state"], fresh["card"]["before"]["id"], json.loads(fresh["body"])["fields"][0]["a"]), ("proposed", event, "A"))
+        self.assertEqual(self.state(event), "done")
+        ledger.decide("asker", fresh["id"], True, "app", again=True)
+        with ledger.opened("asker") as conn:
+            conn.execute("UPDATE events SET hold_until = NULL")
+        self.assertEqual(ledger.start("asker", fresh["id"])["state"], "approved")
+
+    def test_what_they_typed_goes_along_into_a_new_version(self):
+        first = self.applying(answers=(("Name", "A"), ("Pay", ""), ("Why us", "I like it")))["id"]
+        store.put_state("asker", "form", {f"{first}:1": "50 lakh", f"{first}:2": "Mine", "99:0": "x"})
+        second = self.applying(answers=(("Why us", "Better words"), ("Pay", "")))["id"]
+        self.assertEqual([(field["q"], field["a"], field.get("from")) for field in json.loads(ledger.get("asker", second)["body"])["fields"]],
+                         [("Why us", "Better words", None), ("Pay", "50 lakh", "You typed it")])
+
+    def test_any_request_opens_by_its_number(self):
+        event = self.ask()
+        with ledger.opened("asker") as conn:
+            conn.execute("UPDATE events SET created_at = '2020-01-01T00:00:00Z', expires_at = '2020-01-03T00:00:00Z', state = 'done'")
+        who = self.signed_in()
+        self.assertEqual([item["id"] for item in self.http("GET", "/api/all", cookies=who[0])[1]["events"]], [])
+        status, said = self.http("GET", f"/api/request/{event}", cookies=who[0])
+        self.assertEqual((status, said["event"]["id"], said["newer"]), (200, event, None))
+        self.assertEqual(self.http("GET", "/api/request/987654", cookies=who[0])[0], 404)
+
+    def test_a_request_that_does_not_fit_together_is_refused(self):
+        form = json.dumps({"url": "https://jobs.acme.test/1", "fields": [{"q": "Name", "a": "A"}]})
+        for kind, target, body, card, why in (
+                ("whatsapp_blast", "everyone", "Hi", {}, "no such kind"),
+                ("message", "contact:7", "Hi", {"contact": 9, "who": "Asha Verma"}, "another person"),
+                ("apply", "job:5", form, {"job": {"id": 6}}, "another job"),
+                ("apply", "job:5", json.dumps({"url": "javascript:x", "fields": [{"q": "Name", "a": "A"}]}), {"job": {"id": 5}}, "https://")):
+            with self.assertRaisesRegex(ledger.Refused, why):
+                ledger.propose("asker", kind, target, "Do it", None, body, "Because.", json.dumps(card))
+        named = ledger.propose("asker", "apply", "1112", "Apply", None, form, "It fits.", json.dumps({"job": {"id": 1112}}))
+        self.assertEqual(ledger.get("asker", named["id"])["target"], "job:1112")
+
+    def test_a_form_that_is_not_a_form_and_files_that_are_not_there(self):
+        payload = TOP / "form.json"
+        job = str(self.jh("add", "https://jobs.acme.test/form", "--title", "Engineer", "--company", "Acme")["id"])
+        for form, why in (({"url": "https://jobs.acme.test/form", "form": {"Name": "A"}}, "needs --payload"),
+                          ({"url": "https://jobs.acme.test/form", "resume": "out/nowhere/resume.json", "fields": [{"q": "Name", "a": "A"}]}, "no such file")):
+            payload.write_text(json.dumps(form))
+            said = self.jh("act", "propose", "--kind", "apply", "--target", f"job:{job}", "--summary", "Apply", "--why", "It fits.", "--payload", str(payload), "--force", "test", expect=2)
+            self.assertIn(why, said["error"])
+
+    def test_a_privacy_notice_is_no_notice_period(self):
+        for question, asks in (("I agree to the Microsoft Data Privacy Notice (DPN)", False), ("Notice (in days)", True), ("Notice period", True), ("Are you serving notice?", False), ("How soon can you start?", True)):
+            self.assertEqual(ledger.each_time(question), asks, question)
+
+    def test_a_yes_that_got_too_old_asks_again_and_old_requests_are_put_away(self):
+        event, asleep = self.applying()["id"], self.ask()
+        with ledger.opened("asker") as conn:
+            conn.execute("UPDATE events SET state = 'approved', approved_at = ?, approved_by = 'app' WHERE id = ?", (ledger.iso(ledger.utc_now() - ledger.timedelta(hours=60)), event))
+            conn.execute("UPDATE events SET expires_at = '2020-01-01T00:00:00Z' WHERE id = ?", (asleep,))
+        with mock.patch.object(self.hub, "notify") as told:
+            self.hub.late("asker")
+            self.hub.late("asker")
+        self.assertEqual((told.call_count, self.state(event), self.state(asleep)), (1, "proposed", "expired"))
+        self.assertIn("Still send this", told.call_args[0][1])
+        self.assertEqual(ledger.look("asker", asleep)["event"]["state"], "expired")
 
 
 class RingTests(Base):
@@ -890,6 +1010,21 @@ class OneConversationTests(Base):
         self.assertEqual((len(sent), "looking at" in sent[0]), (1, False))
         [update] = store.every("SELECT body FROM telegram_updates WHERE person = 'asker'")
         self.assertIn("looking at Today", json.loads(update["body"])["message"]["text"])
+
+    def test_a_long_absence_leaves_no_hole_in_the_chat(self):
+        """A tab that was hidden while 200 lines came asks on until it has them all."""
+        rows = [{"id": number, "kind": "message", "at": number, "message": f"m{number}", "from_me": 1, "text": str(number), "channel": "terminal", "place": "home", "raw": "{}"} for number in range(1, 201)]
+
+        def log(bot_dir, sql, *values):
+            after, before, limit = values[-3:]
+            return sorted((row for row in rows if after < row["id"] < before), key=lambda row: row["id"], reverse="DESC" in sql)[:limit]
+        with mock.patch.object(workspace, "ask_log", side_effect=log):
+            self.assertEqual([line["n"] for line in workspace.talk(None)], [*range(121, 201)])
+            heard, after = [], 10
+            while said := workspace.talk(None, after):
+                heard += [line["n"] for line in said]
+                after = heard[-1]
+        self.assertEqual(heard, [*range(11, 201)])
 
     def test_without_telegram_it_goes_to_the_bots_own_channel(self):
         self.post("say", {"id": "m2", "chat": "home", "text": "hello there"})

@@ -13,6 +13,7 @@ from datetime import timedelta
 from urllib.parse import urlsplit
 
 from jh import act, db, prefs
+from jh.jobs_store import normalize_url
 from jh.timeutil import iso, parse, utc_now
 from kabootar import store
 
@@ -21,6 +22,9 @@ HOLD_SECONDS = 30  # how long a yes can be called back before the bot hears of i
 # on 28 Dec 2026): so many characters, so many notes a month. The app shows these; they are nowhere else.
 NOTE_CHARACTERS, NOTES_A_MONTH = 200, 3
 ACCOUNTS = {"linkedin.com": "linkedin", "naukri.com": "naukri", "indeed.com": "indeed", "glassdoor.com": "glassdoor", "glassdoor.co.in": "glassdoor"}  # sites where nothing can be sent without signing in
+KINDS = {*prefs.DEFAULTS["modes"], *prefs.DEFAULTS["never_auto"], *act.WORDED, "test"}
+BY_HAND = "app, by hand"
+PUT_AWAY = timedelta(days=7)  # so long after a request ran out it still waits, asleep; then it is closed
 OWN_KINDS = ("message", "first_message_known", "referral_ask", "connect", "email_send")
 ASKED_BY_BOT = ("propose", "get", "check", "start", "done", "withdraw", "list", "count")
 LOCK = threading.RLock()  # one decision at a time: a tap in Telegram and a click in the app can come together
@@ -108,6 +112,7 @@ def propose(person, kind, target, summary=None, payload_path=None, body=None, re
     if kind == "apply" and not json.loads(card or "{}").get("job") and not json.loads(body or "{}").get("url"):
         raise act.Refused("an application needs its job (a job jh knows, or --job ID) or the address of the form (url in the payload)")
     check_shape(kind, body, json.loads(card or "{}"))
+    target = whose(kind, target, json.loads(card or "{}"))
     require_allowed(person, kind, target, json.loads(card or "{}"))
     if kind == "apply" and body:
         form = json.loads(body)
@@ -122,7 +127,16 @@ def propose(person, kind, target, summary=None, payload_path=None, body=None, re
         spoken = conn.execute("SELECT 1 FROM events WHERE target = ? AND state = 'done'", (target,)).fetchone()
         if kind in act.WORDED and not spoken:
             rules["modes"][kind] = "ask"  # the first words to anyone always ask, whatever the bot called them
-        before = conn.execute("SELECT id FROM events WHERE idem_key = ? AND state = 'proposed'", (f"{kind}:{target}",)).fetchone()
+        before = conn.execute("SELECT * FROM events WHERE idem_key = ? AND state = 'proposed'", (f"{kind}:{target}",)).fetchone()
+        for other in same_application(conn, {"id": before and before["id"], "kind": kind, "target": target, "body": body, "card": card}):
+            if other["target"] == target:
+                continue  # propose_event knows what to do with the same request
+            if other["state"] == "done":
+                card = json.dumps({**json.loads(card or "{}"), "before": {"id": other["id"], "at": other["done_at"]}}, ensure_ascii=False)  # said above the yes
+            elif not act.is_stale(other, utc_now()):
+                raise Refused(f"request {other['id']} already asks for this very application ({other['target']}): jh act withdraw {other['id']} first, or leave it")
+        if before and kind == "apply":
+            body = with_their_answers(person, before, body)
         result = act.propose_event(conn, rules, kind, target, summary, payload_path, utc_now(), body, reason, card)
     if before and before["id"] != result["id"]:
         result["replaced"] = before["id"]
@@ -133,13 +147,53 @@ def propose(person, kind, target, summary=None, payload_path=None, body=None, re
     return result
 
 
+def whose(kind, target, card):
+    """The one spelling of what a request is about. The card shows the person who and which job, so it must be the same one."""
+    if kind not in KINDS:
+        raise Refused(f"there is no such kind as {kind}: one of {', '.join(sorted(KINDS))}")
+    job = (card.get("job") or {}).get("id")
+    if kind == "apply" and job:
+        if act.apply_job_id(kind, target) not in (None, job):
+            raise Refused(f"the target is {target} and the card shows another job, {job}")
+        return f"job:{job}"
+    if kind in act.WORDED and target.startswith("contact:") and card.get("contact") and target != f"contact:{card['contact']}":
+        raise Refused(f"the target is {target} and the card shows another person, {card.get('who')} (contact {card['contact']})")
+    return target
+
+
+def same_application(conn, event):
+    """The other living requests for the same job, by its number or by the address of its form, newest first."""
+    def names(row):
+        card, form = json.loads(row["card"] or "{}"), row["body"] or "{}"
+        address = json.loads(form).get("url") if form.startswith("{") else None
+        return {name for name in (row["target"], f"job:{(card.get('job') or {}).get('id')}", address and normalize_url(address)) if name and name != "job:None"}
+    if event["kind"] != "apply":
+        return []
+    mine = names(event)
+    return [row for row in conn.execute("SELECT * FROM events WHERE kind = 'apply' AND state IN ('proposed', 'approved', 'done') AND id IS NOT ? ORDER BY id DESC", (event["id"],)).fetchall() if mine & names(row)]
+
+
+def with_their_answers(person, before, body):
+    """What the person typed into the version this one replaces goes along, unless the new one says something of its own there."""
+    typed, form = store.get_state(person).get("form") or {}, json.loads(body)
+    old = {field["q"]: (typed.get(f"{before['id']}:{number}"), field.get("a")) for number, field in enumerate(json.loads(before["body"] or "{}").get("fields", []))}
+    for field in form["fields"]:
+        theirs, was = old.get(field["q"], (None, None))
+        if str(theirs or "").strip() and field.get("a") in (None, "", was):
+            field |= {"a": theirs, "from": "You typed it"}
+    return json.dumps(form, ensure_ascii=False)
+
+
 def check_shape(kind, body, card):
     """The bot writes the card and the form: one that is put together wrongly is refused here, before anything has to show it."""
     files, job = card.get("attachments") or [], card.get("job") or {}
     if not isinstance(files, builtins.list) or not all(isinstance(file, str) for file in files) or not isinstance(job, dict):
         raise Refused("the attachments must be a list of file names, and the job an object")
     if kind == "apply":
-        fields = (json.loads(body or "{}") or {}).get("fields", [])
+        form = json.loads(body or "{}") or {}
+        fields = form.get("fields", [])
+        if form.get("url") and not re.match(r"https?://[^\s/]+", str(form["url"])):
+            raise Refused("the address of the form begins with https://")
         if not isinstance(fields, builtins.list) or not all(isinstance(field, dict) and isinstance(field.get("q"), str) and field["q"] for field in fields):
             raise Refused('the form needs "fields": [{"q": "Question", "a": "Answer"}]')
 
@@ -192,6 +246,22 @@ def get(person, id):
         return shown(act.get_event(conn, int(id)))
 
 
+def look(person, id):
+    """Any request by its number, however old, and the living one that took its place."""
+    with opened(person) as conn:
+        row = act.get_event(conn, int(id))
+        event, heir = shown(row), heir_of(conn, row)
+    if event["direction"] != "out":
+        raise LookupError("no such request")
+    return {"event": event, "newer": heir and heir["id"]}
+
+
+def heir_of(conn, row):
+    """The living request that has the place of this one: a replaced request keeps its number behind its name (act.propose_event)."""
+    name = (row["idem_key"] or "").removesuffix(f"#{row['id']}")
+    return conn.execute("SELECT * FROM events WHERE idem_key = ? AND id != ? AND state IN ('proposed', 'approved', 'done')", (name, row["id"])).fetchone()
+
+
 def check(person, id):
     with opened(person) as conn:
         return act.check(conn, int(id))
@@ -200,7 +270,11 @@ def check(person, id):
 def start(person, id, not_sent=None):
     with opened(person) as conn:
         event = act.get_event(conn, int(id))
-        require_allowed(person, event["kind"], event["target"], json.loads(event["card"] or "{}"))
+        card = json.loads(event["card"] or "{}")
+        require_allowed(person, event["kind"], event["target"], card)
+        gone = [other for other in same_application(conn, event) if other["state"] == "done" or other["started_at"]]
+        if gone and not card.get("again"):
+            raise Refused(f"request {gone[0]['id']} for this job {'was sent' if gone[0]['state'] == 'done' else 'is being sent'}: an application goes out once. jh act withdraw {id}")
         return act.start(conn, policy(person), int(id), not_sent)
 
 
@@ -239,9 +313,9 @@ def count(person):
 
 # ---------------------------------------------------------------- the person's side
 
-def decide(person, event_id, yes, by, body=None, subject=None, plain=False):
+def decide(person, event_id, yes, by, body=None, subject=None, plain=False, again=False):
     """The person's yes or no. `body` and `subject` are what was on their screen: if they changed the words, those are
-    the words that go out. `plain`: a connection request without its note."""
+    the words that go out. `plain`: a connection request without its note. `again`: they know that they applied to this job before."""
     now, left = utc_now(), notes_left(person)
     with opened(person) as conn:
         row = act.get_event(conn, event_id)
@@ -252,7 +326,11 @@ def decide(person, event_id, yes, by, body=None, subject=None, plain=False):
         require_allowed(person, row["kind"], row["target"], json.loads(row["card"] or "{}"))
         if now > parse(row["expires_at"]):
             raise Refused("this request ran out of time: ask for a fresh check first")
+        others = [other for other in same_application(conn, row) if other["state"] != "proposed"]
+        if others and not again:
+            raise Refused(f"you already {'applied to' if others[0]['state'] == 'done' else 'said yes to'} this job: open it in the app to do it a second time")
         words, card = final_words(row, "" if plain and row["kind"] == "connect" else body, subject, left, plain)
+        card |= {"again": True} if others else {}
         hold = iso(now + timedelta(seconds=HOLD_SECONDS))
         act.move(conn, event_id, "proposed", {"state": "approved", "approved_by": by, "approved_at": iso(now), "hold_until": hold,
                                               "body": words, "card": json.dumps(card, ensure_ascii=False)})
@@ -262,6 +340,10 @@ def decide(person, event_id, yes, by, body=None, subject=None, plain=False):
 
 # The notice period and the day they can start: what they say is a decision of the day, so each form asks them again (`toCheck` in pages.js).
 EACH_TIME = re.compile(r"notice[ -]?period|notice \(|days?.{0,12}notice|how soon|when (can|could|would) you (start|join|be available)|(earliest|available|availability|preferred|expected|proposed|desired).{0,25}(start|join)|days to join", re.IGNORECASE)
+
+
+def each_time(question):
+    return bool(EACH_TIME.search(question)) and "privacy" not in question.lower()
 
 
 def final_words(row, body, subject, left=None, plain=False):
@@ -287,7 +369,7 @@ def final_words(row, body, subject, left=None, plain=False):
         empty = [field["q"] for field in json.loads(words)["fields"] if not str(field.get("a") or "").strip() and not field.get("optional")]
         if empty:
             raise Refused(f"still empty: {', '.join(empty[:3])}")
-        unsure = [field["q"] for field in json.loads(words)["fields"] if EACH_TIME.search(field["q"]) and str(field.get("a") or "").strip() and not field.get("sure")]
+        unsure = [field["q"] for field in json.loads(words)["fields"] if each_time(field["q"]) and str(field.get("a") or "").strip() and not field.get("sure")]
         if unsure:
             raise Refused(f"say first whether this is still right: {', '.join(unsure[:3])}")
     return words, card
@@ -300,12 +382,12 @@ def by_hand(person, event_id):
         row = act.get_event(conn, event_id)
         if row["kind"] != "apply":
             raise Refused("only an application can be sent by your own hand")
-        act.move(conn, event_id, "proposed", {"state": "done", "approved_by": "app, by hand", "approved_at": now, "done_at": now})
+        act.move(conn, event_id, "proposed", {"state": "done", "approved_by": BY_HAND, "approved_at": now, "done_at": now})
         return shown(act.get_event(conn, event_id))
 
 
 def undecide(person, event_id):
-    """Call a yes back while it is held, or take back a no."""
+    """Call a yes back while it is held, or take back a no, or "I sent it myself" at any time: nothing went out by our hand."""
     now = utc_now()
     with opened(person) as conn:
         row = act.get_event(conn, event_id)
@@ -313,10 +395,59 @@ def undecide(person, event_id):
             waits = store.one("SELECT 1 FROM releases WHERE person = ? AND event = ?", person, event_id)  # the bot has not heard of it: they are not signed in to the site
             if row["started_at"] or not row["hold_until"] or (now >= parse(row["hold_until"]) and not waits):
                 raise Refused("too late: it is already on its way")
-        elif row["state"] != "rejected":
+        elif row["state"] != "rejected" and row["approved_by"] != BY_HAND:
             raise Refused(f"it is {row['state']}: nothing to take back")
-        act.move(conn, event_id, row["state"], {"state": "proposed", "approved_by": None, "approved_at": None, "hold_until": None})
+        heir = heir_of(conn, row)
+        if heir:
+            raise Refused(f"there is a newer version of this, request {heir['id']}")
+        reopen(conn, person, row)
     store.run("DELETE FROM releases WHERE person = ? AND event = ?", person, event_id)
+
+
+def reopen(conn, person, row):
+    """It waits for their answer again, with time to give it, and it is the living one of its name."""
+    name, soonest = (row["idem_key"] or "").removesuffix(f"#{row['id']}"), iso(utc_now() + timedelta(hours=policy(person)["approval_ttl_hours"]))
+    conn.execute("UPDATE events SET idem_key = idem_key || '#' || id WHERE idem_key = ? AND id != ?", (name, row["id"]))
+    act.move(conn, row["id"], row["state"], {"state": "proposed", "approved_by": None, "approved_at": None, "done_at": None, "hold_until": None, "idem_key": name or None,
+                                             "expires_at": max(row["expires_at"] or "", soonest)})
+
+
+def anew(person, event_id):
+    """The person wants to apply to this job a second time: the same form and resume as a request of its own, for them to change and to approve."""
+    with opened(person) as conn:
+        row = act.get_event(conn, event_id)
+        if row["kind"] != "apply" or row["state"] != "done":
+            raise Refused("only an application that went out can be made again")
+        if heir_of(conn, row):
+            raise Refused("a second one is there already")
+        card = {key: value for key, value in json.loads(row["card"] or "{}").items() if key not in ("seen", "shot", "again", "changed_by_person")}
+        form = json.loads(row["body"] or "{}")
+        form["fields"] = [{key: value for key, value in field.items() if key != "sure"} for field in form.get("fields", [])]
+        conn.execute("UPDATE events SET idem_key = ? WHERE id = ?", (f"{row['idem_key']}#{row['id']}", row["id"]))
+        fresh = act.insert_event(conn, {**{key: row[key] for key in ("direction", "kind", "target", "summary", "payload_path", "reason", "idem_key")}, "created_at": iso(utc_now()), "state": "proposed",
+                                        "body": json.dumps({key: value for key, value in form.items() if not key.endswith(("_pdf", "_sha256"))}, ensure_ascii=False),
+                                        "card": json.dumps({**card, "before": {"id": row["id"], "at": row["done_at"]}}, ensure_ascii=False),
+                                        "expires_at": iso(utc_now() + timedelta(hours=policy(person)["approval_ttl_hours"]))})
+        return shown(act.get_event(conn, fresh))
+
+
+def tidy(person):
+    """Requests that ran out long ago are closed, and a yes that was never acted on and is too old by now waits for a new one.
+    Returns those the person should hear of."""
+    now, lasts = utc_now(), timedelta(hours=policy(person)["approval_ttl_hours"])
+    with opened(person) as conn:
+        conn.execute("UPDATE events SET state = 'expired' WHERE direction = 'out' AND state = 'proposed' AND expires_at < ?", (iso(now - PUT_AWAY),))
+        late = conn.execute("SELECT * FROM events WHERE direction = 'out' AND state = 'approved' AND started_at IS NULL AND approved_at < ?", (iso(now - lasts),)).fetchall()
+        for row in late:
+            if row["approved_at"] < iso(now - PUT_AWAY):
+                act.move(conn, row["id"], "approved", {"state": "expired"})
+            else:
+                reopen(conn, person, row)
+        numbers = [row["id"] for row in late]
+        asked = [shown(act.get_event(conn, row["id"])) for row in late if row["approved_at"] >= iso(now - PUT_AWAY)]
+    for number in numbers:
+        store.run("DELETE FROM releases WHERE person = ? AND event = ?", person, number)
+    return asked
 
 
 def stopped(person, event_id):

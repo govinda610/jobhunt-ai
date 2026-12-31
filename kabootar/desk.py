@@ -117,7 +117,9 @@ def change_application(asked):
 
 def chat(asked):
     """What is new: lines of the conversation, what the bot is doing, and `jobs`, which changes when the jobs do."""
-    return {"said": workspace.talk(BOT_DIR, int(asked.get("after") or 0)), **bot_status(), **workspace.doing(BOT_DIR), "browser": cached("driving", 2, driving), "jobs": workspace.jobs_stamp(HOME), "written": workspace.written_by_bot(HOME)}
+    after = int(asked.get("after") or 0)
+    said = workspace.talk(BOT_DIR, after)
+    return {"said": said, "more": bool(after and said) and bool(workspace.talk(BOT_DIR, max(line["n"] for line in said), limit=1)), **bot_status(), **workspace.doing(BOT_DIR), "browser": cached("driving", 2, driving), "jobs": workspace.jobs_stamp(HOME), "written": workspace.written_by_bot(HOME)}
 
 
 def me():
@@ -133,6 +135,13 @@ def say(asked):
     LIVE.go()
     write_line(me(), text or "(a file)", str(uuid.uuid4()), asked.get("chat"), files)
     return {}
+
+
+def history(asked):
+    """The lines of one chat before the oldest on screen, and whether there are older ones still."""
+    chat = str(asked["chat"])
+    said = workspace.talk(BOT_DIR, chat=chat, before=asked.get("before"), limit=60)
+    return {"said": said, "more": bool(said) and bool(workspace.talk(BOT_DIR, chat=chat, before=min(line["n"] for line in said), limit=1))}
 
 
 def attached(file):
@@ -590,7 +599,7 @@ def locked(work):
 ROUTES = {
     "go": lambda asked: LIVE.go() or {}, "add": add, "stop": stop, "models": which_models,
     "data": data, "chat": chat, "say": say, "status": status, "site": site, "upload": upload, "begin": begin, "wake": wake, "google": google, "telegram": telegram,
-    "attach": attach, "history": lambda asked: {"said": workspace.talk(BOT_DIR, chat=str(asked["chat"]), before=asked.get("before"), limit=60)},
+    "attach": attach, "history": history,
     "resumes": lambda asked: workspace.resumes(HOME), "doc/open": lambda asked: {"id": str(asked["id"]), "kind": "resume", **workspace.read_doc(HOME, str(asked["id"]))},
     "carry": carry_message, "interviews": lambda asked: {"coming": workspace.coming_interviews(HOME, float(asked["hours"]))}, "telegram/off": telegram_off,
     "chatfile": lambda asked: workspace.chat_file(BOT_DIR, asked["line"], asked["number"]),
@@ -609,6 +618,7 @@ ROUTES = {
     "doc/save": lambda asked: workspace.save_doc(HOME, asked["id"], asked["data"], str(asked.get("why") or "You typed"), asked.get("rev")),
     "doc/undo": lambda asked: workspace.undo_doc(HOME, asked["id"]),
     "doc/copy": lambda asked: workspace.copy_doc(HOME, asked["id"], str(asked["name"])),
+    "doc/heir": lambda asked: workspace.heir_look(HOME, int(asked["was"]), int(asked["id"])),
     "doc/look": lambda asked: workspace.set_look(HOME, asked["id"], asked["template"]),
     "doc/swap": lambda asked: workspace.swap_doc(HOME, asked["id"], asked["for"]),
     "doc/page": lambda asked: paper.page(HOME, asked["id"], asked.get("data")),

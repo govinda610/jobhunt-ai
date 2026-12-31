@@ -405,6 +405,7 @@ const DO = {
   },
   further: (d, b) => moreOfPile(b),
   byhand: (d) => byHand(d.id),
+  anew: (d) => anew(d.id),
   wayout: wayOut,
   "wayout-look": lookForWayOut,
   openform: (d) => siteAct({ act: "open", url: d.url }),
@@ -463,7 +464,7 @@ const DO = {
   sure(d) {
     const app = itemById(d.id),
       field = app.form[+d.field];
-    S.sure[`${d.id}:${d.field}`] = String(answer(app, field));
+    saySure(app, field);
     redraw();
   },
   gap(d) {
@@ -763,8 +764,7 @@ document.addEventListener("input", (e) => {
     const app = itemById(t.dataset.app),
       field = app.form[+t.dataset.f],
       box = t.closest(".q");
-    S.form[`${app.id}:${field.id}`] = t.value;
-    save("form", S.form);
+    typed(app, field, t.value);
     const n = gaps(app).length + toCheck(app).length;
     if (sure(app, field)) $(".check", box)?.remove();
     if (!old(app)) {

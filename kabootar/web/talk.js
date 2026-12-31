@@ -59,6 +59,7 @@ function heard(news) {
     working: news.chats || [],
     doing: news.doing || "",
     browser: news.browser || null,
+    behind: !!news.more, // more was said meanwhile than one answer carries
   });
   for (const line of news.said || []) add(line, Talk.heardOnce);
   if (!Talk.read) {
@@ -91,9 +92,9 @@ function add(line, fresh) {
 async function older(chat) {
   if (Talk.whole[chat] || chat === "new") return;
   const before = Talk.lines[chat]?.find((line) => line.n)?.n,
-    { said } = await api("history", { chat, ...(before ? { before } : {}) });
+    { said, more } = await api("history", { chat, ...(before ? { before } : {}) });
   said.forEach((line) => add(line, false));
-  if (said.length < 60) Talk.whole[chat] = true;
+  if (!more) Talk.whole[chat] = true;
 }
 
 /* ---------- the list of chats ---------- */
@@ -282,7 +283,7 @@ function placeOf(hash) {
     const x = itemById(id);
     return x
       ? [kindName(x), titleOf(x), x.state === "proposed" ? (old(x) ? "Fell asleep" : "Waiting for your yes") : stateOf(x)]
-      : ["Request", "Gone, or replaced by a newer one", ""];
+      : ["Request", "From a while ago", "Open it"];
   }
   if (top === "docs" && id) return D.docs[id] ? ["Document", D.docs[id].name, "Open it beside the chat"] : null;
   if (top === "jobs" && id) {
@@ -445,6 +446,7 @@ async function listen() {
       heard(news);
       if (first && !typing() && ["", "#/today"].includes(location.hash)) redraw(); // what I last said stands on Today (latest)
       watchSignIn();
+      if (await renewed(news.build)) return;
       const written = news.written && news.written !== Talk.written;
       Talk.written = news.written || "";
       if ((written || news.stamp !== KB.stamp || news.jobs !== (KB.jobsAt ??= news.jobs)) && !typing() && !deciding()) {
@@ -461,7 +463,25 @@ async function listen() {
   followBrowser();
   paintRun();
   const leaving = D.items?.some((x) => x.state === "approved" && !x.stuck && Date.now() - x.yesAt < 6e5);
-  listening = setTimeout(listen, leaving || botBrowses() ? 2500 : !chatting() ? 15000 : Live.line?.readyState === EventSource.OPEN ? 5000 : 2500);
+  listening = setTimeout(
+    listen,
+    Talk.behind ? 50 : leaving || botBrowses() ? 2500 : !chatting() ? 15000 : Live.line?.readyState === EventSource.OPEN ? 5000 : 2500,
+  );
+}
+/* a page left open for days: once the server has newer files and nobody is in the middle of something, it starts again with them */
+async function renewed(build) {
+  if (!build || build === BUILD || sessionStorage.getItem("kb.build") === build || Date.now() - Visit.at < 20000) return false;
+  if (
+    typing() ||
+    deciding() ||
+    Talk.busy ||
+    $(".screen") ||
+    $(".composer textarea")?.value ||
+    Object.values(D.docs).some((doc) => doc.next || doc.saving || doc.unsaved)
+  )
+    return false;
+  for (const key of [...pending.keys()]) keepNow(key);
+  return (await Last.newFiles(build)) && (location.reload(), true);
 }
 const deciding = () => Object.keys(DECIDING).some((id) => itemById(id)?.state !== "proposed" && Date.now() - itemById(id)?.at < 4000);
 /* the box where a message is written doesn't count: what was sent must still come back */

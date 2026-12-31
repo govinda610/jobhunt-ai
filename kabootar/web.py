@@ -25,7 +25,7 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline';
        "manifest-src 'self'; worker-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 LARGEST = 17_000_000
 SQUEEZED = re.compile(r"text/|font/|application/(json|javascript|manifest)")  # what is sent compressed
-REMEMBERED = ("text", "form", "subject", "was", "asks", "seen", "tab", "city", "sky", "setup", "preparing", "chats", "read", "visit", "later", "listed", "chatw", "jobfilter", "asked", "tgring", "ringlater", "loud", "still")  # what may be kept in `state`
+REMEMBERED = ("text", "form", "sure", "subject", "was", "asks", "seen", "tab", "city", "sky", "setup", "preparing", "chats", "read", "visit", "later", "listed", "chatw", "jobfilter", "asked", "tgring", "ringlater", "loud", "still")  # what may be kept in `state`
 LARGEST_STATE = 400_000
 PAST_DAYS = 45
 DECISIONS = ("approved", "done", "rejected")
@@ -127,6 +127,8 @@ class Web(BaseHTTPRequestHandler):
         found = signin.session(self.cookie("kb"))
         if found is None:
             raise Refuse(401, "Please sign in again.")
+        if time.time() - found["seen_at"] > 3600:  # it lives on with every use; so must the browser's copy
+            self.give_cookie("kb", self.cookie("kb"), signin.SESSION_DAYS * 86400)
         return found
 
     def begin(self, person):
@@ -310,13 +312,18 @@ class Web(BaseHTTPRequestHandler):
         if path == "pulse":
             if query.get("here"):
                 hub.here[person] = time.time()
-            return self.json({**hub.desk(person, "chat", {"after": int(query.get("after") or 0)}), "stamp": self.stamp(person)} if self.settled(person) else {"state": store.person(person)["state"]})
+            return self.json({**hub.desk(person, "chat", {"after": int(query.get("after") or 0)}), "stamp": self.stamp(person), "build": build()} if self.settled(person) else {"state": store.person(person)["state"]})
         if path == "live":
             return self.stream(person, "live")
         if path == "watch":
             return self.stream(person, "watch/still" if query.get("still") else "watch")
         if path == "chat":
             return self.json(hub.desk(person, "chat", {"after": int(query.get("after") or 0)}))
+        if re.fullmatch(r"request/\d{1,9}", path):
+            try:
+                return self.json(ledger.look(person, int(path[8:])))
+            except LookupError:
+                raise Refuse(404, "I don't know that one.") from None
         if path == "status":
             return self.json(hub.desk(person, "status", {"fresh": query.get("fresh") == "1"}))
         if path == "notice":  # what a notification says, asked by the device itself
@@ -438,11 +445,13 @@ class Web(BaseHTTPRequestHandler):
     def api_post(self, path, asked, person):
         hub = self.hub
         if path == "decide":
-            return {"event": hub.decide(person, int(asked["id"]), bool(asked["yes"]), "app", asked.get("body"), asked.get("subject"), asked.get("seen"), bool(asked.get("plain"))), "notes": ledger.notes(person)}
+            return {"event": hub.decide(person, int(asked["id"]), bool(asked["yes"]), "app", asked.get("body"), asked.get("subject"), asked.get("seen"), bool(asked.get("plain")), bool(asked.get("again"))), "notes": ledger.notes(person)}
         if path == "byhand":
             return {"event": hub.by_hand(person, int(asked["id"]))}
         if path == "undecide":
             return {"event": hub.undecide(person, int(asked["id"]))}
+        if path == "anew":
+            return {"event": ledger.anew(person, int(asked["id"]))}
         if path == "own":
             return {"event": hub.send_own(person, str(asked["kind"]), asked["contact"], str(asked["body"]), str(asked["reason"])[:300], clean_card(asked["card"]), asked.get("subject"), bool(asked.get("plain"))), "notes": ledger.notes(person)}
         if path == "application":

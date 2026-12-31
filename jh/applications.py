@@ -78,6 +78,13 @@ def sent(conn, job_id, by):
     return {"id": app_id, **(record(conn, app_id, "applied", by, by=by) if not row or row["stage"] == "preparing" else {})}
 
 
+def unsent(conn, job_id):
+    """It did not go out after all: what `sent` wrote down is taken back, unless something happened since."""
+    row = conn.execute("SELECT id FROM applications WHERE job_id = ?", (job_id,)).fetchone()
+    last = row and conn.execute("SELECT * FROM events WHERE target = ? AND kind = 'app_stage' AND state = 'logged' ORDER BY id DESC", (f"app:{row['id']}",)).fetchone()
+    return undo(conn, last["id"]) if last and json.loads(last["card"])["stage"] == "applied" else {"id": row and row["id"]}
+
+
 # ---------------------------------------------------------------- what happens to it
 
 def record(conn, app_id, stage, source, at=None, when=None, note=None, mail=None, by=None, made=None, talk=None):

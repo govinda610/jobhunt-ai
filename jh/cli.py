@@ -82,7 +82,9 @@ def cmd_act_propose(args):
 
 def require_design(home, payload_path):
     """`template` is the design of the resume, not the site's name: with a wrong one the person sees no resume."""
-    wanted = json.loads(act.read_form(payload_path)).get("template")
+    form = json.loads(act.read_form(payload_path))
+    act.require_files(home, form)
+    wanted = form.get("template")
     known = [folder.name for _, folder in resume.template_folders(home)]
     if wanted and wanted not in known:
         raise act.Refused(f"the form's template {wanted!r} is no resume design: it is the one this resume was made with, one of {', '.join(known)}")

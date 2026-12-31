@@ -24,7 +24,7 @@ function closedCard(x) {
       rejected: [`${nameOf(x)}: skipped`, "Nothing was sent."],
       proposed: [`${nameOf(x)}: ran out of time`, "Nothing was sent."],
     }[x.state] || [nameOf(x), stateOf(x)],
-    back = canCallBack(x) ? "Call it back" : x.state === "rejected" ? "Undo" : "";
+    back = canCallBack(x) ? "Call it back" : x.state === "rejected" || (x.byHand && x.state === "done") ? "Undo" : "";
   return `<div class="incard asked over" data-ask-id="${x.id}"><header>${icon(x.state === "done" ? "tick" : x.state === "approved" ? "applied" : "x")}<span><b>${esc(title)}</b><span class="small soft">${kindName(x)}. ${esc(line)}</span></span></header><div class="row">${back ? `<button class="btn" data-do="backhere" data-id="${x.id}">${back}</button>` : ""}<a class="btn bare" href="#/approve/${x.id}">See it</a></div></div>`;
 }
 /* one of several: its head, and the rest with a tap */
@@ -74,7 +74,7 @@ function appCard(x) {
 /* what is typed into a card is kept as everywhere else; the card itself isn't drawn again under the cursor (patchLines) */
 document.addEventListener("input", (e) => {
   const { cardText, cardSubject, cardAnswer, id } = e.target.dataset || {};
-  if (cardAnswer !== undefined) ((S.form[`${id}:${cardAnswer}`] = e.target.value), save("form", S.form));
+  if (cardAnswer !== undefined) typed(itemById(id), itemById(id).form[+cardAnswer], e.target.value);
   const x = (cardText || cardSubject) && itemById(cardText || cardSubject);
   if (!x) return;
   const kept = cardText ? "text" : "subject";

@@ -118,6 +118,7 @@ class Hub:
             result["link"] = f"#/approve/{result['id']}"  # what the bot can link to in a chat of the app
             if "replaced" in result:
                 self.in_telegram("settle", person, result["replaced"], "Replaced by a newer version.")
+                self.desk(person, "doc/heir", {"was": result["replaced"], "id": result["id"]})
                 notices.settled(person, result["replaced"])
             if result["needs_approval"] and not result["existing"]:
                 event = ledger.get(person, result["id"])
@@ -205,13 +206,13 @@ class Hub:
 
     # ------------------------------------------------------------ the person's side
 
-    def decide(self, person, event_id, yes, by, body=None, subject=None, seen=None, plain=False):
+    def decide(self, person, event_id, yes, by, body=None, subject=None, seen=None, plain=False, again=False):
         event = ledger.get(person, event_id)
         if yes and event["kind"] == "apply" and event["state"] == "proposed":
             form = json.loads(body or event["body"] or "{}")
             made = self.desk(person, "doc/finish", {"id": event_id, "seen": seen})
             body = json.dumps({**form, **{key: value for key, value in made.items() if key != "fields"}}, ensure_ascii=False)
-        event = ledger.decide(person, event_id, yes, by, body, subject, plain)
+        event = ledger.decide(person, event_id, yes, by, body, subject, plain, again)
         self.tell_decided(person, event, yes)
         return event
 
@@ -244,7 +245,10 @@ class Hub:
         return {"never": on}
 
     def undecide(self, person, event_id):
+        by_hand = ledger.get(person, event_id)
         ledger.undecide(person, event_id)
+        if by_hand["state"] == "done" and by_hand["target"].startswith("job:"):
+            self.desk(person, "app", {"act": "unsent", "job": by_hand["target"].removeprefix("job:")})
         event = ledger.get(person, event_id)
         self.in_telegram("refresh", person, event_id)
         return event
@@ -254,7 +258,7 @@ class Hub:
         event = ledger.get(person, event_id)
         if event["state"] != "proposed" or not expired(event):
             raise ledger.Refused("this one is still open: you can answer it now")
-        self.desk(person, "wake", {"id": f"again-{event_id}", "note": (
+        self.desk(person, "wake", {"id": f"again-{event_id}-{int(time.time() // 3600)}", "note": (
             f"[Kabootar app] The person asked for request {event_id} after all; it had run out of time ({event['kind']}, {event['target']}: {event['summary'] or event['reason']}). "
             "Check that it still makes sense (the posting is open, the person is still the right one, nothing was sent already), then propose it again. If it makes no sense any more, "
             "tell them why in one sentence.")})
@@ -351,11 +355,13 @@ class Hub:
             time.sleep(60)
 
     def late(self, person):
+        for event in ledger.tidy(person):
+            self.notify(person, f"Still send this? {title(event)}", "You said yes days ago and it never went out. Have a look and say yes again, or skip it.", f"#/approve/{event['id']}", f"ask-{event['id']}")
+            self.in_telegram("refresh", person, event["id"])
         held = {row["event"] for row in store.every("SELECT event FROM releases WHERE person = ?", person)}  # called back in time, or waiting for a sign-in
-        oldest = iso(utc_now() - timedelta(hours=ledger.policy(person)["approval_ttl_hours"]))
         for event in ledger.list(person, state="approved")["events"]:
             since = event["started_at"] or event["hold_until"] or event["approved_at"]
-            if event["id"] in held or event["direction"] != "out" or (event["approved_at"] or "") < oldest:
+            if event["id"] in held or event["direction"] != "out":
                 continue
             limit = LATE["apply" if event["kind"] == "apply" else "started"] if event["started_at"] else LATE[None]
             name = f"late:{person}:{event['id']}:{'started' if event['started_at'] else 'waiting'}"
@@ -364,7 +370,7 @@ class Hub:
             if asked >= NUDGES or minutes < limit * 2 ** asked:
                 continue
             store.put_meta(name, str(asked + 1))
-            name = f"late-{event['id']}-{'s' if event['started_at'] else 'w'}{asked}"
+            name = f"late-{event['id']}-{event['approved_at']}-{'s' if event['started_at'] else 'w'}{asked}"
             if event["started_at"]:
                 self.desk(person, "wake", {"id": name, "note": late_note(event, round(minutes))})
             else:
