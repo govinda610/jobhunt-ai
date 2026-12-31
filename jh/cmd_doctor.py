@@ -8,7 +8,7 @@ import json
 import re
 from datetime import date, timedelta
 
-from jh import cmd_sweep, netpay, prefs, sources, tally, vetting, worth
+from jh import cmd_sweep, jobs_store, netpay, prefs, sources, tally, vetting, worth
 from jh.cmd_scan import send_wake
 from jh.shared import open_db, require_workspace
 from jh.timeutil import iso, parse, utc_now
@@ -33,7 +33,7 @@ def cmd_doctor(args):
     plan, targets = cmd_sweep.whole_plan(home, search), set(cmd_sweep.companies_of(home, "target"))
     with open_db(home) as conn:
         past = {row["name"]: dict(row) for row in conn.execute("SELECT * FROM searches")}
-        findings = [*coverage(plan, search, targets), *boards(plan, past, now, conn), *companies(plan, past, targets), *stages(conn, now, search["fit_bar"]), *own_sources(home, now), *sign_ins(conn, now, home), *old_figures(home, now)]
+        findings = [*coverage(plan, search, targets), *boards(plan, past, now, conn), *companies(plan, past, targets, served_companies(home)), *stages(conn, now, search["fit_bar"]), *own_sources(home, now), *sign_ins(conn, now, home), *old_figures(home, now)]
         findings = remembered(conn, findings, now)
         report = {"ok": not findings, "findings": findings, "stages": counts(conn, now)}
         conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('doctor', ?)", (json.dumps({**report, "at": iso(now)}),))
@@ -139,8 +139,24 @@ def dry_message(lane, rows, history=None):
     return f"{lane} finds {found} jobs{window} where it once found {best}{once}, with no error"
 
 
-def companies(plan, past, targets):
-    unread = [item.company for item in plan if item.company in targets and (past.get(item.name) or {}).get("fails", 0) >= 2]
+def served_companies(home):
+    """Companies a workspace reader already serves: a `company: <Name>` entry in an active source's serves list. Their sweep
+    lane failing is expected (ws has no board for such sites) and the finding would never clear, so doctor leaves them out."""
+    covered = set()
+    for entry in sources.read_sources(home):
+        if entry.get("active"):
+            covered.update(jobs_store.name_key(part.split(":", 1)[1]) for part in entry.get("serves", [])
+                           if part.lower().startswith("company:"))
+    return covered
+
+
+def companies(plan, past, targets, covered=()):
+    """A target company whose sweep lane keeps failing is a career site that can't be read — until a workspace reader serves it
+    (a `company: <Name>` entry in an active source's serves list), or until the sweep itself gives the lane up (fails past its
+    retry ladder, then it looks again only every NO_SITE_HOURS): a known unreadable site is a note in repairs.md, not a new break."""
+    unread = [item.company for item in plan if item.company in targets and (past.get(item.name) or {}).get("fails", 0) >= 2
+              and jobs_store.name_key(item.company) not in covered
+              and (past.get(item.name) or {}).get("fails", 0) <= len(cmd_sweep.RETRY_HOURS)]
     return [finding("company-sites", f"{len(unread)} career sites can't be read: {', '.join(unread[:12])}", "find each one's applicant system and add it (sources skill, Repair 3)")] if unread else []
 
 

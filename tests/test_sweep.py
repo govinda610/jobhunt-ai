@@ -393,6 +393,18 @@ class DoctorTests(SweepCase):
         self.assertIn("HTTP 403", found["failing-naukri"]["what"])
         self.assertIn("no-companies", found)
 
+    def test_company_sites_finding_spares_reader_served_and_given_up_lanes(self):
+        """A target whose career site a workspace reader serves is covered (Gnani/Soket/Chariot/Shodh, 2026-12-30), and a lane
+        the sweep gave up on (fails past its retry ladder) is a known unreadable site, not a fresh break."""
+        for name in ("Nosite", "Covered", "Worn"):
+            self.jh("company", "add", name, "--tier", "target")
+        self.jh("source", "add", "covered-reader", "--kind", "script", "--command", "echo x", "--serves", "company: Covered")
+        for name, fails in (("Nosite", 2), ("Covered", 2), ("Worn", len(cmd_sweep.RETRY_HOURS) + 1)):
+            self.sql("INSERT INTO searches (name, lane, last_at, fails, error) VALUES (?, 'company-0', ?, ?, 'ws exited 1')",
+                     f"company: {name}", iso(utc_now()), fails)
+        found = self.findings()
+        self.assertEqual(found["company-sites"]["what"], "1 career sites can't be read: Nosite")
+
 
 if __name__ == "__main__":
     unittest.main()
