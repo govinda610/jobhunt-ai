@@ -5,7 +5,7 @@ import re
 from datetime import timedelta
 
 from jh import act, mailcodes, referral
-from jh.timeutil import iso
+from jh.timeutil import iso, parse
 
 LINKEDIN = ("messaging-digest-noreply@linkedin.com", "inmail-hit-reply@linkedin.com")
 VIA = re.compile(r"\s+(?:via|on) LinkedIn$", re.IGNORECASE)
@@ -14,10 +14,10 @@ HIRING = ("recruiter-inhouse", "recruiter-agency", "hiring-manager")
 OURS = (*referral.ASKS, "connect", "email_send")
 
 
-def who_wrote(conn, mail, requests, now):
+def who_wrote(conn, mail, requests, at):
     """None: no message of a person. Else {"contact", "name", "asked", "hires"}: who it is as far as we know them, our last request to them that went out, and whether they write because of work."""
     on_linkedin = mail["from"] in LINKEDIN and mailcodes.signed_by(mail, ("linkedin.com",))
-    sent = [one for one in requests if one["kind"] in OURS and one["state"] == "done" and (one["done_at"] or "") > iso(now - WRITTEN)]
+    sent = [one for one in requests if one["kind"] in OURS and one["state"] == "done" and iso(parse(at) - WRITTEN) < (one["done_at"] or "") < at]
     if not on_linkedin:
         asked = max((one for one in sent if (one["card"].get("to") or "").strip().lower() == mail["from"]), key=lambda one: one["done_at"], default=None)
         return asked and {"contact": asked["card"].get("contact"), "name": asked["card"].get("who") or asked["card"]["to"], "asked": asked, "hires": True}
@@ -34,7 +34,7 @@ def who_wrote(conn, mail, requests, now):
 
 def record(conn, mail, wrote, at):
     """An answer to something we sent: on their page, and no longer waited for. LinkedIn only lets connections write like this, so they are one now."""
-    if not wrote["asked"] or not wrote["contact"]:
+    if not wrote["asked"] or not wrote["contact"] or conn.execute("SELECT 1 FROM events WHERE kind = 'reply' AND target = ? AND json_extract(card, '$.mail.id') = ?", (f"contact:{wrote['contact']}", mail["id"])).fetchone():
         return
     act.log_event(conn, "reply", f"contact:{wrote['contact']}", "They wrote back" + (" on LinkedIn" if mail["from"] in LINKEDIN else " by mail"), {"from": "mail", "at": at, "mail": {key: mail[key] for key in ("id", "thread", "subject", "from")}})
     conn.execute("UPDATE contacts SET last_contact = ?, updated_at = ? WHERE id = ?", (at, iso(act.utc_now()), wrote["contact"]))

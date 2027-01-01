@@ -60,7 +60,8 @@ def cmd_mail(args):
     home = require_workspace(args)
     alerts = " OR ".join(f"from:{sender}" for sender in (*mailalerts.BOARD_BY_SENDER, *BULK))
     boards = " OR ".join(f"from:{board}" for board in mailstatus.BOARDS)  # what a board says about an application comes from the address of its job alerts
-    listed = dict.fromkeys(found for query in (f"in:inbox -from:me -category:promotions -({alerts})", f"({boards}) subject:application")
+    people = " OR ".join(f"from:{sender}" for sender in answers.LINKEDIN)  # Gmail files some of them under promotions
+    listed = dict.fromkeys(found for query in (f"in:inbox -from:me -category:promotions -({alerts})", f"({boards}) subject:application", people)
                            for found in mailalerts.list_message_ids(f"newer_than:{args.days}d {query}"))
     with open_db(home) as conn:
         row = conn.execute("SELECT value FROM meta WHERE key = 'mail_read'").fetchone()
@@ -70,10 +71,10 @@ def cmd_mail(args):
     with open_db(home) as conn:
         requests = referral.requests_of(conn) if mails else []
         for mail in reversed(mails):  # the oldest first: sent, then viewed
-            person = answers.who_wrote(conn, mail, requests, utc_now())
+            at = iso(datetime.fromtimestamp(mail["at"] / 1000, timezone.utc))
+            person = answers.who_wrote(conn, mail, requests, at)
             if person:
-                if not args.again:
-                    answers.record(conn, mail, person, iso(datetime.fromtimestamp(mail["at"] / 1000, timezone.utc)))
+                answers.record(conn, mail, person, at)
                 wrote.append({**person, "mail": mail["id"], "about_work": bool(ABOUT_WORK.search(mail["text"]) or re.search(r"\b(hiring|role|referral|resume|cv|opening)\b", mail["text"], re.IGNORECASE))})
                 continue
             news = mailstatus.record_plain(conn, mail)

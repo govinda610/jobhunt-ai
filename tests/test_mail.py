@@ -112,6 +112,18 @@ class NewMailTests(MailCase):
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM events WHERE kind = 'reply' AND target = 'contact:1'").fetchone()[0], 1)
             self.assertEqual(conn.execute("SELECT connected FROM contacts WHERE id = 1").fetchone()[0], "yes")
 
+    def test_an_answer_is_recorded_once_and_what_came_before_our_message_is_none(self):
+        with open_db(self.home) as conn:
+            self.wrote_to(conn, 1, "Ravi Menon", summary="Ask Ravi")
+        late = mail("messaging-digest-noreply@linkedin.com", "Ravi just messaged you", "Sure", signer="linkedin.com", name="Ravi Menon via LinkedIn")
+        early = mail("messaging-digest-noreply@linkedin.com", "Ravi just messaged you", "Hi", signer="linkedin.com", name="Ravi Menon via LinkedIn", age=5 * 86400)
+        self.gmail(late, early)
+        for _ in range(2):
+            found = cmd_mail.cmd_mail(Namespace(home=str(self.home), days=9, wake=False, again=True))
+        self.assertEqual(sorted(one["to_request"] is None for one in found["wrote"]), [False, True])
+        with open_db(self.home) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM events WHERE kind = 'reply'").fetchone()[0], 1)
+
     def test_a_friends_chat_wakes_nobody_and_a_forged_one_counts_for_nothing(self):
         with open_db(self.home) as conn:
             self.wrote_to(conn, 1, "Ravi Menon", summary="Ask Ravi")

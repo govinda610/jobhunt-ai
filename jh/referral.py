@@ -48,7 +48,7 @@ def known_at(conn):
 def why_them(contact):
     """What to go by, in the person's words."""
     title = contact["title"] or ""
-    known = MET.get(contact["kind"]) or (f"you last wrote in {contact['last_contact'][:4]}" if contact["last_contact"] else "connected, never wrote")
+    known = MET.get(contact["kind"]) or (f"you last wrote in {contact['last_contact'][:4]}" if contact["last_contact"] else "connected, never wrote" if contact["connected"] == "yes" else "not connected")
     return ", ".join([known, *(["hires people"] if RECRUITS.search(title) else ["same field"] if SAME_FIELD.search(title) else [])])
 
 
