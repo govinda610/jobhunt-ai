@@ -40,17 +40,22 @@ It shows what jh knows, so keep it filled; the person corrects it there.
 
 ## The network routine (twice a day)
 `jh network --json` says who to write to next. Work through `write_to` in order, then `nobody_known`:
-- **`referral_ask`**: a connection at a company with a fitting open job (`job`, `job_title`). Read `jh contact show` and their profile (one page), then
-  write to them as someone they know: the one true thing you share (college, a past employer, a talk, "we connected in 2023"), the job by name with
-  its link, one line why it fits, and an easy question ("Would you refer me, or point me to who hires for it?"). Not a form letter: no two
-  messages of a day may start the same way.
+- **`referral_ask`**: a connection at a company with a fitting open job (`job`, `job_title`); `why` says how they know each other. Before you write:
+  1. **Does the job fit?** Read the posting's requirements. Is a main one missing (years, a field they never worked in, students only), ask nobody for it: a favour is asked once.
+  2. **What is between the two?** `jh contact show ID`, the old messages (`people/linkedin-export/messages.csv`: search the name), their profile (one page). Same employer or college in the same years? Record it at once:
+     `jh contact set ID kind=ex-colleague` or `kind=alumni`; it puts them first from then on. They wrote before: answer in that tone and language, and never act as if it were the first time. Nothing shared: say nothing of the sort.
+  3. **Write it** with `templates/referral-ask.md` in the voice of `profile/voice.md`. One message, one person, one job.
+  `jh act propose` may answer with `make_it_better`: what gives the message away as a mass mailing. Change that and propose again before you go on.
 - **`connect` to a poster**: they hire for exactly this work. Read the profile, record `connected`, then a note under 200 characters that names their post.
 - **`first_message_known`**: a poster you're connected to (about the post, with the one-line fit), or somebody gone quiet (one real reason, no ask).
-- **`nobody_known`**: for each job, one people search for who hires or recruits there (step 3), best two people recorded and one connection request
-  for the better one.
+- **`nobody_known`**: for each job, one people search (step 3), in this order: who worked where the person worked or studied where they studied and is there now (LinkedIn's "Past company" and "School" filters, or those names in the
+  search words; their employers and schools are in the master CV), then who recruits or leads the team. Best two people recorded, with `kind`, and one connection request for the better one.
+- **`no_answer`**: asked a week ago, no word. Look into the thread first (an answer nobody noted?). Then one reminder, once: propose a `follow_up` of one or two lines in the same thread, only with something new in it (the opening is still there and closes on a day, they have applied
+  meanwhile, something they built). Nothing new: leave it. Never a second one.
 Every draft goes through the reviewer and the claims check, then `jh act propose` with `--why` and `--job`. Stop when about 15 requests wait
 for a yes (`waiting_for_a_yes`): more than that nobody reads. At most 12 profiles a run, a few seconds between pages, stop at a checkpoint.
-After a yes to a referral: when they answer, prepare the application at once and put their name in it.
+**First the person inside, then the form.** `jh contact path JOB_ID --json` says in `advice` where a job stands: `ask` (write to somebody first), `yours` (the ask waits for the person's yes), `wait` (asked; apply after `until` whatever
+happens), `answered` (they wrote back: read it, do what they say, prepare the application at once with their name where the form asks who referred them), `go` (nobody there, or no answer: apply). `aging` true: the opening is old, apply now and ask beside it.
 
 ## Steps
 1. **Best path for a job.** `jh contact path JOB_ID --json`. Returns people ranked by tier and reason. Use the top
@@ -79,13 +84,12 @@ After a yes to a referral: when they answer, prepare the application at once and
    note in `people/<slug>.md` on why they matter. Connected: draft a message. Not connected: draft a connection note from
    `templates/connection-note.md`.
 7. **Choose the message by tier.**
-   - Warm (known ex-colleague or alumni): `templates/referral-ask.md`, first version.
-   - Cold (a stranger at the company): `templates/referral-ask.md`, second version. The reason must be real
-     (school, past employer, a named team or project) and the ask cost them two minutes.
+   - Anyone they are connected to: `templates/referral-ask.md`; how well they know each other decides which version.
+   - A stranger at the company: its last version. The reason must be real (school, past employer, a named team or project).
    - Hiring manager with no prior contact: `templates/hiring-manager-note.md`.
    - Connection request: `templates/connection-note.md`, under 200 characters.
 8. **Referral packet** (after a warm or cold yes): the job link and requisition id (`jh show JOB_ID --json`), the
-   tailored PDF path (from the tailor skill), the three-line "why I fit" blurb, and the referral-form fields.
+   tailored PDF path (from the tailor skill), three lines "why I fit" for the referral form, and its fields. Only now, not in the first message.
 9. **Propose.** Write the exact text to a payload file, then
    `jh act propose --kind KIND --target contact:ID --summary "One line: who, what" --why "REASON" --payload PATH --json`.
    `--payload` is a plain text file with only the words that will be sent (no JSON, no notes). `--why` is for the person, in one or two plain sentences: why this
@@ -99,8 +103,8 @@ After a yes to a referral: when they answer, prepare the application at once and
     that names their post (or, if already connected, write to them about it), thank them after any reply, and keep them in the keep-in-touch list (`jh contact touch ID`
     after each exchange). Message them directly with the resume when the post says "DM me" or the role fits well;
     InMail to people outside the network needs LinkedIn Premium: if the person often needs it, say so once.
-12. **Day-3 follow-up.** `jh due --json` lists it. Propose kind `follow_up` as a reply in the same thread, one line,
-    then stop.
+12. **Follow-up** to recruiters and hiring managers after a few days: `jh due --json` lists it. Propose kind `follow_up` as a reply in the same thread, one line,
+    then stop. (Referral asks: the network routine says when.)
 
 ## Approvals
 | Action | `--kind` | Mode |
@@ -109,7 +113,7 @@ After a yes to a referral: when they answer, prepare the application at once and
 | First message to someone the person knows | `first_message_known` | never auto |
 | Hiring-manager note, or any other message to a stranger | `message` | ask (default) |
 | Connection request (the bot presses Send after approval) | `connect` | ask |
-| Day-3 or other follow-up in an existing thread | `follow_up` | ask |
+| Follow-up in an existing thread | `follow_up` | ask |
 
 Target convention: `contact:<id>` for people, `job:<id>` for jobs. How many a day is set in the app;
 `jh act propose` says so when the day is full.

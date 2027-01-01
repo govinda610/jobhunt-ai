@@ -15,7 +15,7 @@ from datetime import timedelta
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from jh import applications, cdp, cmd_app, cmd_network, cmd_people, prefs, remote, resume, rounds, score, templating, vetting, worth
+from jh import applications, cdp, cmd_app, cmd_network, cmd_people, prefs, referral, remote, resume, rounds, score, templating, vetting, worth
 from jh import jobs_store as jobs_store
 from jh.shared import UsageError, open_db
 from jh.timeutil import iso, utc_now
@@ -272,7 +272,7 @@ class People:
 
     def at(self, company_id):
         rows = self.groups.get(self.root(company_id), []) if company_id is not None else []
-        return [person_row(row) for row in sorted(rows, key=lambda row: cmd_people.referral_key(row, company_id))[:MOST_PEOPLE]]
+        return [person_row(row) for row in sorted(rows, key=lambda row: (row["connected"] != "yes", *referral.usefulness(row, company_id)))[:MOST_PEOPLE]]
 
 
 def person_row(row):
@@ -421,6 +421,12 @@ def job_rest(conn, people, job):
 def applied(home):
     with open_db(home) as conn:
         return applications.overview(conn)
+
+
+def insiders(home, job_id):
+    """Who they know at a job's company, whom they asked, and whether to wait for the answer (jh/referral.py)."""
+    with open_db(home) as conn:
+        return {**referral.standing(conn, job_id, referral.requests_of(conn), utc_now()), "job": job_id}
 
 
 def application(home, app_id):

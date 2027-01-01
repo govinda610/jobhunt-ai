@@ -154,7 +154,7 @@ class PeopleTests(unittest.TestCase):
         rows = self.query("SELECT tier FROM companies WHERE name = 'Acme'")
         self.assertEqual([row["tier"] for row in rows], ["discovered"])
 
-    def test_path_orders_by_tier_then_strength_then_last_contact(self):
+    def test_path_puts_whoever_knows_them_first(self):
         self.seed_company("Acme")
         job_id = self.seed_job("Acme")
         self.add_at("Hiring Mgr", "hiring-manager", 9)
@@ -168,7 +168,7 @@ class PeopleTests(unittest.TestCase):
 
         self.assertEqual(
             self.path_names(job_id),
-            ["Ex Colleague", "Never Alumni", "Touched Alumni", "Weak Alumni", "Recruiter", "Hiring Mgr"],
+            ["Touched Alumni", "Never Alumni", "Hiring Mgr", "Ex Colleague", "Weak Alumni", "Recruiter"],
         )
 
     def test_path_entries_carry_tier_and_reason(self):
@@ -194,7 +194,7 @@ class PeopleTests(unittest.TestCase):
             self.add_at(f"Contact {index}", "alumni", index % 10)
         self.assertEqual(len(self.path_names(job_id)), 10)
 
-    def test_path_covers_the_group_and_ranks_the_job_company_first_within_a_tier(self):
+    def test_path_covers_the_group(self):
         self.seed_company("Acme")
         self.seed_company("Acme Tech")
         self.command("company", "link", "Acme Tech", "Acme")
@@ -203,9 +203,9 @@ class PeopleTests(unittest.TestCase):
         self.add_at("Same Alumni", "alumni", 2, company="Acme Tech")
         self.add_at("Tier Winner", "ex-colleague", 1, company="Acme")
         contacts = self.command("contact", "path", str(job_id))["contacts"]
-        self.assertEqual([contact["name"] for contact in contacts], ["Tier Winner", "Same Alumni", "Root Alumni"])
-        self.assertEqual([contact["same_company"] for contact in contacts], [False, True, False])
-        self.assertEqual([contact["company"] for contact in contacts], ["Acme", "Acme Tech", "Acme"])
+        self.assertEqual([contact["name"] for contact in contacts], ["Root Alumni", "Tier Winner", "Same Alumni"])
+        self.assertEqual([contact["same_company"] for contact in contacts], [False, False, True])
+        self.assertEqual([contact["company"] for contact in contacts], ["Acme", "Acme", "Acme Tech"])
 
     def test_empty_path_hint_names_the_group_root(self):
         self.seed_company("Acme")
@@ -219,7 +219,7 @@ class PeopleTests(unittest.TestCase):
         job_id = self.seed_job("Acme")
         self.assertEqual(
             self.command("contact", "path", str(job_id)),
-            {"ok": True, "contacts": [], "hint": "no known contact at Acme"},
+            {"ok": True, "contacts": [], "hint": "no known contact at Acme", "advice": "go", "asked": None, "until": None, "aging": False},
         )
 
     def test_touch_sets_last_contact_and_logs_inbound_event(self):

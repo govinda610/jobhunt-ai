@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from jh import act, vetting, wsparse
+from jh import act, referral, vetting, wsparse
 from jh.add_link import add_link, job_link
 from jh import jobs_store as store
 from jh import prefs as preferences
@@ -236,7 +236,9 @@ def vetted_list(args):
         chosen = [job for job in jobs if vetting.only_judgment_missing(job)]
         floor = args.min_fit if args.min_fit is not None else preferences.load(home)["search"]["fit_bar"]
     chosen = sorted((job for job in chosen if job["fit"] >= floor), key=lambda job: (-job["fit"], job["id"]))
-    return {"jobs": [vetting.summary(job) for job in chosen[:args.limit]]}
+    with open_db(home) as conn:
+        inside = referral.known_at(conn)
+    return {"jobs": [{**vetting.summary(job), "work_fit": job["work_fit"], "known_there": inside(job["company_id"])} for job in chosen[:args.limit]]}
 
 
 def job_show(args):

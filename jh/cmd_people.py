@@ -299,6 +299,7 @@ def path_entry(row, job_company_id):
 
 
 def cmd_contact_path(args):
+    from jh import referral  # it builds on this file
     home = require_workspace(args)
     with open_db(home) as conn:
         job = conn.execute("SELECT company_id FROM jobs WHERE id = ?", (args.job_id,)).fetchone()
@@ -315,9 +316,10 @@ def cmd_contact_path(args):
                 [row["id"] for row in members],
             ).fetchall()
             group_name = root["name"]
-    ordered = sorted(rows, key=lambda row: referral_key(row, company_id))
+        standing = referral.standing(conn, args.job_id, referral.requests_of(conn), utc_now())
+    ordered = sorted(rows, key=lambda row: (row["connected"] != "yes", *referral.usefulness(row, company_id)))
     contacts = [path_entry(row, company_id) for row in ordered[:PATH_LIMIT]]
-    result = {"contacts": contacts}
+    result = {"contacts": contacts, **{key: standing[key] for key in ("advice", "asked", "until", "aging")}}
     if not contacts:
         result["hint"] = f"no known contact at {group_name or 'this job'}"
     return result

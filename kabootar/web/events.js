@@ -382,7 +382,11 @@ const DO = {
   allthere: (d, button) => (button.previousElementSibling.classList.remove("some"), button.remove()),
   morepeople: () => ((P.drawn += 40), paintPeople()),
   netagain: () => ((Net.failed = ""), paintPeople(), network().then(paintPeople)),
-  askfor: (d) => (close(), askFor(jobOf(d), +d.person)),
+  async askfor(d) {
+    close();
+    const job = await wholeJob(jobOf(d) || { id: +d.id });
+    job.people ? askFor(job, +d.person) : toast("I can't look up who's there right now. Try again in a minute.");
+  },
   referral: (d) => referralSheet(jobOf(d)),
   both: (d) => (close(), say(bothWords(jobOf(d)))),
   findref(d) {

@@ -44,3 +44,8 @@
 .held dd { margin: 0; }
 .held .row { display: flex; flex-wrap: wrap; gap: 8px; }
 #live:has(.held) { align-items: stretch; padding: 2px 16px; border-radius: 20px; top: auto; bottom: calc(env(safe-area-inset-bottom) + 84px); }
+/* somebody inside, before a cold application */
+.insider:empty { display: none; }
+.insider .note { margin: 14px 0; }
+.insider .note > p { margin: 0; }
+.insider .rows { margin-top: 10px; }

@@ -545,7 +545,7 @@ function jobView(job) {
     ${job.people ? restOfJob(job) : FETCHING}</div>
     <div class="dock only-p">${jobButtons(job)}</div>`;
 }
-const restOfJob = (job) => `${whoToAsk(job)}
+const restOfJob = (job) => `${applied(job) ? "" : withSomebody(job)}${whoToAsk(job)}
     ${
       job.intel
         ? `<section><h2>What I found about ${esc(job.company)}</h2><ul class="intel">${intelOf(job)
@@ -574,6 +574,37 @@ function leftToCheck(job) {
   return `<section class="left"><h2>Why it hasn't passed yet</h2>${why.length ? `<p class="note bad">${esc(cap(why.join("; ")))}.</p>` : ""}
     <ul class="checks">${CHECKS.map(([k, words]) => `<li class="${job.left.includes(k) ? (now.includes(k) ? "now" : "") : "done"}">${icon(job.left.includes(k) ? "wait" : "tick")}<span>${words}${job.left.includes(k) ? (now.includes(k) ? '<span class="wait"></span>' : "") : ' <span class="sr">done</span>'}</span></li>`).join("")}</ul>
     ${now.length ? `<p class="small soft" role="status">I'm on it now. It takes a minute or two, and you needn't wait here.</p></section>` : `<p class="small soft">I get to the best ones first. You can save it, ask for a referral or have me prepare it without waiting. <button class="link" data-do="checknow" data-id="${job.id}">Check this one now</button></p></section>`}`;
+}
+
+/* Somebody inside before a cold application: whom they asked, and whether to wait for the answer (jh/referral.py). Looked up when it is shown, for what was asked changes the advice. */
+const THERE = new Map(); // job -> {at, found}
+function withSomebody(job) {
+  if (!job?.id) return "";
+  const kept = THERE.get(job.id);
+  if (!kept || Date.now() - kept.at > 60_000) lookThere(job.id);
+  return `<div class="insider" data-there="${job.id}">${kept?.found ? thereWords(job, kept.found) : ""}</div>`;
+}
+async function lookThere(id) {
+  THERE.set(id, { found: THERE.get(id)?.found, at: Date.now() });
+  const found = await api("inside", { job: id }).catch(() => null);
+  if (!found) return THERE.delete(id);
+  THERE.set(id, { found, at: Date.now() });
+  for (const box of $$(`[data-there="${id}"]`)) box.innerHTML = thereWords(jobById(id) || waitingFor({ id })?.job || { id }, found);
+}
+function thereWords(job, { advice, inside, more, asked, until, aging }) {
+  const who = asked ? personLink(asked.contact, asked.name) : "",
+    first = inside[0],
+    sent = asked && `${asked.state === "done" ? "You wrote to" : "Your words are on their way to"} ${who} ${ago(Date.parse(asked.at)).toLowerCase()}`;
+  if (advice === "answered")
+    return `<p class="note"><b>${who} wrote back.</b> Read that first: a referral often has a link of its own to apply with.</p>`;
+  if (advice === "wait")
+    return `<p class="note"><b>${sent}.</b> ${aging ? "No answer yet, and this opening is old enough to close any day. I'd apply now." : `I'd give it until ${day(Date.parse(until))}, then apply without it. It's ready either way.`}</p>`;
+  if (advice === "yours")
+    return `<p class="note"><b>Your note to ${who} waits for your yes.</b> ${aging ? "This opening is old and may close any day, so send both." : "Send that one first and give it a few days: with a name behind it, an application is read far more often."} <a href="#/approve/${asked.id}">Read the note</a></p>`;
+  if (advice === "ask")
+    return `<div class="note"><p><b>You know ${inside.length + more === 1 ? "one person" : `${inside.length + more} people`} there.</b> ${aging ? "This opening is old and may close any day, so I'd apply now and write to them as well." : `I'd write to ${inside.length + more === 1 ? "them" : "one of them"} first: with a name behind it, an application is read far more often.`}</p>
+      <ul class="rows">${inside.map((one) => `<li class="it"><div><b>${personLink(one.contact, one.name)}</b><p class="small soft">${esc([one.title, one.why].filter(Boolean).join(" · "))}</p></div><button class="btn ${one === first ? "go" : ""}" data-do="askfor" data-id="${job.id}" data-person="${one.contact}">Ask ${esc(firstOf(one.name))}</button></li>`).join("")}</ul></div>`;
+  return asked && asked.state !== "rejected" ? `<p class="note">${sent} and heard nothing in five days. I'd apply without it.</p>` : "";
 }
 
 /* the people who could put in a word, the ones already connected first */

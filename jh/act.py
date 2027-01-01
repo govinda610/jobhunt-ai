@@ -1,6 +1,7 @@
 """The approvals ledger (PLAN §8): outbound actions are proposed, then approved, refused, or done."""
 
 import json
+import re
 import sqlite3
 from contextlib import closing
 from datetime import timedelta
@@ -12,6 +13,7 @@ from jh.timeutil import iso, parse, utc_now
 
 TO_PEOPLE = ("connect", "message", "first_message_known", "referral_ask", "follow_up")
 WORDED = (*TO_PEOPLE, "email_send")  # a yes to these is a yes to exact words, so they are kept with the request
+UNHURRIED = 168  # hours a first word, a connection or a referral ask may wait for the person's yes: nobody is waiting for it, and two days were over before they looked
 STATES = ("logged", "proposed", "approved", "done", "rejected", "expired")
 
 
@@ -248,7 +250,30 @@ def propose(conn, prefs, kind, target, summary=None, payload_path=None, reason=N
         result = propose_event(conn, prefs, kind, target, summary, payload_path, now, body, reason, card)
     if applying_to is not None:
         result["history"] = store.application_history(conn, applying_to)
+    if kind in TO_PEOPLE and body:
+        others = remote.call("list")["events"] if remote.on() else list_events(conn)["events"]
+        better = reads_like_a_form(body, [one["body"] for one in others if one["id"] != result["id"] and one["kind"] in TO_PEOPLE and one["body"] and one["created_at"] > iso(now - timedelta(days=14))])
+        if better:
+            result["make_it_better"] = better
     return result
+
+
+def reads_like_a_form(body, others):
+    """What gives a message away as a mass mailing, as far as code can see it. Said to the writer, who proposes again; nothing is refused."""
+    opening = lambda text: " ".join(re.sub(r"^\s*\S+(\s+\S+)?\s*[,.!\u2014-]+", "", text, count=1).split()[:4]).lower()
+    plain = re.sub(r"https?://\S+", "", body)
+    found = []
+    if len(plain) > 450:
+        found.append(f"{len(plain)} characters without the link: under 400 is read to the end on a phone")
+    if "\u2014" in body or " \u2013 " in body:
+        found.append("a long dash: hardly anybody types one")
+    if len(re.findall(r"\d[\d.,]*\s?(?:%|K\b|M\b|x\b)", plain)) > 2:
+        found.append("more than two figures: keep the one that answers what this person would ask")
+    if opening(body) and any(opening(body) == opening(other) for other in others):
+        found.append("it opens like another message of these two weeks")
+    if "blurb" in body.lower():
+        found.append("the forwardable blurb again: 'I can share my resume' is enough")
+    return found
 
 
 def propose_event(conn, prefs, kind, target, summary, payload_path, now, body=None, reason=None, card=None):
@@ -281,7 +306,7 @@ def propose_event(conn, prefs, kind, target, summary, payload_path, now, body=No
         "card": card,
         "approved_by": "auto" if auto else None,
         "approved_at": iso(now) if auto else None,
-        "expires_at": iso(now + timedelta(hours=prefs["approval_ttl_hours"])),
+        "expires_at": iso(now + timedelta(hours=max(prefs["approval_ttl_hours"], UNHURRIED if kind in ("referral_ask", "connect", "first_message_known") else 0))),
         "idem_key": key,
     }
     try:

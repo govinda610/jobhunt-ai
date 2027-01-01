@@ -415,7 +415,7 @@ ROUTES = {
     "found": lambda asked: {"said": workspace.find_said(BOT_DIR, asked["words"])},
     "ask": lambda asked: {"text": words.ask(asked)}, "title": lambda asked: {"title": words.title(str(asked["text"])[:2000])},
     "roles": lambda asked: {"roles": words.suggest_roles(str(asked.get("want") or "")[:1000], str(asked.get("now") or "")[:400], cv_text())},
-    "application": lambda asked: workspace.application(HOME, int(asked["id"])), "app": change_application,
+    "spent": lambda asked: models.add_cost(HOME, float(asked["usd"])) or {}, "inside": lambda asked: workspace.insiders(HOME, int(asked["job"])), "application": lambda asked: workspace.application(HOME, int(asked["id"])), "app": change_application,
     "person": lambda asked: workspace.person(HOME, int(asked["id"])), "contact": lambda asked: workspace.change_contact(HOME, int(asked["id"]), asked),
     "company": lambda asked: company.company(HOME, int(asked["id"])), "company/change": lambda asked: company.change(HOME, int(asked["id"]), asked["act"]), "askbot": ask_bot,
     "week": last_week, "offers": all_offers, "offer/change": change_offer,

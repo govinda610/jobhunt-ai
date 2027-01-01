@@ -542,7 +542,7 @@ class Web(BaseHTTPRequestHandler):
             return self.say(person, asked)
         if path == "site":
             return hub.safe(person, path, asked)
-        if path in ("add", "stop", "models", "attach", "history", "found", "title", "more", "rest", "find", "filter", "network", "upload", "ask", "roles", "job", "app", "settings", "company", "company/change", "askbot", "round", "week", "offers", "offer/change", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/swap", "doc/show", "doc/page", "doc/word", "doc/open", "resumes"):
+        if path in ("add", "stop", "models", "attach", "history", "found", "title", "more", "rest", "find", "filter", "network", "inside", "upload", "ask", "roles", "job", "app", "settings", "company", "company/change", "askbot", "round", "week", "offers", "offer/change", "doc/save", "doc/undo", "doc/copy", "doc/look", "doc/swap", "doc/show", "doc/page", "doc/word", "doc/open", "resumes"):
             return hub.desk(person, path, asked)
         raise Refuse(404, "no such thing")
 
