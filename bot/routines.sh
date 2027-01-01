@@ -61,11 +61,7 @@ r people --cron "0 10 * * 1" --model "$child_model" --thinking low --child "Week
 r gigs --cron "0 9,18 * * *" --model "$child_model" --thinking low --child "Freelance gigs. Read profile/profile.md. If its freelance appetite is none, or the line is missing, stop without a word. Otherwise load the freelance skill and run its steps 1 and 2 (discover and record) for the freelance profile: the skills and the day-rate floor in the [freelance] table of profile/preferences.toml, on the freelance, aitraining, experts and bounties groups with --days 3. Record only gigs you have read. Wake the main agent only with a gig worth a proposal, in one short message with the decision first."
 r weekly-review --cron "0 10 * * 0" --model "$child_model" --thinking low --child "Weekly review. Load the weekly-review skill and run it. Wake the main agent with the one-page summary and your proposed changes."
 
-# Pots' built-in `look` routine (it checks every few hours for what the person would want to know) also defaults to
-# xhigh thinking: keep it, but cheap.
-brief=$(pots routine list --bot "$bot" | sed -n 's/^- look: .*starts a child with the brief "\(.*\)"$/\1/p')
-if [ -n "$brief" ]; then
-    r look --cron "0 8-22/3 * * *" --model "$child_model" --thinking low --child "$brief"
-fi
+# In place of Pots' built-in `look` (five times a day, and it wakes the person's dearer model each time): twice, in the hours people look at their phone, and only for what matters today.
+r look --cron "0 12,18 * * *" --model "$child_model" --thinking low --child "Nobody asked for this look. Is there something the person would want to know or have done today that no other routine covers (a deadline, an answer they wait for, a promise you made, a task that got stuck)? Look in notes.md, the message log, jh due and jh act list. If there is, wake the main agent once with it and where you found it (pots wake --note). If not, which is usual, end without waking anybody. Change no code and no rules here: repairs belong to the doctor."
 
 echo "routines for $bot:"; pots routine list --bot "$bot" | grep -E "^- " | cut -d: -f1

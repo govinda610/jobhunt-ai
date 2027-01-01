@@ -131,6 +131,13 @@ class ModelTests(unittest.TestCase):
         self.tend()
         self.assertEqual(len(self.woken), 1)
 
+    def test_a_middling_page_is_turned_just_before_reading_it_gets_dear(self):
+        for used, minutes, wanted in ((95_000, 20, 0), (95_000, 50, 1), (95_000, 90, 0), (40_000, 50, 0)):
+            self.used, self.woken = used, []
+            with mock.patch.object(models, "last_word", return_value=(time.time() - minutes * 60) * 1000):
+                self.tend()
+            self.assertEqual(len(self.woken), wanted, (used, minutes))
+
     def test_nonsense_is_refused(self):
         for wrong in ({"chat": "a b"}, {"thinking": "wild"}, {"cap_usd": -1}, {"colour": "red"}):
             with self.assertRaises(ValueError):

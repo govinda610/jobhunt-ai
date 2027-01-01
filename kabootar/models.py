@@ -26,6 +26,7 @@ FIRST_TO_SAVE = ("work", "sort")  # these change to the spare model at SAVE_AT o
 SAVE_AT = 0.7
 LONG_PAGE = 100_000  # tokens of the bot's conversation: a model paid by use reads them all again at every step, and at 40 times the price after an hour's pause
 QUIET = 600  # seconds since the last message before it is asked to turn the page
+COOLING = (50_000, 2700, 3400)  # a page of this many tokens is turned after this long without a word, and before the hour is over: what wakes the bot next (a routine, often) reads it anew at the full price
 TRY_AGAIN = 3600  # seconds until a model that did not answer is tried again
 PLANS = ("zai", "qwen-token-plan-individual", "minimax", "kimi-coding", "antigravity", "agy", "claude-bridge", "openai-codex")  # paid by the month, whatever is used
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -161,8 +162,9 @@ def shorten(bot_dir, ask_bot):
     """A long page is turned: the bot writes its notes and begins a fresh one; its log and memory stay. Pots itself would wait until the model can't hold more."""
     if in_place(bot_dir).split("/")[0] in PLANS or (ask_bot("GET", "/status", None) or {"busy": True}).get("busy"):
         return
-    used = (ask_bot("GET", "/context", None) or {}).get("used", 0)
-    if used < LONG_PAGE or time.time() * 1000 - last_word(bot_dir) < QUIET * 1000:
+    used, quiet = (ask_bot("GET", "/context", None) or {}).get("used", 0), time.time() - last_word(bot_dir) / 1000
+    cooling = used >= COOLING[0] and COOLING[1] <= quiet <= COOLING[2]
+    if not cooling and (used < LONG_PAGE or quiet < QUIET):
         return
     ask_bot("POST", "/wake", {"from": "kabootar", "id": f"long-page-{int(time.time() // TRY_AGAIN)}", "note":  # the same name within an hour is one wake
             f"Housekeeping, nothing for the person: your page has about {used // 1000},000 tokens and every step reads all of it, at their cost. Turn the page now. First bring notes.md up to date: "

@@ -91,7 +91,7 @@ class GermanyTests(unittest.TestCase):
         from pathlib import Path
         with tempfile.TemporaryDirectory() as home:
             (Path(home) / "pay").mkdir()
-            (Path(home) / "pay" / "germany_rules.toml").write_text("care_rate = 0.024\n", encoding="utf-8")
+            (Path(home) / "pay" / "germany_rules.toml").write_text("care_rate = 0.024\npension_ceiling = 101400\nhealth_ceiling = 69750\n", encoding="utf-8")
             net26 = lambda gross, status: netpay.take_home(Path(home), "germany", {"fixed": gross, "status": status})
             single = ((30000, 2248), (45000, 5570), (70000, 12220), (95000, 21343 + 118.16), (150000, 44193 + 2430.61), (320000, 116310 + 6397.05))
             married = ((30000, 0), (45000, 1850), (70000, 6952), (95000, 13580), (150000, 33112), (320000, 104456 + 5745.08))
@@ -102,6 +102,7 @@ class GermanyTests(unittest.TestCase):
     def test_the_insurance_s_own_example_and_its_ceilings(self):
         """https://www.kuenstlersozialkasse.de, Aktuelle Werte in der Sozialversicherung für 2027: on 10,000 a year 160.83 a month and half the extra health rate (1.45 percent); unemployment 1.3 percent is on top. Ceilings 2027: pension 106,200, health 76,500."""
         self.assertAlmostEqual(net("germany", 10000)["contributions"], 12 * 160.83 + 145 + 130, delta=0.1)
+        self.assertAlmostEqual(net("germany", 200000)["contributions"], 106200 * (0.093 + 0.013) + 76500 * (0.073 + 0.0145 + 0.027), places=2)
         self.assertEqual(net("germany", 120000)["contributions"], net("germany", 200000)["contributions"])
 
 
