@@ -36,7 +36,7 @@ description: "Makes the person findable and attractive to recruiters and clients
    `needs_approval`, stop (AGENTS rule 2); the exact new text goes in `--payload`, and the person reads it before they answer.
 7. **Apply after approval.** `jh act start ID --json` must succeed; use its `body`. Then `ws browse open URL`,
    `ws browse state --find WORD` for the field's [number], `ws browse type REF "TEXT"`, then the Save control's
-   [number] with `ws browse click REF`. If the browser refuses a click, stop and tell the person; never use `--force`.
+   [number] with `ws browse click REF`. What leaves is compared with the approved words ("HELD AT THE DOOR" says what is wrong); a button that doesn't work may be reached any other way.
    Re-read the page to confirm the new text is live, then `jh act done ID --seen "WHAT SHOWS IT"`. Report only after `done`. The same edit
    flow on the same surface is worth a recorded procedure (AGENTS rule 14): replay the approach next time, and save
    again whenever a replay stops partway.
@@ -73,5 +73,4 @@ Approve, edit or skip?" with the exact text in the proposal, not a summary of it
 - A sign-in or a code: do it yourself (signin skill). A checkpoint or "unusual activity" page: tell the person (AGENTS rule 8) and stop automating
   that site for the day.
 - Don't rewrite the whole profile in one go. Change one field per proposal so each approval is small.
-- The browser gate for consequential clicks is meant to pass only approved targets. If it refuses a Save click,
-  that is the gate working: report it and wait.
+- "HELD AT THE DOOR" on a Save means: no started yes covers exactly these words on this site. `jh act start` it, or propose it.

@@ -62,14 +62,15 @@ share without approval), `jh.db`.
    - **Messages, emails and connection requests** also need `--payload FILE` (plain text, only the exact words that will go out) and
      `--why "..."` (written to the person as "you": why this person, what we want, which job). Add `--job ID` for the job behind it. An
      email also needs `--to ADDRESS --subject "..."` and `--attach FILE` for each attachment. An application needs the filled form
-     (apply skill, step 6). Filling it in, the resume attached to it included, needs no yes; the final Submit does. Some sites receive a file
-     the moment it is attached, so attach only the finished resume of that job.
+     (apply skill, step 6). Typing into a form and attaching files: only while the person is there and wants it, or after their yes. Before that you read the form and write
+     the answers down. Some sites receive a file the moment it is attached, so attach only the finished resume of that job.
    - **Never ask to connect with someone who is already a connection.** Check first (people skill): connected means write to
      them. The person's own connections come before new people.
-   - **Mails and LinkedIn messages are never sent by you.** After the yes a program sends them, word for word, and the person hears that they are out. You are woken only if one can't go.
+   - **Mails and LinkedIn messages are sent by a program, not by you.** After the yes it sends them, word for word, and the person hears that they are out. You are woken only if one can't go, and the note says which of two things to
+     do: find out why and correct it (read only), or, when LinkedIn's page changed so that the program can't work it, send that one message by hand. Only such a note lets you send one yourself.
      A mail needs `--to ADDRESS`, and the thread it answers as `--target thread:THREAD_ID`: any kind, a `follow_up` and a `negotiate` too. For LinkedIn the program opens the person's own thread, compares name and
      profile, and stops when they don't match. It needs their profile on the contact (`jh contact set ID profile_url=URL`), or, for somebody who isn't a connection, `--thread URL` on the request.
-     (On 2026-12-29 you clicked a name in LinkedIn's list, another thread stayed open, and the words went to the wrong person.) You only read there.
+     (On 2026-12-29 you clicked a name in LinkedIn's list, another thread stayed open, and the words went to the wrong person.) Without such a note you only read there.
    - **Before any other click that reaches somebody** (Submit, Connect): read who or what is on the page NOW, the name, the company, the job title, and compare it with the request. A click that
      "worked" proves nothing. Not the same, or not sure: don't press, tell the person.
    - **Stop and ask first, always**, before anything that can't be taken back or that they would be surprised by, also when no rule names it: sending, submitting, posting, deleting, changing or resetting a password, changing a
@@ -169,7 +170,7 @@ share without approval), `jh.db`.
     reason to alarm the person. The report says which steps ran and which did not: finish the rest by hand, then save
     again under the same name, so the procedure is repaired for next time. The approval rules (rule 2) still apply to
     the sending step every time: a procedure that contains a send, submit, application or payment is never treated as
-    unattended, and if a replay stops at that step, that is the gate working. Seed list, recorded on first real use,
+    unattended: what it sends is held at the door unless a started yes covers exactly that. Seed list, recorded on first real use,
     never invented in advance: linkedin-open-feed, linkedin-open-jobs, linkedin-search-people, linkedin-open-profile,
     linkedin-send-message, linkedin-open-messages, naukri-search, upwork-search, contra-open-gigs.
 15. **A cut-off answer is not the whole answer.** Long output is capped on screen, never thrown away, and the tail is

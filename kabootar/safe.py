@@ -283,6 +283,20 @@ def carry_out(asked):
                     pass
 
 
+def whose(asked):
+    """The address of the profile behind one of LinkedIn's numbers for people ("me": their own), as LinkedIn itself says it."""
+    number = str(asked["number"])
+    if not re.fullmatch(r"me|ACoA[\w-]{20,80}", number):
+        raise UsageError("that is no number of a person")
+    tab = carry.Tab()
+    try:
+        tab.open(f"https://www.linkedin.com/in/{number}")
+        landed = tab.until(lambda url: carry.member(url) and carry.member(url) != number.lower(), 10, "location.href")
+        return {"url": landed if carry.member(landed) not in ("", number.lower()) else ""}
+    finally:
+        tab.close()
+
+
 # ---------------------------------------------------------------- what the bot may ask
 
 def print_page(asked):
@@ -294,7 +308,7 @@ def code(asked):
     return mailbox.code(str(asked["site"]), int(asked.get("minutes") or 10), int(asked.get("wait") or 0), lambda host: remote.call("signing_in", site=host))
 
 
-ROUTES = {"site": site, "status": status, "google": google, "carry": carry_out, "driving": lambda asked: {"browser": cached("driving", 2, driving)},
+ROUTES = {"site": site, "status": status, "google": google, "carry": carry_out, "whose": whose, "driving": lambda asked: {"browser": cached("driving", 2, driving)},
           "gws": lambda asked: mailbox.look(asked["argv"]), "code": code, "print": print_page}
 
 

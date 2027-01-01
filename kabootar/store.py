@@ -93,6 +93,10 @@ CREATE TABLE IF NOT EXISTS door_asks (-- a request nobody here could read: the p
     person TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
     at REAL NOT NULL, make TEXT NOT NULL, shown TEXT NOT NULL, state TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS door_log (-- what the bot's browser wanted to send, and what was decided
+    person TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    at REAL NOT NULL, site TEXT, did TEXT, where_to TEXT, verdict TEXT, what TEXT, let_out INTEGER NOT NULL, event INTEGER, why TEXT
+);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
 

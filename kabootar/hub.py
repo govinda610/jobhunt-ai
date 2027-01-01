@@ -156,55 +156,117 @@ class Hub:
 
     def leaving(self, person, asked):
         """May this request leave the agent's browser? {"allow", "why", "final": tell me what the site answered, "watch": look at the page afterwards}."""
-        said = door.judge({**asked, "body": "", "values": []} if asked["by_hand"] else asked)
-        asked["make"] = door.make(asked)
-        sites = [urlsplit(address).hostname or "" for address in (asked["page"]["url"], asked["url"])]
-        linkedin = sites[0].endswith("linkedin.com")
+        said = door.judge({**asked, "body": "", "values": []} if asked["by_hand"] else asked, person)
         if asked["by_hand"]:
-            return self.pressed(person, asked, said, sites)
+            return self.pressed(person, asked, said)
+        answer = self.decided(person, asked, said)
+        door.note_down(person, asked, said, answer)
+        if spent := door.SPENT.__dict__.pop("usd", 0):
+            try:
+                self.desk(person, "spent", {"usd": spent})  # it counts towards what they want to spend a month
+            except DeskError:
+                pass
+        return {key: value for key, value in answer.items() if key != "event"}
+
+    def decided(self, person, asked, said):
+        started = door.under_way(person)
+        forms = [event for event in started if event["kind"] == "apply" and door.for_this_form(event, asked)]
+        for event in forms:  # a form of several pages is compared as a whole, when it is handed in
+            self.filled_in(person, event, asked)
         if said["verdict"] == "pass":
-            if said["what"] not in door.PLAIN:
-                self.letting[asked["id"]] = {"person": person, "asked": asked}
-            return {"allow": True, "watch": said["what"] not in door.PLAIN}
-        mine = [event for event in door.under_way(person) if any(belongs(event, site) for site in sites)]
-        problem = ""
-        for event in mine:
-            if event["kind"] == "apply":
-                if said["what"] in ("message", "connection"):
-                    continue
-                other = door.differs(event, asked)
-                problem = other and (f"What is in the form is not what they said yes to in request {event['id']}: {'; '.join(other)}. Put it right (`jh act get {event['id']} --json` has the approved answers) and hand it in again. "
-                                     "If the form can't take the approved answer, tell them, and propose it anew.")
-            elif linkedin and event["kind"] == "connect":
-                if said["what"] not in ("connection", "other"):
-                    continue
-                problem = door.wrong_invite(event, asked)
-            elif linkedin and goes_by(event) == "linkedin":
-                if said["what"] not in ("message", "other"):
-                    continue
-                problem = door.wrong_message(event, asked)
-            elif event["body"] and door.small(event["body"])[:300] not in door.small(asked["body"]):
-                continue
-            if not problem:
-                self.letting[asked["id"]] = {"person": person, "asked": asked, "event": event["id"]}
-                return {"allow": True, "final": True}
-            return {"allow": False, "why": problem}
-        if door.has_leave(person, asked["make"]):
+            if said["what"] in door.PLAIN:
+                return {"allow": True}
+            self.letting[asked["id"]] = {"person": person, "asked": asked, "event": forms[0]["id"] if forms else None, "step": True}
+            return {"allow": True, "watch": True}
+        found = next((answer for answer in (self.under(person, event, asked, said) for event in [*forms, *(event for event in started if event["kind"] != "apply")]) if answer), None)
+        if found and (found["allow"] or said["verdict"] == "stop"):
+            if found["allow"]:
+                self.letting[asked["id"]] = {"person": person, "asked": asked, "event": found["event"]}
+            return found
+        if door.has_leave(person, door.once_for(asked)):
             self.letting[asked["id"]] = {"person": person, "asked": asked}
             return {"allow": True, "final": True}
+        elsewhere = [event for event in started if event["kind"] == "apply" and not forms]
+        if said["verdict"] == "stop" and said["what"] in ("application", "other") and elsewhere:
+            return {"allow": False, "why": " ".join(f"Your yes {event['id']} is for {door.form_of(event).get('url') or 'a form without an address'}, and this page isn't known to belong to it." for event in elsewhere[:3])
+                    + " Open that address and get to the form from there by its own links. Is this another job: it needs a request of its own (`jh act propose`). Has the form moved: withdraw the yes and propose it with the new address."}
         if said["verdict"] == "stop":
             return {"allow": False, "why": f"It would do something others see ({said['why']}), and no request of theirs that is under way covers it. Is there a yes for it? `jh act start ID`, then do this step again. Is there none? `jh act propose`, and do other "
                                            "work meanwhile. Filled in by them or for them to send: say it is ready."}
+        return self.ask_about(person, asked, said)
+
+    def under(self, person, event, asked, said):
+        """What this one yes says about the request: it covers it, it doesn't and why, or None: nothing to do with it."""
+        number, site = event["id"], door.host(asked["page"]["url"])
+        good, problem = {"allow": True, "final": True, "event": number}, ""
+        if event["kind"] == "apply":
+            if said["what"] in ("message", "connection", "account"):
+                return None
+            gone = json.loads(store.get_meta(f"gone:{person}:{number}") or "null")
+            if gone and gone["at"] >= event["started_at"] and gone.get("make") == door.make(asked):  # the same step twice; another request of the same step may follow
+                return {"allow": False, "event": number, "why": f"This went out at {gone['at']} already, and {gone['site']} answered {gone['status']}. Look at the page: does it confirm it, close it with `jh act done {number} --seen ... --shot ...`. Does it say "
+                                                                f"what is missing, so that it was not taken: `jh act start {number} --not-sent \"what the page says\"`, put it right, and hand it in again."}
+            earlier = json.loads(store.get_meta(self.pages_of(person, event)) or "{}")
+            other = door.differs(event, asked, earlier)
+            if other is door.CANT_TELL:
+                seen = f"door-blind:{person}:{number}:{event['started_at']}"
+                if store.get_meta(seen):
+                    return self.ask_about(person, asked, {**said, "why": "I can't see the answers on this last page, so I can't compare them with what you approved. Please look at it"}) if not door.has_leave(person, door.once_for(asked)) else good
+                store.put_meta(seen, "1")
+                return {"allow": False, "event": number, "why": "None of the approved answers can be seen here, so nobody could compare them. Go back through the form's pages once (its own Back and Next), so that each is read, then hand it in again."}
+            problem = other and (f"What is in the form is not what they said yes to in request {number}: {'; '.join(other)}. Put it right (`jh act get {number} --json` has the approved answers) and hand it in again. "
+                                 "If the form can't take the approved answer, tell them, and propose it anew.")
+        elif site.endswith("linkedin.com") and event["kind"] == "connect":
+            problem = door.wrong_invite(event, asked, lambda one: self.who_is(person, one)) if said["what"] in ("connection", "other") else door.CANT_TELL
+        elif site.endswith("linkedin.com") and goes_by(event) == "linkedin":
+            problem = door.wrong_message(event, asked, lambda one: self.who_is(person, one)) if said["what"] in ("message", "other") else door.CANT_TELL
+        elif goes_by(event) or event["kind"] == "connect":  # mails and messages have their own way out
+            return None
+        else:  # a change of a profile, a proposal on a freelance site: on the site it names, with exactly its words
+            named = [word for word in site.split(".") if len(word) > 3 and word not in ("www", "com", "apply", "jobs", "careers")]
+            if not any(word in door.small(f"{event['target']} {event['summary']} {event['card'].get('to') or ''} {event['card'].get('url') or ''}") for word in named) or said["what"] in ("application", "connection"):
+                return None
+            if event["body"] and door.small(event["body"]) not in door.small(" ".join(str(value) for value in door.parts(asked["body"]).values())):
+                problem = f"the words are not exactly the approved ones of request {number}"
+            elif not event["body"] and said["what"] == "message":
+                return None
+        if problem is door.CANT_TELL:
+            return None
+        return {"allow": False, "event": number, "why": problem} if problem else good
+
+    def pages_of(self, person, event):
+        return f"door-form:{person}:{event['id']}:{event['started_at']}"
+
+    def filled_in(self, person, event, asked):
+        if asked["values"]:
+            name = self.pages_of(person, event)
+            store.put_meta(name, json.dumps({**json.loads(store.get_meta(name) or "{}"), **dict(asked["values"])}, ensure_ascii=False)[:200_000])
+
+    def who_is(self, person, number):
+        """The address of the profile LinkedIn means by a number ("me": their own). Asked of LinkedIn once, in a tab of its own."""
+        name = f"linkedin:{person if number == 'me' else ''}:{number}"
+        known = store.get_meta(name)
+        if not known:
+            try:
+                known = self.safe(person, "whose", {"number": number}, timeout=14)["url"]
+            except (DeskError, KeyError):
+                return ""
+            if known:
+                store.put_meta(name, known)
+        return known
+
+    def ask_about(self, person, asked, said):
         number, new = door.ask_person(person, asked, said)
         if new:
-            self.notify(person, f"May I send this to {sites[0]}?", "I can't tell what this step does, so I stopped. Have a look and let it through, or not.", "#/chat/home", f"door-{number}")
+            site = door.host(asked["page"]["url"] or asked["url"])
+            self.notify(person, f"May I send this to {site}?", "I can't tell what this step does, so I stopped. Have a look and let it through, or not.", "#/chat/home", f"door-{number}")
             self.in_telegram("ask_door", person, number, door.open_asks(person)[0])
         return {"allow": False, "why": "Nobody here can tell what this step does, so the person has been asked in the app. You hear their answer; don't try it again before that."}
 
-    def pressed(self, person, asked, said, sites):
+    def pressed(self, person, asked, said):
         """They pressed it themselves. Was it the last step of an application the bot prepared, it is written down once the site took it."""
         if said["verdict"] == "stop" and said["what"] in ("application", "other"):
-            event = next((event for state in ("approved", "proposed") for event in ledger.list(person, state=state)["events"] if event["kind"] == "apply" and any(belongs(event, site) for site in sites)), None)
+            event = next((event for state in ("approved", "proposed") for event in ledger.list(person, state=state)["events"] if event["kind"] == "apply" and door.for_this_form(event, asked)), None)
             if event:
                 self.letting[asked["id"]] = {"person": person, "asked": asked, "event": event["id"], "hand": True}
         return {"allow": True}
@@ -217,9 +279,16 @@ class Hub:
                 continue
             asked, site = what["asked"], urlsplit(what["asked"]["url"]).hostname
             if "after" in one:
-                if not (door.says_sent(one["after"]) and not door.under_way(person)):
+                if not door.says_sent(one["after"]):
                     continue
-                door.remember(asked["make"], "stop", "application", "after this step the page said it was sent")
+                door.remember(door.make(asked), "stop", "application", "after this step the page said it was sent")
+                if what.get("event"):  # it was the last step after all, under their yes: note it, and compare what went
+                    store.put_meta(f"gone:{person}:{what['event']}", json.dumps({"at": iso(utc_now()), "site": site, "status": 200, "make": door.make(asked)}))
+                    event = ledger.get(person, what["event"])
+                    other = door.differs(event, asked, json.loads(store.get_meta(self.pages_of(person, event)) or "{}"))
+                    if other:
+                        self.notify(person, f"Check what went out: {title(event)}", f"It was handed in, and this is not as you approved it: {'; '.join(other)}"[:400], f"#/approve/{event['id']}", f"ask-{event['id']}")
+                    continue
                 self.safe(person, "site", {"act": "hold", "on": True})
                 self.notify(person, "Something may have gone out without your yes", f"After a step on {site} the page says it was sent. I have stopped the browser. Please look.", "#/browser", "door-alarm")
                 self.desk(person, "wake", {"id": f"door-{one['id']}", "note": f"[Kabootar app] After your step on {site} the page says something was sent, and there was no yes for it. The browser is stopped and the person knows. Tell them in plain words what you did and what the page says."})
@@ -230,7 +299,7 @@ class Hub:
                     self.by_hand(person, what["event"])
                     self.notify(person, "You sent it yourself", f"{site} took your application. I've written it down; if that's wrong, take it back on its page.", f"#/approve/{what['event']}", f"ask-{what['event']}")
             elif what.get("event"):
-                store.put_meta(f"gone:{person}:{what['event']}", json.dumps({"at": iso(utc_now()), "site": site, "status": one["status"]}))
+                store.put_meta(f"gone:{person}:{what['event']}", json.dumps({"at": iso(utc_now()), "site": site, "status": one["status"], "make": door.make(asked)}))
         return {}
 
     def door_answer(self, person, number, allow, always=False):
@@ -239,11 +308,11 @@ class Hub:
         if row is None:
             raise ledger.Refused("that one is over already")
         store.run("UPDATE door_asks SET state = ? WHERE id = ?", "yes" if allow else "no", number)
+        shown = json.loads(row["shown"])
         if allow:
             door.let_once(person, row["make"])
-            if always:
-                door.remember(row["make"], "pass", "draft", "the person said it is harmless")
-        shown = json.loads(row["shown"])
+            if always and shown.get("always"):
+                door.remember(f"{person}|{shown['always']}", "pass", "draft", "they said it is harmless")
         notices.settled_tag(person, f"door-{number}")
         self.desk(person, "wake", {"id": f"door-answer-{number}", "note": f"[Kabootar app] Your step on {shown['site']} ({shown['did'] or shown['where']}) was held, and the person says: " + (
             "let it through. Do that same step once more now, then go on." if allow else "no. Leave it, and ask them in one line what they want instead, if that isn't clear.")})
@@ -540,7 +609,7 @@ class Hub:
         held = {row["event"] for row in store.every("SELECT event FROM releases WHERE person = ?", person)}  # called back in time, or waiting for a sign-in
         for event in ledger.list(person, state="approved")["events"]:
             since = event["started_at"] or event["hold_until"] or event["approved_at"]
-            if event["id"] in held or event["direction"] != "out":
+            if event["id"] in held or event["direction"] != "out" or not event["started_at"] and self.by_the_bot(person, event["id"]):  # the bot does that one by hand
                 continue
             limit = LATE["apply" if event["kind"] == "apply" else "started"] if event["started_at"] else LATE[None]
             name = f"late:{person}:{event['id']}:{'started' if event['started_at'] else 'waiting'}"
@@ -627,7 +696,7 @@ def goes_by(event):
 
 
 def belongs(event, site):
-    """Whether a yes is for this site: an application for its own form, a connection request for LinkedIn."""
+    """Whether a yes is for this site: an application for its own form, a connection request for LinkedIn. Only for a browser server without a door."""
     return same_site(site, form_address(event)) if event["kind"] == "apply" else event["site"] != "linkedin" or bool(re.search(r"(^|\.)linkedin\.com$", site))
 
 

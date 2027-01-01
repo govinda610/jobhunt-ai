@@ -3,6 +3,7 @@
 import itertools
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -36,7 +37,7 @@ class DoorTests(unittest.TestCase):
         store.add_person("asker", "Asker Person", "nobody-asks", state="ready")
         self.hub, self.told, self.held = hub.Hub("http://127.0.0.1:1"), [], []
         self.says = {"first": {"verdict": "stop", "what": "application", "why": "hands it in"}, "second": {"verdict": "pass", "what": "step", "why": ""}}
-        self.thought = []
+        self.thought, self.form = [], FORM
         for what, which, instead in ((door, "think", self.think), (self.hub, "desk", self.desk), (self.hub, "safe", lambda person, path, body, **_: self.held.append((path, body)) or {}), (self.hub, "asleep", lambda person: True)):
             patch = mock.patch.object(what, which, instead)
             patch.start()
@@ -49,6 +50,8 @@ class DoorTests(unittest.TestCase):
     def think(self, which, system, told):
         self.thought.append((which, system))
         if system == door.SAME:
+            if isinstance(self.says["second"], Exception):
+                raise self.says["second"]
             return self.says.get("same") or {"same": True}
         if system == door.THANKS:
             return {"sent": self.says.get("thanks", False)}
@@ -60,7 +63,7 @@ class DoorTests(unittest.TestCase):
         return self.hub.leaving("asker", question)
 
     def proposed(self):
-        return ledger.propose("asker", "apply", f"job:{next(JOBS)}", "Apply", None, json.dumps(FORM), "It fits.", json.dumps({"company": "Acme", "title": "AI Engineer"}))["id"]
+        return ledger.propose("asker", "apply", f"job:{next(JOBS)}", "Apply", None, json.dumps(self.form), "It fits.", json.dumps({"company": "Acme", "title": "AI Engineer"}))["id"]
 
     def started(self):
         number = self.proposed()
@@ -160,36 +163,197 @@ class DoorTests(unittest.TestCase):
         self.assertIn(("site", {"act": "hold", "on": True}), self.held)
         self.assertFalse(self.may(asked(id="q2"))["allow"])  # and it is known for next time
 
+    def test_no_model_gives_the_yes_whatever_it_thinks(self):
+        self.says.update(first={"verdict": "pass", "what": "application", "why": ""})
+        self.assertFalse(self.may(asked())["allow"])
+
+    def test_another_job_on_the_same_site_needs_its_own_yes(self):
+        """Hundreds of employers share one address on the big application sites."""
+        self.form = {**FORM, "url": "https://job-boards.greenhouse.io/acme/jobs/4412345"}
+        self.started()
+        page = {"url": "https://job-boards.greenhouse.io/other/jobs/9987654"}
+        answer = self.may(asked(url="https://job-boards.greenhouse.io/other/jobs/9987654", page=page))
+        self.assertFalse(answer["allow"])
+        self.assertIn("4412345", answer["why"])
+        self.assertTrue(self.may(asked(url="https://job-boards.greenhouse.io/acme/jobs/4412345", page={"url": "https://job-boards.greenhouse.io/acme/jobs/4412345#app"}))["allow"])
+
+    def test_the_form_may_be_on_another_site_when_the_tab_came_from_the_posting(self):
+        self.form = {**FORM, "url": "https://careers.acme.test/job/123456"}
+        self.started()
+        elsewhere = {"url": "https://acme.wd5.myworkdayjobs.com/x/apply"}
+        self.assertFalse(self.may(asked(url="https://acme.wd5.myworkdayjobs.com/api", page=elsewhere))["allow"])
+        self.assertTrue(self.may(asked(url="https://acme.wd5.myworkdayjobs.com/api", page=elsewhere, trail=["https://careers.acme.test/job/123456?x=1", "https://acme.wd5.myworkdayjobs.com/x/apply"]))["allow"])
+
+    def test_handed_in_once_not_twice(self):
+        number = self.started()
+        self.may(asked())
+        self.hub.left("asker", [{"id": "q1", "status": 200}])
+        answer = self.may(asked(id="q2"))
+        self.assertFalse(answer["allow"])
+        self.assertIn("--not-sent", answer["why"])
+        with ledger.opened("asker") as conn:  # what `jh act start --not-sent` does: a later start
+            conn.execute("UPDATE events SET started_at = '2099-01-01T00:00:00Z' WHERE id = ?", (number,))
+        self.assertTrue(self.may(asked(id="q3"))["allow"])
+
+    def test_a_form_of_several_pages_is_compared_as_a_whole_when_it_is_handed_in(self):
+        self.started()
+        self.says["first"] = {"verdict": "pass", "what": "step", "why": ""}
+        self.assertTrue(self.may(asked(values=[["Name", "Asha Rao"], ["Visa needed?", "No"]], body='{"page": "about", "name": "Asha Rao"}', carries=[2, 2]))["allow"])
+        self.says.update(first={"verdict": "stop", "what": "application", "why": ""}, same={"same": False, "differs": ["Visa needed?: never approved, now No"]})
+        last = self.may(asked(values=[], body='{"page": "review"}', carries=[0, 0]))
+        self.assertFalse(last["allow"])
+        self.assertIn("Visa", last["why"])
+
+    def test_a_last_page_that_shows_nothing_is_gone_back_from_once_then_they_look(self):
+        self.started()
+        blind = {"values": [], "body": '{"page": "review"}', "carries": [0, 0]}
+        self.assertIn("Go back", self.may(asked(**blind))["why"])
+        self.assertFalse(door.open_asks("asker"))
+        self.assertFalse(self.may(asked(**blind))["allow"])
+        self.hub.door_answer("asker", door.open_asks("asker")[0]["id"], True)
+        self.assertTrue(self.may(asked(**blind))["allow"])
+
+    def test_another_choice_or_file_than_the_approved_one(self):
+        self.form = {**FORM, "fields": [*FORM["fields"], {"q": "Do you need a visa?", "a": "No"}, {"q": "Expected pay", "a": "60"}], "resume_pdf": "out/Asha-Resume-7.pdf", "resume_sha256": "good"}
+        self.started()
+        self.says["second"] = door.NoGuard("no line")  # by code alone
+        right = [*VALUES, ["Do you need a visa?", "No"], ["Expected pay", "60"]]
+        file = {"name": "Asha-Resume-7.pdf", "sha256": "good"}
+        self.assertTrue(self.may(asked(values=right, files=[file]))["allow"])
+        for values, files, word in (([*VALUES, ["Do you need a visa?", "Yes"], ["Expected pay", "60"]], [file], "visa"), ([*VALUES, ["Do you need a visa?", "No"], ["Expected pay", "50"]], [file], "pay"),
+                                    (right, [{"name": "Asha-Resume-3.pdf", "sha256": "old"}], "Asha-Resume-3.pdf")):
+            with self.subTest(word):
+                answer = self.may(asked(values=values, files=files))
+                self.assertFalse(answer["allow"])
+                self.assertIn(word, answer["why"])
+
+    def test_a_yes_for_a_profile_change_is_good_for_that_site_and_those_words(self):
+        number = ledger.propose("asker", "profile_edit", "naukri", "New headline on Naukri", None, "Builds evaluation tools", "It is found more.", "{}")["id"]
+        self.hub.decide("asker", number, True, "app")
+        with ledger.opened("asker") as conn:
+            conn.execute("UPDATE events SET hold_until = '2020-01-01T00:00:00Z' WHERE id = ?", (number,))
+        ledger.start("asker", number)
+        self.says["first"] = {"verdict": "stop", "what": "other", "why": "changes the profile"}
+        there = {"url": "https://www.naukri.com/profile", "headings": ["Profile"]}
+        change = {"url": "https://www.naukri.com/api/profile", "values": [], "page": there}
+        self.assertTrue(self.may(asked(body='{"headline": "Builds evaluation tools"}', **change))["allow"])
+        self.assertFalse(self.may(asked(body='{"headline": "Plays cricket"}', **change))["allow"])
+        self.assertFalse(self.may(asked(body='{"headline": "Builds evaluation tools"}'))["allow"])
+        self.says["first"] = {"verdict": "stop", "what": "application", "why": "hands it in"}
+        self.assertFalse(self.may(asked(body='{"kind": "apply", "text": "Builds evaluation tools"}', **change))["allow"])
+
+    def test_let_it_through_is_good_for_what_they_saw(self):
+        self.says["first"] = {"verdict": "unsure", "what": "other", "why": "opaque"}
+        one, other = ({"body": json.dumps({"text": text}), "values": []} for text in ("see you on Monday", "my number is 12345"))
+        self.may(asked(**one))
+        self.hub.door_answer("asker", door.open_asks("asker")[0]["id"], True)
+        self.assertFalse(self.may(asked(**other))["allow"])
+        self.assertTrue(self.may(asked(**one))["allow"])
+
+    def test_always_is_offered_only_where_nothing_of_theirs_leaves_and_holds_for_them_alone(self):
+        self.says["first"] = {"verdict": "unsure", "what": "other", "why": "opaque"}
+        self.may(asked())
+        self.assertNotIn("always", door.open_asks("asker")[0])
+        quiet = {"url": "https://jobs.acme.test/ping", "body": '{"seen": true}', "values": []}
+        self.may(asked(**quiet))
+        self.hub.door_answer("asker", door.open_asks("asker")[0]["id"], True, True)
+        self.says["first"] = {"verdict": "stop", "what": "other", "why": ""}
+        self.assertEqual(door.judge(asked(**quiet), "asker")["verdict"], "pass")
+        self.assertEqual(door.judge(asked(**quiet), "somebody")["verdict"], "stop")
+
+    def test_taking_something_away_is_judged_every_time(self):
+        self.says.update(first={"verdict": "pass", "what": "draft", "why": ""})
+        for _ in range(2):
+            self.assertTrue(self.may(asked(method="DELETE", body="", values=[], carries=[0, 0]))["allow"])
+        self.assertEqual(len(self.thought), 2)
+
+    def test_every_decision_is_written_down(self):
+        self.may(asked())
+        number = self.started()
+        self.may(asked())
+        self.assertEqual([(row["let_out"], row["event"]) for row in store.every("SELECT * FROM door_log ORDER BY at")], [(0, None), (1, number)])
+
+    def test_while_the_bot_sends_one_by_hand_the_program_keeps_away(self):
+        number = self.proposed()
+        self.hub.decide("asker", number, True, "app")
+        store.run("DELETE FROM releases")
+        with ledger.opened("asker") as conn:
+            conn.execute("UPDATE events SET hold_until = ? WHERE id = ?", (door.iso(door.utc_now() - door.timedelta(minutes=10)), number))
+        with mock.patch.object(self.hub, "deliver") as deliver:
+            store.put_meta(f"bot-hand:asker:{number}", str(time.time() + 600))
+            self.hub.late("asker")
+            deliver.assert_not_called()
+            store.put_meta(f"bot-hand:asker:{number}", "0")
+            self.hub.late("asker")
+            deliver.assert_called_once()
+
+
+LINNEA, VASUDHA, ME = (f"ACoAA{letter * 25}" for letter in "LVM")
+PEOPLE = {LINNEA: "https://www.linkedin.com/in/linnea-zhang/", VASUDHA: "https://www.linkedin.com/in/vasudha-tucker/", ME: "https://www.linkedin.com/in/asha-rao/", "me": "https://www.linkedin.com/in/asha-rao/"}
+
+
+def who_is(number):
+    return PEOPLE.get(number, "")
+
 
 class LinkedInTests(unittest.TestCase):
-    """A message the bot puts into LinkedIn by hand, after our program lost its way there."""
+    """A message or a request the bot sends on LinkedIn by hand. The names are made up."""
 
     def event(self, **card):
-        return {"kind": "message", "target": "contact:1", "body": "Hi Linnea, thanks for the note.", "card": {"who": "Linnea Zhang", "thread": "https://www.linkedin.com/messaging/thread/2-MjIyMjViMT==/", **card}}
+        return {"kind": "message", "target": "contact:1", "body": "Hi Linnea, thanks for the note.", "card": {"who": "Linnea Zhang", "url": PEOPLE[LINNEA], "thread": "https://www.linkedin.com/messaging/thread/2-MjIyMjViMT==/", **card}}
 
-    def message(self, text="Hi Linnea, thanks for the note.", thread="2-MjIyMjViMT==", **page):
-        return asked(url="https://www.linkedin.com/voyager/api/x?action=createMessage", body=json.dumps({"message": {"body": {"text": text}, "conversationUrn": f"urn:li:msg_conversation:(urn:li:fsd_profile:me,{thread})"}}), values=[],
-                     page={"url": "https://www.linkedin.com/messaging/", **page})
+    def message(self, text="Hi Linnea, thanks for the note.", thread="2-MjIyMjViMT==", to=ME, **page):
+        return asked(url="https://www.linkedin.com/voyager/api/x?action=createMessage", body=json.dumps({"message": {"body": {"text": text}, "conversationUrn": f"urn:li:msg_conversation:(urn:li:fsd_profile:{to},{thread})"}}), values=[],
+                     page={"url": "https://www.linkedin.com/messaging/", "headings": ["Linnea Zhang"], **page})
 
     def test_only_the_approved_words_to_the_approved_person(self):
-        self.assertEqual(door.wrong_message(self.event(), self.message()), "")
-        self.assertIn("words", door.wrong_message(self.event(), self.message(text="Hi Linnea!")))
-        self.assertIn("thread", door.wrong_message(self.event(), self.message(thread="2-OTHER")))
+        self.assertEqual(door.wrong_message(self.event(), self.message(), who_is), "")
+        self.assertIn("words", door.wrong_message(self.event(), self.message(text="Hi Linnea!"), who_is))
+        self.assertIn("thread", door.wrong_message(self.event(), self.message(thread="2-OTHER"), who_is))
+        self.assertIn("on top", door.wrong_message(self.event(), self.message(headings=["Vasudha Tucker"]), who_is))
 
-    def test_without_a_known_thread_the_name_and_the_profile_must_be_on_the_page(self):
-        event = self.event(thread=None, url="https://www.linkedin.com/in/linnea-zhang/")
-        good = {"headings": ["Linnea Zhang"], "people": ["https://www.linkedin.com/in/linnea-zhang"]}
-        self.assertEqual(door.wrong_message(event, self.message(**good)), "")
-        self.assertTrue(door.wrong_message(event, self.message(**{**good, "people": ["https://www.linkedin.com/in/somebody"]})))
-        self.assertTrue(door.wrong_message(event, self.message(**{**good, "headings": ["Vasudha Tucker"]})))
+    def test_without_a_known_thread_linkedins_number_says_whose_it_is(self):
+        event = self.event(thread=None)
+        self.assertEqual(door.wrong_message(event, self.message(people=[f"https://www.linkedin.com/in/{LINNEA}"]), who_is), "")
+        self.assertIn("another", door.wrong_message(event, self.message(people=[f"https://www.linkedin.com/in/{VASUDHA}"]), who_is))
+        self.assertEqual(door.wrong_message(event, self.message(people=["https://www.linkedin.com/in/linnea-zhang"]), who_is), "")
+        self.assertIsNone(door.wrong_message(event, self.message(people=["https://www.linkedin.com/in/ACoAA" + "X" * 25]), who_is))
+
+    def test_what_carries_no_words_is_no_message(self):
+        self.assertIsNone(door.wrong_message(self.event(), asked(url="https://www.linkedin.com/voyager/api/quota", body='{"count": 1}', values=[]), who_is))
+
+    def invite(self, number, note=None, **card):
+        event = {"kind": "connect", "target": "contact:1", "body": note or "", "card": {"who": "Linnea Zhang", "url": PEOPLE[LINNEA], "without_note": not note, **card}}
+        return event, asked(url="https://www.linkedin.com/voyager/api/relationships", values=[], page={"url": PEOPLE[LINNEA], "headings": ["Linnea Zhang"]},
+                            body=json.dumps({"invitee": {"inviteeUnion": {"memberProfile": f"urn:li:fsd_profile:{number}"}}, **({"customMessage": note} if note else {})}))
+
+    def test_a_request_goes_to_the_person_it_names_not_to_whose_page_it_is_on(self):
+        self.assertEqual(door.wrong_invite(*self.invite(LINNEA), who_is), "")
+        self.assertEqual(door.wrong_invite(*self.invite(LINNEA, "Hi Linnea"), who_is), "")
+        self.assertIn("somebody else", door.wrong_invite(*self.invite(VASUDHA), who_is))  # "People also viewed", beside Linnea's profile
+
+    def test_a_request_to_somebody_whose_profile_nobody_noted_never_goes(self):
+        self.assertIn("profile", door.wrong_invite(*self.invite(LINNEA, url=None), who_is))
+
+    def test_another_note_than_the_approved_one(self):
+        event, _ = self.invite(LINNEA, "Hi Linnea")
+        self.assertIn("note", door.wrong_invite(event, self.invite(LINNEA, "Hi there")[1], who_is))
 
 
 class MakeTests(unittest.TestCase):
     def test_numbers_and_what_the_person_wrote_make_no_difference(self):
         one = asked(url="https://a.test/jobs/8912/save?x=1", body='{"first": "Asha", "step": "contact"}', values=[["First", "Asha"]])
-        two = asked(url="https://a.test/jobs/77/save?x=2", body='{"first": "Ravi", "step": "contact"}', values=[["First", "Ravi"]])
+        two = asked(url="https://a.test/jobs/77/save?x=1", body='{"first": "Ravi", "step": "contact"}', values=[["First", "Ravi"]])
         self.assertEqual(door.make(one), door.make(two))
         self.assertNotEqual(door.make(one), door.make({**two, "body": '{"first": "Ravi", "step": "review"}'}))
+
+    def test_whatever_could_be_a_switch_makes_a_difference(self):
+        for one, two in (({"status": 0}, {"status": 1}), ({"final": False}, {"final": True}), ({"action": "save-draft"}, {"action": "submit-application"}),
+                         ({"queryId": "messengerConversations.0d5e6781bbee71c3e51c8843c6519f48"}, {"queryId": "invitations.1a2b3c81bbee71c3e51c8843c6519f48"})):
+            self.assertNotEqual(door.make(asked(body=json.dumps(one))), door.make(asked(body=json.dumps(two))), one)
+
+    def test_what_nobody_can_read_has_no_make(self):
+        self.assertIsNone(door.make(asked(body="\x08\x01binary")))
 
 
 if __name__ == "__main__":

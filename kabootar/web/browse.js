@@ -54,7 +54,7 @@ function doorCard() {
   return `<div class="held" role="alertdialog" aria-label="May this leave your browser?"><b>May I send this to ${esc(held.site)}?</b>
     <p>I can't tell what this step does, so I held it back. Nothing has left.</p>
     <details><summary>What it carries</summary><dl>${rows.map(([name, value]) => `<dt>${esc(name)}</dt><dd>${esc(value)}</dd>`).join("")}</dl></details>
-    <div class="row"><button class="btn go" data-drive="letout" data-id="${held.id}">Let it through</button><button class="btn" data-drive="keepin" data-id="${held.id}">No</button><button class="btn bare" data-drive="letalways" data-id="${held.id}">It's harmless, always let it</button></div></div>`;
+    <div class="row"><button class="btn go" data-drive="letout" data-id="${held.id}">Let it through</button><button class="btn" data-drive="keepin" data-id="${held.id}">No</button>${held.always ? `<button class="btn bare" data-drive="letalways" data-id="${held.id}">It's harmless, always let it</button>` : ""}</div></div>`;
 }
 const answerDoor = async (id, allow, always) => {
   await api("door", { id: +id, allow, always });

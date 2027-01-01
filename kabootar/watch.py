@@ -61,10 +61,19 @@ READ_FORM = r"""(() => {
   let at = document.activeElement;
   while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
   const box = at?.matches?.('input,textarea,select,[contenteditable=true],button[aria-haspopup=listbox]') && seen(at) ? at.getBoundingClientRect() : null;
-  const send = [...document.querySelectorAll('button,input[type=submit],[role=button]')].some((b) => seen(b) && /^(submit|apply|send)( (my |your )?application)?$/i.test(clean(b.innerText || b.value)));
+  const send = !!LAST_BUTTON(seen);
   return { fields: [...fields.values()].filter((f) => f.q), send, box: box && { x: box.x, y: box.y, w: box.width, h: box.height, q: named(at), top: scrollY } };
 })()"""
-TO_THE_END = r"""(() => { const b = [...document.querySelectorAll('button,input[type=submit],[role=button]')].findLast((b) => /submit|apply|send/i.test(b.innerText || b.value || "")); b?.scrollIntoView({ block: "center" }); return !!b; })()"""
+# The button that hands a form in, in any language: one that says so, else the submit button after the boxes, unless it says there is more to come. Only for what the app shows; what leaves is judged at the door.
+LAST_BUTTON = r"""((seen) => {
+  const said = (b) => (b.innerText || b.value || b.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+  const ASIDE = "header,nav,footer,[role=search]", all = [...document.querySelectorAll('button,input[type=submit],[role=button]')].filter((b) => seen(b) && !b.closest(ASIDE));
+  const boxes = [...document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]),textarea,select')].filter((e) => seen(e) && !e.closest(ASIDE)), last = boxes.at(-1);
+  return all.findLast((b) => /^(submit|apply|send)( (my |your )?application)?$/i.test(said(b)))
+    || last && all.find((b) => b.type === "submit" && b.form && b.form.contains(last) && last.compareDocumentPosition(b) & 4 && said(b) && !/^(next|continue|save|weiter|fortfahren|suivant|continuer|siguiente|continuar|avanti|volgende|search|sign in|log in)\b|^(次へ|下一步|继续|繼續|다음)|@/i.test(said(b)));
+})"""
+READ_FORM = READ_FORM.replace("LAST_BUTTON", LAST_BUTTON)
+TO_THE_END = r"""(() => { const b = LAST_BUTTON((e) => e.getClientRects().length); b?.scrollIntoView({ block: "center" }); return !!b; })()""".replace("LAST_BUTTON", LAST_BUTTON)
 
 
 class Watch:

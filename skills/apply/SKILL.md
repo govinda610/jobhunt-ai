@@ -16,8 +16,8 @@ Nobody asked for these; the person sees them in Approve, ready to send, and says
 1. `jh act list --state proposed --json`: when 10 or more applications already wait, stop: more only bury them. (The caps in `preferences.toml` are not about this:
    the number that may wait is this one, and how many may be sent a day is set in the app.)
 2. `jh list --ready --limit 30 --json`. Take the best 2 that have no application and no request, were not turned down (`jh act list --kind apply --json`), whose
-   judge's note names no blocker (far more years than they have, a place they can't take, another kind of work), one per company. Fit counts, then how fresh
-   the posting is, then whether they know somebody there.
+   judge's note names no blocker (far more years than they have, a place they can't take, another kind of work), one per company. Fit counts, then whether they know somebody there (`known_there`), then how fresh
+   the posting is. For each, `jh contact path ID --json`: with `advice` `ask`, draft that ask first (people skill) and prepare the application beside it; with `yours` or `wait`, prepare it, and say in `--why` whose answer is out and until when it is worth waiting.
 3. Look at the reasons in `profile/lessons.md` for jobs they turned down before: don't prepare the like of those.
 4. For each: `jh mark ID shortlisted`, then steps 1 to 7 below. Say in `--why` what makes it worth applying and what is weak, in two honest sentences, and who they know
    there, with "ask them first" when that person's note already waits.
@@ -33,7 +33,7 @@ Nobody asked for these; the person sees them in Approve, ready to send, and says
    `jh claims` first.
    **Unless the person is there and asked you to fill it in, steps 4 and 5 are reading only:** type nothing into the form and attach nothing (some sites keep every letter and mail "finish your application"). Read all its questions with
    their options (`ws browse state`, or a script over the page's own code), write the answers into the file of step 6, and close the tab. The form is filled in while they watch, or after their yes.
-4. **Open the form.** `ws browse open "APPLY_URL"`, then `ws browse state` for the numbered elements. Wait a few
+4. **Open the form.** From the posting, by its own links, so that the browser knows which job the form belongs to. `ws browse open "APPLY_URL"`, then `ws browse state` for the numbered elements. Wait a few
    seconds between page actions. A login wall, or a portal that wants an account first (Workday and others): sign
    in or make the account yourself (signin skill). If a
    saved procedure covers this form, replay it up to the submit button (AGENTS rule 14); after you have filled this
@@ -65,6 +65,7 @@ Nobody asked for these; the person sees them in Approve, ready to send, and says
    - Save the filled form as `out/<application>/answers.json`. The person reads and corrects it in the app, field by field:
      `{"url": "APPLY_URL", "template": "TEMPLATE_ID", "resume": "out/<application>/resume.json", "letter": "out/<application>/letter.md",
      "fields": [{"q": "the question as the form words it", "a": "the answer", "from": "where it comes from: Your resume, Your saved answers, I wrote this"}]}`.
+     **`url` is the address of the form itself**, as it stands in the browser with the form open (often another site than the posting): the person's yes is good for that form only.
      Every field of the form, in its order. An answer you do not have: `"a": ""` (they fill it in; never guess). `"options": [...]` for a
      drop-down, with the form's own words. `"optional": true` when the form allows it empty. `"long": true` for a text box. Leave `letter` out when there is none.
    - ATS check on `out/<application>/resume.pdf`: `jh resume check out/<application>/resume.pdf --content
@@ -77,7 +78,7 @@ Nobody asked for these; the person sees them in Approve, ready to send, and says
    March, rejected", and carry on: a past rejection does not block.
 8. **Then stop** (AGENTS rule 2). The person reads the form, the resume and the letter in the app, may change any of them, and you are
    woken when they say yes.
-   **A company or platform mails "complete your application" or "next step" with a link:** nothing has been sent yet. Do steps 4 to 7 with that link the same day: open it, sign in, fill in everything, propose.
+   **A company or platform mails "complete your application" or "next step" with a link:** nothing has been sent yet. Do steps 4 to 7 with that link the same day: open it, sign in, read every question, write the answers, propose. (Filling it in: step 3 says when.)
    A step only the person can do (an interview on camera, a test in their name): prepare everything up to it, then tell them the link, how long it takes and until when it is open.
 9. **On a yes.** Re-check the posting with `jh verify JOB_ID --json`. If it is no longer `verified_open`, do not submit:
    tell the person.
@@ -89,7 +90,7 @@ Nobody asked for these; the person sees them in Approve, ready to send, and says
     the page: exactly one resume, with the new file's name and size. A form that keeps the old file: reload it and fill it again. Check that their SHA-256 is `resume_sha256`; a field that cannot hold its approved value, or a form that changed, stops here: tell the person
     and propose again. Then
     send it off: the button may be called anything, or have no name. A way that doesn't work is no reason to stop: try the element, its place on the page, the form by script, look at the picture and at what the page says is missing. What
-    leaves is compared with the approved answers; "HELD AT THE DOOR" says which one differs. Read the confirmation with
+    leaves is compared with the approved answers, page by page, and with the approved files; "HELD AT THE DOOR" says which one differs. It lets one form out once: if the page then says something is missing, `jh act start EVENT_ID --not-sent "what it says"`, put it right, and hand it in again. Read the confirmation with
     `ws browse read`. Save it: `ws browse shot` to `out/<application>/submitted.png`, and write the confirmation text
     (or the reference number) to `out/<application>/confirmation.txt`.
 11. **Record.** `jh act done EVENT_ID --seen "the thank-you page: Application received, REF" --shot out/<application>/submitted.png` (the person reads and sees that; it marks the application as applied, sent by you), then `jh app note APP_ID "portal confirmation: REF"`, then
