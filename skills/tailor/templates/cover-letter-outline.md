@@ -29,5 +29,5 @@ Subject line (only for email): {{role_title}} - {{candidate_name}}
 
 Checks before proposing:
 - Under 250 words; no sentence in the template left unfilled.
-- Reads in the voice of `profile/voice.md` (short sentences, the person's own openers).
+- Reads in the voice of `profile/voice.md`. Could the same letter go to another company, or come from another person? Then it isn't finished.
 - Reviewer child (different model) returns no generic phrases and no claim missing from the master CV.

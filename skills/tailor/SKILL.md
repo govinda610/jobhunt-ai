@@ -31,6 +31,10 @@ Read first: `profile/master_cv.md` (the only source of facts), your MEMORY.md (t
    Every fact must be in `master_cv.md`: each number, date, title, employer, degree, and each tool or skill claimed.
    Keep the master CV's metric wording ("cut latency 40%" stays "40%"). Write `out/<application>/keywords.md`: each
    must-have, `in master CV` (with the line) or `gap`. A gap is never added; list it for the person.
+   **Say what they really did in the posting's own words.** Where the master CV has the same thing under another name, take the posting's term ("retrieval-augmented generation" for "RAG over documents"), once, where it is true. That is the one change
+   shown to decide a screening; synonyms piled up, a list of keywords or a prettier layout do nothing. Basic requirements first (years, degree, the named skills): each must be findable in the resume as a plain statement.
+   **It must sound like a person who did the work.** What it is, what they built, what changed by it. One figure a line at most. Never "leveraged", "spearheaded", "cutting-edge", three adjectives in a row, or a line that could stand in anybody's resume.
+   Ask of each line: can they talk about this for five minutes in an interview without help? If not, out.
 5. **Page size.** `[resume].page`: `template` = the template's own; `A4` or `Letter`; `by-country` = `A4` unless the
    job is in the US or Canada. When that differs from the template's own size, render both. If only the template's
    size fits on one page, show both and let the person choose.
@@ -44,7 +48,9 @@ Read first: `profile/master_cv.md` (the only source of facts), your MEMORY.md (t
 8. **Check.** `jh resume check out/<application>/resume.pdf --content out/<application>/resume.json --keywords
    "must-have 1, must-have 2, …" --json`. Exit code 2 means a hard failure (text missing from the PDF, broken
    characters, fonts, columns, contact details, headings, a figure not in the master CV): fix the content and render
-   again; never argue with the facts check. Fix the layout warnings in the content before anyone sees the resume:
+   again; never argue with the facts check. `hidden text`: words in the file nobody can see; find out why, never on purpose. `names`: tools or skills that stand in no source of theirs: take them out, or ask whether it is true and add it to
+   `master_cv.md` first. **`new_lines`** puts each new or reworded line beside the nearest line of the master CV (`nearest`; empty: none comes close, which `sources` lists). Give that list to a reviewer child on a different model with one question a
+   line: does the source say all of this, scope, size and the person's own part included? What goes further is cut back to the source. Rewriting for a posting is exactly where invented things creep in. Fix the layout warnings in the content before anyone sees the resume:
    `page fill` (too much empty space: add a strong bullet from the master CV, or a project), `short last lines`
    (reword the sentence so it does not leave one or two words on a line), `dangling separators`, `edges`. What is
    left (keyword gaps, a warning you could not fix) goes to the person with the reason.
@@ -106,6 +112,9 @@ suggestion. Then:
   (Overleaf: Menu, Download, Source; Word documents cannot be rendered here yet).
 
 ## Form answers and cover letter
+- **"Why us", "tell us about a project", any longer text about themselves:** their own rough lines first. Ask once in the chat, with the questions of all waiting forms together: two sentences each, typed or dictated, as they come. Then you put them in order, in
+  `profile/voice.md`'s voice, and keep what they said. Until they answer, draft from what they have said before (chats, `master_cv.md`, `profile/stories.md`), and mark it in the form file with `"from": "I wrote this"`. One true, specific thing about the
+  company's work that you read (name the page in `"from"`), no praise.
 - **Form answers.** Use the matching key in `profile/answers.toml`. No key: ask the person; never guess.
   Self-identification answers are never auto and never guessed.
 - **Cover letter, only when it matters.** Follow `templates/cover-letter-outline.md`: 180-250 words, one proof

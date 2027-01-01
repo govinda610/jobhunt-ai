@@ -19,7 +19,7 @@ import unicodedata
 from itertools import pairwise
 from pathlib import Path
 
-from jh import cdp, synonyms, templating
+from jh import cdp, ground, synonyms, templating
 from jh.shared import UsageError
 
 GALLERY = Path(__file__).parent / "resume_templates"
@@ -269,7 +269,7 @@ STOPWORDS = {
 }
 
 
-def check(pdf, content=None, keywords=None, groups=None, like=None, max_pages=1, master_text=None):
+def check(pdf, content=None, keywords=None, groups=None, like=None, max_pages=1, master_text=None, approved=None):
     """ATS and quality checks of a rendered resume. Each check is pass, warn or fail; a fail means the file
     may not parse well and must be fixed before it is sent."""
     pdf = Path(pdf)
@@ -296,6 +296,7 @@ def check(pdf, content=None, keywords=None, groups=None, like=None, max_pages=1,
     add("page size", "pass" if re.search(r"\((A4|letter)\)", page_size) else "warn", page_size)
     layout = layout_pages(pdf)
     add("reading order", *column_check(layout))
+    add("hidden text", *hidden_text_check(pdf, layout))
     add_layout_checks(layout, add)
     artefacts = PRINT_ARTEFACTS.findall(text)
     add("print headers", "fail" if artefacts else "pass", ", ".join(artefacts))
@@ -320,10 +321,17 @@ def check(pdf, content=None, keywords=None, groups=None, like=None, max_pages=1,
         add("keywords", *keyword_check(text, keywords, groups or []))
     if master_text is not None:
         add("facts", *facts_check(text, master_text))
+    lines = []
+    if content and master_text is not None:
+        names = ground.unknown_names(content, f"{master_text}\n{json.dumps(approved or [], ensure_ascii=False)}", groups)
+        add("names", "warn" if names else "pass", f"neither in the master CV nor in a resume they approved: {', '.join(names)}. True: add it to the master CV. Not sure: take it out" if names else "")
+        lines = ground.new_lines(content, approved or [], master_text)
+        lost = [one["line"][:60] for one in lines if one["nearest"] is None]
+        add("sources", "warn" if lost else "pass", f"no line of the master CV comes close to: {'; '.join(lost)}" if lost else "")
     if like:
         add_likeness_checks(pdf, Path(like), add)
     failed = [item["check"] for item in results if item["result"] == "fail"]
-    return {"pdf": str(pdf), "pages": pages, "ok": not failed, "failed": failed, "checks": results}
+    return {"pdf": str(pdf), "pages": pages, "ok": not failed, "failed": failed, "checks": results, **({"new_lines": lines} if lines else {})}
 
 
 def add_font_checks(pdf, add):
@@ -364,6 +372,26 @@ def column_check(pages):
             for other, (ox0, oy0, ox1, oy1) in enumerate(wide)))
     share = side_by_side / max(total, 1)
     return ("pass" if share <= 0.1 else "fail"), f"{side_by_side} of {total} lines sit beside another wide line"
+
+
+TINY = 5  # points: nobody reads that
+PALE = 40  # of 255: less difference between a word and the paper around it can't be seen
+
+
+def hidden_text_check(pdf, pages):
+    """Words that are in the file and that nobody can see: white on white, or tiny. Employers' systems look for them (about 1 resume in 100 has some, arXiv 2605.28999), and a template can hide text by accident."""
+    unseen, scale = [], 100 / 72
+    with tempfile.TemporaryDirectory() as work:
+        for number, (_, _, lines) in enumerate(pages, 1):
+            run_tool("pdftoppm", "-gray", "-r", "100", "-f", str(number), "-l", str(number), "-singlefile", str(pdf), f"{work}/page")
+            (width, height), pixels = read_pgm(Path(f"{work}/page.pgm"))
+            for _, words in lines:
+                for (x0, y0, x1, y1), word in words:
+                    left, right = max(0, int(x0 * scale)), min(width, int(x1 * scale) + 1)
+                    seen = b"".join(pixels[row * width + left:row * width + right] for row in range(max(0, int(y0 * scale)), min(height, int(y1 * scale) + 1)))
+                    if re.search(r"\w", word) and seen and (y1 - y0 < TINY or max(seen) - min(seen) < PALE):
+                        unseen.append(word)
+    return ("fail" if unseen else "pass"), f"{len(unseen)} words in the file can't be seen on the page: {' '.join(unseen[:12])}" if unseen else ""
 
 
 EDGE = 14  # points, about 5 mm: closer than this, a printer may cut the text

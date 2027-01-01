@@ -13,9 +13,9 @@ SAMPLE = json.loads(resume.SAMPLE_CONTENT.read_text())
 HAS_POPPLER = all(shutil.which(tool) for tool in ("pdftotext", "pdfinfo", "pdffonts", "pdftoppm"))
 
 
-def minimal_pdf(path, lines):
+def minimal_pdf(path, lines, paint=""):
     """A one-page Letter PDF that shows `lines` in Helvetica, not embedded (a standard font)."""
-    stream = "BT /F1 10 Tf 50 740 Td 14 TL " + " ".join(f"({line}) '" for line in lines) + " ET"
+    stream = paint + "BT /F1 10 Tf 50 740 Td 14 TL " + " ".join(f"({line}) '" for line in lines) + " ET"
     objects = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
                "/Resources << /Font << /F1 5 0 R >> >> >>",
@@ -245,6 +245,14 @@ class CheckPdfTests(unittest.TestCase):
             for name in ("text layer", "contact details", "section headings", "dates", "keywords", "pages",
                          "reading order", "broken characters"):
                 self.assertEqual(results[name], "pass", name)
+
+    def test_words_nobody_can_see_are_found(self):
+        with tempfile.TemporaryDirectory() as work:
+            pdf = Path(work) / "r.pdf"
+            minimal_pdf(pdf, ["Asha Verma", "Experience"])
+            self.assertEqual(resume.hidden_text_check(pdf, resume.layout_pages(pdf))[0], "pass")
+            minimal_pdf(pdf, ["python kubernetes"], paint="1 g ")  # white on white
+            self.assertEqual(resume.hidden_text_check(pdf, resume.layout_pages(pdf))[0], "fail")
 
     def test_a_pdf_looks_the_same_as_itself(self):
         with tempfile.TemporaryDirectory() as work:

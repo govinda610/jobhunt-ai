@@ -3,7 +3,7 @@
 
 from pathlib import Path
 
-from jh import cdp, db, prefs, resume, synonyms
+from jh import cdp, db, ground, prefs, resume, synonyms
 from jh.cmd_tools import print_and_exit
 from jh.shared import UsageError, home_from
 
@@ -56,7 +56,7 @@ def cmd_check(args):
     master = home / "profile" / "master_cv.md" if home else None
     master_text = master.read_text() if master and master.exists() and not args.no_facts else None
     result = resume.check(args.pdf, content=content, keywords=keywords, groups=groups, like=args.like,
-                          max_pages=args.max_pages, master_text=master_text)
+                          max_pages=args.max_pages, master_text=master_text, approved=ground.approved_resumes(home) if home else None)
     if not result["ok"]:
         print_and_exit(result, args.json, code=2)
     return result
