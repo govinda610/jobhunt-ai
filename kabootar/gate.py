@@ -12,6 +12,9 @@ import sys
 from kabootar import ledger, store
 
 
+FROM_THE_SAFE = ("leaving", "left")  # a bot could teach the door wrong things with made-up requests
+
+
 def peer_user(link):
     """The account name of the process at the other end of a Unix socket."""
     if sys.platform == "linux":
@@ -30,6 +33,8 @@ class Ask(socketserver.StreamRequestHandler):
             if person is None:
                 return self.answer({"refused": "this account has no person in Kabootar"})
             asked = json.loads(self.rfile.readline(2_000_000))
+            if asked["op"] in FROM_THE_SAFE and not self.server.only and not peer_user(self.request).endswith("-safe"):
+                return self.answer({"refused": "only their safe may ask that"})
             self.answer({"result": self.server.act(person["id"], asked.pop("op"), asked)})
         except ledger.act.remote.GateError as error:
             self.answer({"refused": str(error)})

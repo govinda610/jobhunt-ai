@@ -52,8 +52,9 @@ A durable career agent per person, hosted on Pots (pi-durable-bot). This repo ho
   ask it for four things (`FOR_THE_BOT`): `gws` read commands (`mailbox.MAY`), a code for a job site, a printed page, its backup into Drive. Never add one that sends or changes something, and never put a login,
   a person's token or a browser port into the bot's account again: there it can be read by anything the bot runs. Mail functions without access are in `jh/mailcodes.py`.
 - **Nothing outward by a model's word alone** (after 2026-12-29, when a message went to the wrong person): LinkedIn messages are sent only by `kabootar/carry.py`, which compares the name and the profile on top of the open
-  thread right before Send. The server's browser asks the service before every Submit, Send, Post or Connect (`KABOOTAR_RELAY=1`, `hub.covers`: a started yes, and for an application its own site), and `BROWSER_OFF_LIMITS` there
-  refuses LinkedIn's Send and every password reset. A yes nobody acts on is chased (`hub.late`); `jh act done` needs `--seen`.
+  thread right before Send; when it loses its way (`carry.Lost`), the bot may do that one by hand. Whatever the bot's tabs want to send is held in Chrome and decided in `kabootar/door.py` and `hub.leaving` (`BROWSER_DOOR` on the server):
+  by what the request does, never by what a button is called. Don't add lists of words there; a model may spare the person a question, only the person's started yes lets something outward go, and it must match what was approved. `hub.covers` is the
+  old way, for a browser server without a door. `BROWSER_OFF_LIMITS` refuses every password reset. A yes nobody acts on is chased (`hub.late`); `jh act done` needs `--seen`.
 - The person's brake: `hold` in the browser server refuses every step of every agent at once (`site` with `act: hold`; "Stop" and "Take control" in the app). Keep it reachable from every page.
 - Telegram: only `kabootar/telegram.py` sends requests, each with its own buttons, and every tap must get an answer. Links the bot writes as `(#/page)` are given their address there.
 - Tests never use the real workspace: `tests/test_kabootar.py` drops every `JH_*` and `KABOOTAR_*` of whoever runs it. Keep it that way in new test files.

@@ -33,3 +33,14 @@
   #driver .row .btn { flex: 1 1 auto; }
 }
 @media (prefers-reduced-motion: reduce) { .there, .ticks i { transition: none; } }
+
+/* a step held at the door: above everything, until it is answered */
+.held { flex: 1; min-width: 0; padding: 12px 0 12px; }
+.held p { margin: 2px 0 8px; }
+.held details { margin: 0 0 10px; }
+.held summary { min-height: 32px; cursor: pointer; }
+.held dl { display: grid; grid-template-columns: minmax(80px, auto) 1fr; gap: 4px 12px; max-height: 30vh; overflow: auto; margin: 6px 0; overflow-wrap: anywhere; }
+.held dt { opacity: 0.7; }
+.held dd { margin: 0; }
+.held .row { display: flex; flex-wrap: wrap; gap: 8px; }
+#live:has(.held) { align-items: stretch; padding: 2px 16px; border-radius: 20px; top: auto; bottom: calc(env(safe-area-inset-bottom) + 84px); }

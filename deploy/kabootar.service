@@ -7,6 +7,7 @@ Wants=network-online.target
 [Service]
 User=kabootar
 EnvironmentFile=/etc/kabootar/env
+LoadCredential=models:/etc/kabootar/models/auth.json
 WorkingDirectory=/opt/kabootar/app
 ExecStart=/usr/bin/python3 -u -m kabootar serve
 StateDirectory=kabootar

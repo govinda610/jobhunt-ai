@@ -36,6 +36,7 @@ NAMES = {"connect": "Connection request", "email_send": "Email", "apply": "Job a
 DOLLAR = re.compile(r"(`[^`\n]*`|```.*?```)|(?<!\\)\$", re.DOTALL)  # Telegram reads "$30 to $50" as a formula, except in code
 IST = timezone(timedelta(hours=5, minutes=30))
 ARRIVED = threading.Condition()
+DOOR = re.compile(r"door:(\d+):([yn])")
 
 
 class TelegramError(Exception):
@@ -115,6 +116,9 @@ class Telegram:
             if text:
                 self.call("sendMessage", chat_id=sender["id"], text="I carry letters for people who were invited. If that's you, open the app and pick Connect Telegram.")
             return
+        held = DOOR.fullmatch(tap.get("data") or "") if tap else None
+        if held:
+            return self.tapped_door(link["person"], tap, int(held[1]), held[2] == "y")
         mine = MINE.fullmatch(tap.get("data") or "") if tap else None
         if mine:
             return self.tapped(link["person"], tap, int(mine[1]), mine[2])
@@ -176,6 +180,28 @@ class Telegram:
                       str(chat), data["person"], sender.get("username") or sender.get("first_name"), time.time())
             self.call("sendMessage", chat_id=chat, text="Connected. When something needs your yes, I'll bring it here too.")
             return self.hub.telegram_linked(data["person"], chat)
+
+    def ask_door(self, person, number, shown):
+        """A step in the browser nobody can read was held: may it leave?"""
+        chat = self.chat(person)
+        if not chat:
+            return
+        text = f"<b>May I send this to {html.escape(shown['site'] or 'this site')}?</b>\nI can't tell what this step does, so I held it back. Nothing has left.\n\nI did: {html.escape(shown['did'] or 'a step on the page')}"
+        sent = self.call("sendMessage", chat_id=chat, text=text, parse_mode="HTML", disable_notification=not self.rings(person), reply_markup={"inline_keyboard": [
+            [{"text": "Let it through", "callback_data": f"door:{number}:y"}, {"text": "No", "callback_data": f"door:{number}:n"}], [{"text": "See what it carries", "web_app": {"url": f"{self.url}/tg/browser"}}]]})
+        store.put_meta(f"door-message:{number}", str(sent["message_id"]))
+
+    def tapped_door(self, person, tap, number, allow):
+        """Only a tap on our own question counts: a bot could put the same answer behind a button of its own."""
+        if store.get_meta(f"door-message:{number}") != str(tap["message"]["message_id"]):
+            return self.quietly("answerCallbackQuery", callback_query_id=tap["id"], text="That isn't my question. Look in the app.", show_alert=True)
+        try:
+            self.hub.door_answer(person, number, allow)
+            became = "You let it through. I do that step again." if allow else "Held back."
+        except ledger.Refused as error:
+            became = str(error).capitalize() + "."
+        self.quietly("answerCallbackQuery", callback_query_id=tap["id"])
+        self.quietly("editMessageText", chat_id=tap["from"]["id"], message_id=tap["message"]["message_id"], text=f"{tap['message'].get('text', '')}\n\n{became}")
 
     def tapped(self, person, tap, event_id, letter):
         """Every tap gets an answer they can see: the message changes, or a note says why it didn't count."""

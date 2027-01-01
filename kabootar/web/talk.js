@@ -59,6 +59,7 @@ function heard(news) {
     working: news.chats || [],
     doing: news.doing || "",
     browser: news.browser || null,
+    door: news.door || [],
     behind: !!news.more, // more was said meanwhile than one answer carries
   });
   for (const line of news.said || []) add(line, Talk.heardOnce);

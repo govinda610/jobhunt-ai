@@ -100,6 +100,36 @@ def watch_browser():
         time.sleep(2)
 
 
+def watch_door():
+    """What the agent's tabs want to send is held in the browser until it is answered here (kabootar/door.py decides)."""
+    while True:
+        try:
+            with ws("/ui/api/door?wait=20", timeout=40) as answer:
+                found = json.load(answer)
+            for asked in found["questions"]:
+                threading.Thread(target=answer_door, args=(asked,), daemon=True).start()
+            if found["news"]:
+                threading.Thread(target=remote.call, args=("left",), kwargs={"news": found["news"]}, daemon=True).start()
+            if not found["up"] and not found["questions"]:
+                time.sleep(2)
+        except (OSError, ValueError) as error:
+            print(f"door: {error}", flush=True)
+            time.sleep(5)
+
+
+def answer_door(asked):
+    try:
+        said = remote.call("leaving", asked=asked)
+    except (remote.GateError, LookupError) as error:
+        said = {"allow": False, "why": str(error)}
+    page = f"{asked['method']} {asked['url'][:120]}"
+    print(f"door: {page}: {'out' if said['allow'] else 'held'} {said.get('why', '')[:160]}", flush=True)
+    try:
+        ws("/ui/api/door", {"id": asked["id"], **said}).close()
+    except OSError as error:
+        print(f"door: {page}: {error}", flush=True)
+
+
 # ---------------------------------------------------------------- the person in their browser
 
 def hand_over(on):
@@ -240,7 +270,7 @@ def carry_out(asked):
                     picture = {"picture": base64.b64encode(tab.picture()).decode()}
                 except (OSError, RuntimeError):
                     pass
-            return {"problem": str(error)[:400], **picture}
+            return {"problem": str(error)[:400], "lost": isinstance(error, carry.Lost), **picture}
         finally:
             if tab and started:
                 time.sleep(4)  # whoever watches sees it land
@@ -311,6 +341,7 @@ def main():
         WATCH = Watch(os.environ["JH_CHROME_CDP"], about=lambda: cached("driving", 0.6, driving), show=lambda tab: tell_browser({"type": "tab", "id": tab}), start=tell_browser)
     if os.environ.get("KABOOTAR_RELAY") == "1":
         threading.Thread(target=watch_browser, daemon=True).start()
+        threading.Thread(target=watch_door, daemon=True).start()
     friends = (os.environ.get("KABOOTAR_USER", "kabootar"), os.environ["KABOOTAR_BOT_USER"])
     print(f"safe for {friends[1]}", flush=True)
     local.Server(os.environ["KABOOTAR_SAFE"], Answer, friends).serve_forever()

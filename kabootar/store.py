@@ -85,6 +85,14 @@ CREATE TABLE IF NOT EXISTS telegram_updates (person TEXT NOT NULL, id INTEGER NO
 CREATE TABLE IF NOT EXISTS telegram_asks (  -- the message that shows a request; event 0 is the "more are waiting" one
     person TEXT NOT NULL, event INTEGER NOT NULL, message INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY (person, event)
 );
+CREATE TABLE IF NOT EXISTS door (     -- what a request of this make does (kabootar/door.py), so it is judged once
+    make TEXT PRIMARY KEY, verdict TEXT NOT NULL, what TEXT NOT NULL, why TEXT NOT NULL, at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS door_asks (-- a request nobody here could read: the person says whether it may leave
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    person TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    at REAL NOT NULL, make TEXT NOT NULL, shown TEXT NOT NULL, state TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
 

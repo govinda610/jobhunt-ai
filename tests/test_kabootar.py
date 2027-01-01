@@ -34,7 +34,7 @@ os.environ.update(HOME=str(TOP), JH_HOME=str(TOP / "nowhere"), KABOOTAR_HOME=str
 from jh import act, prefs, remote  # noqa: E402
 from jh.shared import UsageError, open_db  # noqa: E402
 from kabootar import hub as hubs  # noqa: E402
-from kabootar import carry, ledger, push, safe, signin, store, telegram, web, words, workspace  # noqa: E402
+from kabootar import carry, door, ledger, push, safe, signin, store, telegram, web, words, workspace  # noqa: E402
 from kabootar.gate import Gate  # noqa: E402
 
 ME = getpass.getuser()
@@ -852,6 +852,34 @@ class TelegramTests(Base):
         self.assertIn("ran out of time", self.said())
         self.tap("jh:4040:a", 5)
         self.assertIn("don't have that one", self.said())
+
+    def held_step(self, make):
+        """A step in the browser that was held because nobody could tell what it does."""
+        shown = {"site": "jobs.acme.test", "title": "Apply", "did": 'click button "Go"', "where": "POST https://jobs.acme.test/x", "why": "", "carries": []}
+        store.run("INSERT INTO door_asks (person, at, make, shown, state) VALUES ('asker', ?, ?, ?, 'open')", time.time(), make, json.dumps(shown))
+        number = store.one("SELECT MAX(id) AS id FROM door_asks")["id"]
+        self.hub.telegram.ask_door("asker", number, shown)
+        return number, int(store.get_meta(f"door-message:{number}"))
+
+    def door_state(self, number):
+        return store.one("SELECT state FROM door_asks WHERE id = ?", number)["state"]
+
+    def test_a_held_step_is_let_through_by_a_tap_on_our_own_question(self):
+        self.connect_telegram()
+        number, shown = self.held_step("make-one")
+        self.assertIn("May I send this to jobs.acme.test?", FakeTelegram.calls[-1][1]["text"])
+        self.tap(f"door:{number}:y", shown + 900)  # a button the bot made itself
+        self.assertIn("isn't my question", self.said())
+        self.assertEqual(self.door_state(number), "open")
+        self.tap(f"door:{number}:y", shown, chat=STRANGER)
+        self.assertEqual(self.door_state(number), "open")
+        self.tap(f"door:{number}:y", shown)
+        self.assertEqual(self.door_state(number), "yes")
+        self.assertTrue(door.has_leave("asker", "make-one"))
+        number, shown = self.held_step("make-two")
+        self.tap(f"door:{number}:n", shown)
+        self.assertEqual(self.door_state(number), "no")
+        self.assertFalse(door.has_leave("asker", "make-two"))
 
     def test_the_bots_links_open_the_app(self):
         token = self.connect_telegram()

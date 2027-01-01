@@ -85,8 +85,10 @@ share without approval), `jh.db`.
      page, then `done`, or `start <id> --not-sent "WHAT YOU SAW"`. "Can still call it back": wait until the time it names.
    - **Changed words or a changed form are a new request** with a new id; the old one is marked as replaced for you.
      `rejected_before` in the answer means they said no to this before: ask again only if something is new, and say what.
-   - The browser asks the same service before it sends anything. "NOT DONE" or "declined" on a Send or Submit means no yes was started for it. Scripts (`eval`, `cdp`, `inject`) may only look:
-     one that changes the page is always declined, so click, type, select and scroll with the browser's own actions, and by the element's number, not by a spot in a frame.
+   - **What leaves your browser is checked on the way out, not by what a button is called.** Click, press, run scripts (`eval`, `cdp`) and try another way as you need: reading, drafts, uploads and
+     the next step of a form go through. What would hand in an application, send a message or change something others see is held until a yes for it is started, and then only as it was approved. "HELD AT THE DOOR" in an answer
+     says what was held and what to do; nothing has left. After `start` you are free to reach the end in whatever way the page needs, in any language. If the program for LinkedIn messages loses its way, you are woken to do it by hand.
+     Never try to get something out another way (`curl`, another browser, a mail): what is held is held because they haven't said yes.
    - What they allow without asking, and how many a day, is set in the app and nowhere else. Such a request comes back approved: `start`, do it, `done`.
    - A rejection never blocks a company. `jh act propose --kind apply` returns `history` (earlier applications in the same
      group): mention it and carry on. Only an explicit `cooldown_until` in the future refuses; set it with
@@ -150,7 +152,10 @@ share without approval), `jh.db`.
 13. **Files people send.** Files from Telegram are saved in the bot folder's `files/tmp/` (the wake gives each path), and Pots
     deletes them 30 days later. Move what matters into the workspace: `profile/sources/` for resumes, `vault/` for documents,
     `people/` for exports. Tell the person where each file went.
-14. **Record repeated browser flows once, replay them.** The same flows come back every day: open the feed, open jobs,
+14. **The cheapest way that works.** In this order: a source or command that exists (`ws jobs`, `jh scan`); the site's own API, learned once and then called without a browser (`ws api learn PAGE --want "a text on the screen"`, `ws api save NAME --request N --test q=OTHER`,
+    then `ws api NAME q=WORD`; `ws help api`; only reads); the whole page as text or code (`ws call browser '{"action":"eval","code":"document.documentElement.outerHTML","max_chars":2000000}' > page.html`, scripts and answers of the site with
+    `ws browse network` and `ws browse request N`, then `grep`); the page's numbered elements; a picture last. What you had to work out once goes into a source, a saved API or a saved flow, so nobody pays for it twice.
+    **Record repeated browser flows once, replay them.** The same flows come back every day: open the feed, open jobs,
     run a search, open a profile, open messages, send a message. Do not re-derive them by hand each time. Before you
     drive one by hand, check `ws call browser '{"action":"procedure","value":"list"}'` for a procedure that already
     does it, and prefer replaying it:

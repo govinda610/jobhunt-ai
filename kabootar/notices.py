@@ -30,6 +30,10 @@ def settled(person, event):
     store.run("DELETE FROM notices WHERE person = ? AND event = ?", person, event)
 
 
+def settled_tag(person, tag):
+    store.run("DELETE FROM notices WHERE person = ? AND tag = ?", person, tag)
+
+
 def for_device(person, name):
     """What the device `name` (the digest of its push address) has not shown yet, oldest first."""
     device = next((row for row in store.every("SELECT * FROM push WHERE person = ?", person) if digest(row["endpoint"]) == name), None)

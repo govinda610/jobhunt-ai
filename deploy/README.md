@@ -21,7 +21,8 @@ phone / laptop ──https──> nginx ──> kabootar (account: kabootar)    
   (`/var/lib/kabootar-safe/ACCOUNT`), their own key to web-search-mcp and the port of their browser (`/etc/kabootar/safes/ACCOUNT.env`, root only). The app asks it
   for the live browser and to send what was approved. The bot's account gets four answers: `gws` for reading (codes and sign-in links are hidden; `deploy/gws` is the
   client), a sign-in code for a job site (`jh code`), a printed page, and its backup put into Drive. The bot itself works in the browser with an agent token
-  (`setup_cli.py agent-token NAME`), which can't act as the person. `chrome-ports.sh` keeps every other account off the browsers' ports and the screen.
+  (`setup_cli.py agent-token NAME`), which can't act as the person. `BROWSER_DOOR=owner,NAME` in the browser server's `.env` holds what its tabs want to send until the service says yes
+  (`kabootar/door.py`); the models it asks use the key in `/etc/kabootar/models/auth.json`, handed to the service by systemd. `chrome-ports.sh` keeps every other account off the browsers' ports and the screen.
 - **Telegram.** One bot for everyone. The service holds its token; each Pots connects to `127.0.0.1:8791` with a made-up one and sees
   only its own person's messages (`telegram-here.mjs`).
 

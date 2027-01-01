@@ -6,7 +6,7 @@ import json
 import os
 import socket
 
-TIMEOUT = 30
+TIMEOUT = 60  # the door may ask two models first
 
 
 class GateError(Exception):

@@ -46,7 +46,26 @@ const whereBot = () => {
   }
 };
 const doingThere = () => esc(Talk.browser?.doing || `Working on ${whereBot()}`);
+/* a step nobody here can read was held at the door (kabootar/door.py): they say whether it may leave */
+function doorCard() {
+  const held = Talk.door?.[0];
+  if (!held) return "";
+  const rows = [["On", held.site], ["I did", held.did], ["It goes to", held.where], ...held.carries].filter(([, value]) => value);
+  return `<div class="held" role="alertdialog" aria-label="May this leave your browser?"><b>May I send this to ${esc(held.site)}?</b>
+    <p>I can't tell what this step does, so I held it back. Nothing has left.</p>
+    <details><summary>What it carries</summary><dl>${rows.map(([name, value]) => `<dt>${esc(name)}</dt><dd>${esc(value)}</dd>`).join("")}</dl></details>
+    <div class="row"><button class="btn go" data-drive="letout" data-id="${held.id}">Let it through</button><button class="btn" data-drive="keepin" data-id="${held.id}">No</button><button class="btn bare" data-drive="letalways" data-id="${held.id}">It's harmless, always let it</button></div></div>`;
+}
+const answerDoor = async (id, allow, always) => {
+  await api("door", { id: +id, allow, always });
+  Talk.door = Talk.door.filter((one) => one.id !== +id);
+  (paintDriver(), paintLive());
+  toast(allow ? "I'll do that step again." : "Held back.");
+};
 function driver() {
+  return doorCard() || whoDrives();
+}
+function whoDrives() {
   const strip = runStrip();
   if (strip) return strip;
   if (Talk.browser?.held)
@@ -75,6 +94,9 @@ async function holdBrowser(on) {
   paintDriver();
 }
 const DRIVE = {
+  letout: ({ id }) => answerDoor(id, true),
+  letalways: ({ id }) => answerDoor(id, true, true),
+  keepin: ({ id }) => answerDoor(id, false),
   async take() {
     await holdBrowser(true);
     if (!location.hash.startsWith("#/browser") && !$(".screen")) go("#/browser");
@@ -97,7 +119,7 @@ document.addEventListener("click", (e) => {
   const button = e.target.closest("[data-drive]");
   if (!button) return;
   button.disabled = true;
-  Promise.resolve(DRIVE[button.dataset.drive]())
+  Promise.resolve(DRIVE[button.dataset.drive](button.dataset))
     .catch((error) => toast(error.message))
     .finally(() => (button.disabled = false));
 });
@@ -112,15 +134,17 @@ function paintLive() {
   let bar = $("#live");
   if (!bar) document.body.append((bar = Object.assign(document.createElement("div"), { id: "live", role: "status" })));
   const held = Talk.browser?.held,
-    on = (held || botBrowses()) && !$(".screen") && !$(".msg.run"),
+    asks = !$(".screen") && doorCard(),
+    on = !!asks || ((held || botBrowses()) && !$(".screen") && !$(".msg.run")),
     form = on && !held && openForm(),
     words = !on
       ? ""
-      : ["asks", "ready", "next"].includes(form?.state)
-        ? `<span>${esc(cut(form.app.job?.company || nameOf(form.app), 24))}: ${form.state === "asks" ? `needs ${plural(form.lacks.length, "answer")}` : form.state === "ready" ? "filled in" : "one page is done"}</span><a class="btn go" href="#/chat/${Browse.chat || HOME}">${form.state === "asks" ? "Answer" : "Look"}</a>`
-        : held
-          ? '<span>You have the browser</span><a class="btn" href="#/browser">Open it</a><button class="btn go" data-drive="back">Hand it back</button>'
-          : `<i class="dot"></i><span>${SMALL() && !Talk.browser.doing ? esc(whereBot()) : doingThere()}</span><a class="btn" href="#/browser">Watch</a><button class="btn" data-drive="take">Stop</button>`;
+      : asks ||
+        (["asks", "ready", "next"].includes(form?.state)
+          ? `<span>${esc(cut(form.app.job?.company || nameOf(form.app), 24))}: ${form.state === "asks" ? `needs ${plural(form.lacks.length, "answer")}` : form.state === "ready" ? "filled in" : "one page is done"}</span><a class="btn go" href="#/chat/${Browse.chat || HOME}">${form.state === "asks" ? "Answer" : "Look"}</a>`
+          : held
+            ? '<span>You have the browser</span><a class="btn" href="#/browser">Open it</a><button class="btn go" data-drive="back">Hand it back</button>'
+            : `<i class="dot"></i><span>${SMALL() && !Talk.browser.doing ? esc(whereBot()) : doingThere()}</span><a class="btn" href="#/browser">Watch</a><button class="btn" data-drive="take">Stop</button>`);
   if (bar._html !== words) bar.innerHTML = bar._html = words;
   document.body.classList.toggle("live", on);
   document.body.style.setProperty("--bar", on ? `${parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bar")) + 58}px` : "");

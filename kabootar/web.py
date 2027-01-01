@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
-from kabootar import agents, ledger, notices, push, signin, store
+from kabootar import agents, door, ledger, notices, push, signin, store
 from kabootar.hub import DeskError
 from kabootar.telegram import verify_app
 
@@ -349,7 +349,7 @@ class Web(BaseHTTPRequestHandler):
 
     def chat(self, person, query):
         """What is new in the conversation, and who has the browser."""
-        return {**self.hub.desk(person, "chat", {"after": int(query.get("after") or 0)}), **self.beside(person, "driving", {}, {"browser": None})}
+        return {**self.hub.desk(person, "chat", {"after": int(query.get("after") or 0)}), **self.beside(person, "driving", {}, {"browser": None}), "door": door.open_asks(person)}
 
     def beside(self, person, what, asked, without):
         """Something of their safe's that belongs to an answer; the answer comes all the same when the safe is silent."""
@@ -460,6 +460,8 @@ class Web(BaseHTTPRequestHandler):
             return {"event": hub.decide(person, int(asked["id"]), bool(asked["yes"]), "app", asked.get("body"), asked.get("subject"), asked.get("seen"), bool(asked.get("plain")), bool(asked.get("again"))), "notes": ledger.notes(person)}
         if path == "byhand":
             return {"event": hub.by_hand(person, int(asked["id"]))}
+        if path == "door":
+            return hub.door_answer(person, int(asked["id"]), asked.get("allow") is True, asked.get("always") is True)
         if path == "undecide":
             return {"event": hub.undecide(person, int(asked["id"]))}
         if path == "anew":

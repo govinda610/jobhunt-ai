@@ -31,6 +31,8 @@ Nobody asked for these; the person sees them in Approve, ready to send, and says
    one, so a repeat is harmless. Use the returned `id` as APP_ID from here on.
 3. **Prepare the files** with the tailor skill: `out/<application>/resume.pdf` and the answers. Check with
    `jh claims` first.
+   **Unless the person is there and asked you to fill it in, steps 4 and 5 are reading only:** type nothing into the form and attach nothing (some sites keep every letter and mail "finish your application"). Read all its questions with
+   their options (`ws browse state`, or a script over the page's own code), write the answers into the file of step 6, and close the tab. The form is filled in while they watch, or after their yes.
 4. **Open the form.** `ws browse open "APPLY_URL"`, then `ws browse state` for the numbered elements. Wait a few
    seconds between page actions. A login wall, or a portal that wants an account first (Workday and others): sign
    in or make the account yourself (signin skill). If a
@@ -58,7 +60,7 @@ Nobody asked for these; the person sees them in Approve, ready to send, and says
    (`search.comp_floor_remote` for a fully remote job: going to an office means moving, which costs them). A job abroad: nothing below the
    `pay` that `jh worth CITY --json` gives for its city, in that currency: it leaves them the same savings and the same life as their lowest pay at home.
 6. **Stop before submit.** Do not click the submit button yet. Take the archive set:
-   - `ws browse shot --full` saves a screenshot; move it to `out/<application>/form-before-submit.png`.
+   - Filled in: `ws browse shot --full` saves a screenshot; move it to `out/<application>/form-before-submit.png`.
    - Save the posting: `ws jobs --url "URL" --follow > out/<application>/posting.md`.
    - Save the filled form as `out/<application>/answers.json`. The person reads and corrects it in the app, field by field:
      `{"url": "APPLY_URL", "template": "TEMPLATE_ID", "resume": "out/<application>/resume.json", "letter": "out/<application>/letter.md",
@@ -86,7 +88,8 @@ Nobody asked for these; the person sees them in Approve, ready to send, and says
     whole resume since you filled the form. So always **take the file you attached before out of the form first** (its Remove or x button, or attach over it), then read
     the page: exactly one resume, with the new file's name and size. A form that keeps the old file: reload it and fill it again. Check that their SHA-256 is `resume_sha256`; a field that cannot hold its approved value, or a form that changed, stops here: tell the person
     and propose again. Then
-    `ws browse state` to find the submit button, `ws browse click REF`. Read the confirmation with
+    send it off: the button may be called anything, or have no name. A way that doesn't work is no reason to stop: try the element, its place on the page, the form by script, look at the picture and at what the page says is missing. What
+    leaves is compared with the approved answers; "HELD AT THE DOOR" says which one differs. Read the confirmation with
     `ws browse read`. Save it: `ws browse shot` to `out/<application>/submitted.png`, and write the confirmation text
     (or the reference number) to `out/<application>/confirmation.txt`.
 11. **Record.** `jh act done EVENT_ID --seen "the thank-you page: Application received, REF" --shot out/<application>/submitted.png` (the person reads and sees that; it marks the application as applied, sent by you), then `jh app note APP_ID "portal confirmation: REF"`, then
@@ -99,8 +102,7 @@ step waits: `ask` (default) waits for them; `auto` is already approved when prop
 How many a day is set in the app. The database refuses a second application to the same job. An explicit company
 `cooldown_until` in the future blocks `apply`, and no approval overrides it. A rejection sets no cooldown.
 
-The submit click waits for the person's yes, then the bot presses it itself. If `ws browse click` refuses the submit,
-that is the gate working: report it, do not retry with `--force`, and do not work around it. A code or human check at submit:
+Handing it in waits for the person's yes, then the bot does it itself. "HELD AT THE DOOR" before the yes is the check working: propose the application, and don't look for another way out. A code or human check at submit:
 the signin skill.
 
 ## Output

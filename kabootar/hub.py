@@ -16,7 +16,7 @@ from urllib.parse import quote, urlsplit
 from jh import audit
 from jh.safe import Line
 from jh.timeutil import iso, parse, utc_now
-from kabootar import carry, ledger, notices, push, store
+from kabootar import carry, door, ledger, notices, push, store
 from kabootar.signin import Codes
 from kabootar.telegram import IST, clock, describe, expired, title, verb
 
@@ -53,6 +53,7 @@ class Hub:
         self.active = {}  # person -> when a device of theirs last asked for anything
         self.here = {}  # person -> when a device last showed them the conversation
         self.carrying = set()  # (person, request) that their safe is sending right now
+        self.letting = {}  # requests let out of the agent's browser whose end is still to be heard: question -> what it was
 
     # ------------------------------------------------------------ the person's desk and safe
 
@@ -106,12 +107,16 @@ class Hub:
             return self.said(person, str(fields["text"]), str(fields.get("chat") or "home"))
         if op == "covers":
             return self.covers(person, fields["what"])
+        if op == "leaving":
+            return self.leaving(person, fields["asked"])
+        if op == "left":
+            return self.left(person, fields["news"])
         if op == "signing_in":  # their safe gave the bot a code for a site nobody has listed
             site = str(fields["site"])[:80]
             return self.notify(person, f"I'm signing in to {site}", "They mailed you a code and I read it. If this surprises you, open the browser and press Stop.", "#/chat/home", f"signin-{site}")
         if op not in ledger.ASKED_BY_BOT:
             raise ledger.Refused(f"a bot cannot do {op!r}")
-        if op == "start" and goes_by(ledger.get(person, int(fields["id"]))) and (person, int(fields["id"])) not in self.carrying:
+        if op == "start" and goes_by(ledger.get(person, int(fields["id"]))) and (person, int(fields["id"])) not in self.carrying and not self.by_the_bot(person, int(fields["id"])):
             raise ledger.Refused("mails and LinkedIn messages go out by themselves after the yes, never by you")
         result = getattr(ledger, op)(person, **fields)
         if op == "propose":
@@ -146,6 +151,107 @@ class Hub:
                 return {"allow": False}
         under_way = [event for event in ledger.list(person, state="approved")["events"] if event["started_at"] and not goes_by(event)]
         return {"allow": any(belongs(event, site) for event in under_way)}
+
+    # ------------------------------------------------------------ the door of the agent's browser (kabootar/door.py)
+
+    def leaving(self, person, asked):
+        """May this request leave the agent's browser? {"allow", "why", "final": tell me what the site answered, "watch": look at the page afterwards}."""
+        said = door.judge({**asked, "body": "", "values": []} if asked["by_hand"] else asked)
+        asked["make"] = door.make(asked)
+        sites = [urlsplit(address).hostname or "" for address in (asked["page"]["url"], asked["url"])]
+        linkedin = sites[0].endswith("linkedin.com")
+        if asked["by_hand"]:
+            return self.pressed(person, asked, said, sites)
+        if said["verdict"] == "pass":
+            if said["what"] not in door.PLAIN:
+                self.letting[asked["id"]] = {"person": person, "asked": asked}
+            return {"allow": True, "watch": said["what"] not in door.PLAIN}
+        mine = [event for event in door.under_way(person) if any(belongs(event, site) for site in sites)]
+        problem = ""
+        for event in mine:
+            if event["kind"] == "apply":
+                if said["what"] in ("message", "connection"):
+                    continue
+                other = door.differs(event, asked)
+                problem = other and (f"What is in the form is not what they said yes to in request {event['id']}: {'; '.join(other)}. Put it right (`jh act get {event['id']} --json` has the approved answers) and hand it in again. "
+                                     "If the form can't take the approved answer, tell them, and propose it anew.")
+            elif linkedin and event["kind"] == "connect":
+                if said["what"] not in ("connection", "other"):
+                    continue
+                problem = door.wrong_invite(event, asked)
+            elif linkedin and goes_by(event) == "linkedin":
+                if said["what"] not in ("message", "other"):
+                    continue
+                problem = door.wrong_message(event, asked)
+            elif event["body"] and door.small(event["body"])[:300] not in door.small(asked["body"]):
+                continue
+            if not problem:
+                self.letting[asked["id"]] = {"person": person, "asked": asked, "event": event["id"]}
+                return {"allow": True, "final": True}
+            return {"allow": False, "why": problem}
+        if door.has_leave(person, asked["make"]):
+            self.letting[asked["id"]] = {"person": person, "asked": asked}
+            return {"allow": True, "final": True}
+        if said["verdict"] == "stop":
+            return {"allow": False, "why": f"It would do something others see ({said['why']}), and no request of theirs that is under way covers it. Is there a yes for it? `jh act start ID`, then do this step again. Is there none? `jh act propose`, and do other "
+                                           "work meanwhile. Filled in by them or for them to send: say it is ready."}
+        number, new = door.ask_person(person, asked, said)
+        if new:
+            self.notify(person, f"May I send this to {sites[0]}?", "I can't tell what this step does, so I stopped. Have a look and let it through, or not.", "#/chat/home", f"door-{number}")
+            self.in_telegram("ask_door", person, number, door.open_asks(person)[0])
+        return {"allow": False, "why": "Nobody here can tell what this step does, so the person has been asked in the app. You hear their answer; don't try it again before that."}
+
+    def pressed(self, person, asked, said, sites):
+        """They pressed it themselves. Was it the last step of an application the bot prepared, it is written down once the site took it."""
+        if said["verdict"] == "stop" and said["what"] in ("application", "other"):
+            event = next((event for state in ("approved", "proposed") for event in ledger.list(person, state=state)["events"] if event["kind"] == "apply" and any(belongs(event, site) for site in sites)), None)
+            if event:
+                self.letting[asked["id"]] = {"person": person, "asked": asked, "event": event["id"], "hand": True}
+        return {"allow": True}
+
+    def left(self, person, news):
+        """What the site answered to something that was let out, and what its page says after a step that was no last one, as far as anybody could tell."""
+        for one in news:
+            what = self.letting.pop(one["id"], None)
+            if what is None or what["person"] != person:
+                continue
+            asked, site = what["asked"], urlsplit(what["asked"]["url"]).hostname
+            if "after" in one:
+                if not (door.says_sent(one["after"]) and not door.under_way(person)):
+                    continue
+                door.remember(asked["make"], "stop", "application", "after this step the page said it was sent")
+                self.safe(person, "site", {"act": "hold", "on": True})
+                self.notify(person, "Something may have gone out without your yes", f"After a step on {site} the page says it was sent. I have stopped the browser. Please look.", "#/browser", "door-alarm")
+                self.desk(person, "wake", {"id": f"door-{one['id']}", "note": f"[Kabootar app] After your step on {site} the page says something was sent, and there was no yes for it. The browser is stopped and the person knows. Tell them in plain words what you did and what the page says."})
+                continue
+            taken = 200 <= one["status"] < 400
+            if what.get("hand"):
+                if taken:
+                    self.by_hand(person, what["event"])
+                    self.notify(person, "You sent it yourself", f"{site} took your application. I've written it down; if that's wrong, take it back on its page.", f"#/approve/{what['event']}", f"ask-{what['event']}")
+            elif what.get("event"):
+                store.put_meta(f"gone:{person}:{what['event']}", json.dumps({"at": iso(utc_now()), "site": site, "status": one["status"]}))
+        return {}
+
+    def door_answer(self, person, number, allow, always=False):
+        """The person says whether a request nobody could read may go. The bot does the step again: what was held is gone."""
+        row = store.one("SELECT * FROM door_asks WHERE id = ? AND person = ? AND state = 'open'", number, person)
+        if row is None:
+            raise ledger.Refused("that one is over already")
+        store.run("UPDATE door_asks SET state = ? WHERE id = ?", "yes" if allow else "no", number)
+        if allow:
+            door.let_once(person, row["make"])
+            if always:
+                door.remember(row["make"], "pass", "draft", "the person said it is harmless")
+        shown = json.loads(row["shown"])
+        notices.settled_tag(person, f"door-{number}")
+        self.desk(person, "wake", {"id": f"door-answer-{number}", "note": f"[Kabootar app] Your step on {shown['site']} ({shown['did'] or shown['where']}) was held, and the person says: " + (
+            "let it through. Do that same step once more now, then go on." if allow else "no. Leave it, and ask them in one line what they want instead, if that isn't clear.")})
+        return {}
+
+    def by_the_bot(self, person, event_id):
+        """A message our program could not put into LinkedIn's page: for two hours the bot may do it in its own tab. The door compares the person and the words."""
+        return time.time() < float(store.get_meta(f"bot-hand:{person}:{event_id}") or 0)
 
     def in_telegram(self, what, *args, **more):
         """Telegram is a second window on the ledger: if it is down, nothing else stops."""
@@ -382,6 +488,13 @@ class Hub:
         if started:
             self.stuck(person, event, f"I sent your {'mail' if how == 'mail' else 'message'} to {who}, but I can't see that it arrived ({answer.get('problem') or 'you took the browser'}). Please have a look yourself.",
                        f"look, read only, whether it is {'in the sent folder' if how == 'mail' else 'in the thread'}, and close it with `jh act done` or tell the person")
+        elif answer.get("lost") and not store.get_meta(f"bot-hand:{person}:{number}"):
+            store.put_meta(f"bot-hand:{person}:{number}", str(time.time() + 2 * 3600))
+            self.notify(person, f"Sending it by hand: {title(event)}", f"LinkedIn's page looks different from what my program knows, so I do it in the browser. You can watch, and only your words to {who} can leave.", "#/browser", f"ask-{number}")
+            self.desk(person, "wake", {"id": f"bot-hand-{number}", "note": (
+                f"[Kabootar app] Request {number}: the person said yes to this LinkedIn message to {who}, and the sending program can't work LinkedIn's page any more ({answer['problem']}). Do it yourself now: open {carry.way_to(card)} in your tab, look "
+                f"that {who} is on top of the thread, run `jh act start {number} --json`, put exactly the words it returns into the box, send it, and close it with `jh act done {number} --seen \"...\" --shot PICTURE`. Whatever "
+                "way the page needs is fine; what doesn't match the approved person and words is held at the door. Then write into profile/repairs.md what changed on the page (the new selectors), for the program kabootar/carry.py.")})
         else:
             self.stuck(person, event, f"Your {'mail' if how == 'mail' else 'message'} to {who} hasn't gone out: {answer['problem'].rstrip('.')}.",
                        "find out why, read only. Nothing was sent, and you never send it yourself: when the profile was wrong, correct it with `jh contact set`, and it is tried again")
@@ -438,7 +551,7 @@ class Hub:
             store.put_meta(name, str(asked + 1))
             name = f"late-{event['id']}-{event['approved_at']}-{'s' if event['started_at'] else 'w'}{asked}"
             if event["started_at"]:
-                self.desk(person, "wake", {"id": name, "note": late_note(event, round(minutes))})
+                self.desk(person, "wake", {"id": name, "note": late_note(event, round(minutes), json.loads(store.get_meta(f"gone:{person}:{event['id']}") or "null"))})
             else:
                 self.deliver(person, event, name, late_note(event, round(minutes)))
             if asked == 1:
@@ -546,7 +659,10 @@ def yes_note(event):
             f"no child can be in the way, so never put it off with a timer. The app shows them each step, and what you saw. Say something only if it fails, or if they asked to be told.\n\n{plain}")
 
 
-def late_note(event, minutes):
+def late_note(event, minutes, gone=None):
+    if gone:
+        return (f"[Kabootar app] Request {event['id']} ({event['kind']}, {event['target']}) left the browser at {gone['at']} and {gone['site']} answered {gone['status']}. Look at the page whether it confirms it, "
+                f"then `jh act done {event['id']} --seen \"what shows it\" --shot PICTURE`. Never hand it in a second time without having looked.")
     if event["started_at"]:
         return (f"[Kabootar app] Request {event['id']} ({event['kind']}, {event['target']}) was started {minutes} minutes ago and never closed. Look now whether it went out (the thread, the sent folder, the application). "
                 f"It did: `jh act done {event['id']} --seen \"what shows it\" --shot PICTURE`. It did not: `jh act start {event['id']} --not-sent \"what you saw\"`, then send it. You can't: tell them why, in the chat.")

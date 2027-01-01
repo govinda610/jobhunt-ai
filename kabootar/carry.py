@@ -37,6 +37,10 @@ class NotSent(Exception):
     """Stopped before Send: nothing went out."""
 
 
+class Lost(NotSent):
+    """The page isn't built as this program knows it. Nothing is wrong with the person or the words: a model may find the way."""
+
+
 class Stopped(NotSent):
     """By the person, who took the browser over."""
 
@@ -115,7 +119,7 @@ def require_them(seen, name, who=None):
     """Exactly one person on top of the thread, by the approved name, and by the member number found before."""
     names, links = {plain(one) for one in seen["names"]}, {member(link) for link in seen["links"]}
     if len(names) != 1 or len(links) != 1:
-        raise NotSent(f"I can't tell whose thread is open (it says: {', '.join(seen['names']) or 'nobody'})")
+        raise Lost(f"I can't tell whose thread is open (it says: {', '.join(seen['names']) or 'nobody'})")
     if names != {plain(name)}:
         raise NotSent(f"the open thread is with {seen['names'][0]}, not with {name}")
     if who and links != {who}:
@@ -131,7 +135,7 @@ def send(tab, card, body, go, stopped=lambda: False):
     open_thread(tab, name, start)
     seen = tab.until(lambda page: page["box"] and page["names"])
     if not seen["box"]:
-        raise NotSent("LinkedIn shows no box to write in there")
+        raise Lost("LinkedIn shows no box to write in there")
     who = require_them(seen, name)
     if PROFILE.match(card.get("url") or "") and who != member(card["url"]):  # the thread knows them by number, the list by address: LinkedIn itself says whether that is one person
         thread = seen["at"]
@@ -149,7 +153,7 @@ def send(tab, card, body, go, stopped=lambda: False):
     seen = tab.until(lambda page: page["send"] and words(page["typed"]) == words(body), 10)
     try:
         if words(seen["typed"]) != words(body) or not seen["send"]:
-            raise NotSent("the box doesn't hold exactly the approved words")
+            raise Lost("the box doesn't hold exactly the approved words")
         require_them(seen, name, who)
         if stopped():
             raise Stopped("you stopped me")
@@ -180,7 +184,7 @@ def open_thread(tab, name, start):
       return title && to && {{ name: title.innerText.trim(), to: to.href }};
     }})()""")
     if not link:
-        raise NotSent(f"{name}'s profile has no Message button: you may not be connected")
+        raise Lost(f"{name}'s profile has no Message button that I can find: you may not be connected")
     if plain(link["name"]) != plain(name):
         raise NotSent(f"that profile is {link['name']}'s, not {name}'s")
     tab.open(link["to"])

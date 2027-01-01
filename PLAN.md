@@ -379,8 +379,15 @@ summarise; they never hold urgent things back.
   the ledger is `jh.db` itself, as before.
 - **The safe** (since 31 Dec 2026, `kabootar/safe.py`): the person's Google login, their own key to the browser server and the browser's port lie under an account of their own (`ACCOUNT-safe`), which the bot's
   account can only ask for four things: mail and calendar to read (codes, sign-in links and password resets hidden), a sign-in code for a job site, a printed page, its backup into Drive. After a yes the
-  safe itself sends mails and LinkedIn messages, exactly the approved words, and brings back what shows that they arrived. Submit and Connect are pressed by the bot in the browser, which asks the service each time: only
-  under a started yes for that very site, and never by a script. What stays possible: the bot can propose bad words that the person approves, and tell what it can read.
+  safe itself sends mails and LinkedIn messages, exactly the approved words, and brings back what shows that they arrived. Submit and Connect are done by the bot in the browser. What stays possible: the bot can propose bad words that the person approves, and tell what it can read.
+- **The door** (since 1 Jan 2027, `kabootar/door.py` and `door.py` of web-search-mcp; replaces the check by button names). Chrome holds every writing request of the bot's tabs before it leaves, whatever was clicked, pressed
+  or run, in any language. A small model (Haiku, a second one before a step with the person's details first passes) says whether it reads, saves a draft, goes a step further, or hands in, sends, changes something others see.
+  The first kinds pass and are remembered by their make; "can't tell" asks the person (app and Telegram); the rest needs a started yes for that site, and what leaves is compared with what was approved at that moment: the answers
+  of a form, the words and the thread of a message, the profile and note of a connection (approvals go stale: SSRN 7782601). The model spares questions, it never gives a yes: on 1,540 real approvals the best guardrail
+  let 13% of the refused ones through (arXiv 2612.21585). After `start` the bot may reach the end in any way it finds. A page that says "sent" without a yes stops the browser. What the person presses themselves goes at once
+  and an application of ours is recorded when the site took it. If `carry.py` loses its way on LinkedIn, the bot does that one message by hand, behind the same door.
+  Not covered: WebSocket messages, and plain requests from the bot's shell. Tested on 1 Jan 2027: every way out of a page except WebSockets (`tests_data/door_check.py` there); 16 real forms of nine systems; 143 labelled requests,
+  a third of them misleading, none let through by any of three models.
 - **Audit after the fact, not a second gate in the browser** (decided 2026-12-21). A per-click pass was rejected: the
   browser's consequential-word test is both too broad (search forms' "Submit", "Apply filters") and too narrow (no
   "Connect"), and asking twice hung work. The server runs `BROWSER_CONFIRM=never`, but logs each action it would have
