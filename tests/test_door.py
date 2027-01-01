@@ -184,6 +184,13 @@ class DoorTests(unittest.TestCase):
         self.assertFalse(self.may(asked(url="https://acme.wd5.myworkdayjobs.com/api", page=elsewhere))["allow"])
         self.assertTrue(self.may(asked(url="https://acme.wd5.myworkdayjobs.com/api", page=elsewhere, trail=["https://careers.acme.test/job/123456?x=1", "https://acme.wd5.myworkdayjobs.com/x/apply"]))["allow"])
 
+    def test_the_employers_page_around_the_form_has_the_same_number(self):
+        self.form = {**FORM, "url": "https://job-boards.greenhouse.io/embed/job_app?token=4412345"}
+        self.started()
+        send = {"url": "https://job-boards.greenhouse.io/acme/jobs/4412345"}
+        self.assertFalse(self.may(asked(**send, page={"url": "https://www.acme.test/careers?gh_jid=9987654"}))["allow"])
+        self.assertTrue(self.may(asked(**send, page={"url": "https://www.acme.test/careers?gh_jid=4412345"}))["allow"])
+
     def test_handed_in_once_not_twice(self):
         number = self.started()
         self.may(asked())
@@ -191,6 +198,8 @@ class DoorTests(unittest.TestCase):
         answer = self.may(asked(id="q2"))
         self.assertFalse(answer["allow"])
         self.assertIn("--not-sent", answer["why"])
+        self.assertTrue(door.same_step("POST a.test/x .try=1 .op=send", "POST a.test/x .try=2 .op=send"))
+        self.assertFalse(door.same_step("POST a.test/x .op=send", "POST a.test/x .op=survey"))
         with ledger.opened("asker") as conn:  # what `jh act start --not-sent` does: a later start
             conn.execute("UPDATE events SET started_at = '2099-01-01T00:00:00Z' WHERE id = ?", (number,))
         self.assertTrue(self.may(asked(id="q3"))["allow"])
@@ -353,7 +362,13 @@ class MakeTests(unittest.TestCase):
             self.assertNotEqual(door.make(asked(body=json.dumps(one))), door.make(asked(body=json.dumps(two))), one)
 
     def test_what_nobody_can_read_has_no_make(self):
-        self.assertIsNone(door.make(asked(body="\x08\x01binary")))
+        for body in ("\x08\x01binary", "\x08 a=b \x01 c", "0A4=\n3"):
+            self.assertIsNone(door.make(asked(body=body)), body)
+
+    def test_a_form_with_files_has_one_make_whatever_its_boundary(self):
+        form = lambda edge, step: f'--{edge}\r\nContent-Disposition: form-data; name="step"\r\n\r\n{step}\r\n--{edge}\r\nContent-Disposition: form-data; name="cv"; filename="a.pdf"\r\nContent-Type: application/pdf\r\n\r\n%PDF-1.7 x=y\r\n--{edge}--'
+        self.assertEqual(door.make(asked(body=form("X7a", "last"))), door.make(asked(body=form("Qz99", "last"))))
+        self.assertNotEqual(door.make(asked(body=form("X7a", "last"))), door.make(asked(body=form("X7a", "draft"))))
 
 
 if __name__ == "__main__":

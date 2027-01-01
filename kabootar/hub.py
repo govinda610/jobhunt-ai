@@ -203,7 +203,7 @@ class Hub:
             if said["what"] in ("message", "connection", "account"):
                 return None
             gone = json.loads(store.get_meta(f"gone:{person}:{number}") or "null")
-            if gone and gone["at"] >= event["started_at"] and gone.get("make") == door.make(asked):  # the same step twice; another request of the same step may follow
+            if gone and gone["at"] >= event["started_at"] and door.same_step(gone.get("make"), door.make(asked)):  # the same step twice; another request of the same step may follow
                 return {"allow": False, "event": number, "why": f"This went out at {gone['at']} already, and {gone['site']} answered {gone['status']}. Look at the page: does it confirm it, close it with `jh act done {number} --seen ... --shot ...`. Does it say "
                                                                 f"what is missing, so that it was not taken: `jh act start {number} --not-sent \"what the page says\"`, put it right, and hand it in again."}
             earlier = json.loads(store.get_meta(self.pages_of(person, event)) or "{}")

@@ -95,6 +95,10 @@ def small(text):
     return " ".join(unquote_plus(str(text)).split()).lower()
 
 
+PART = re.compile(r'name="([^"]+)"(?:; filename="[^"]*")?[^\n]*\r?\n(?:Content-[^\n]*\n)*\r?\n([^\r\n]*)')  # one field of a form that also sends files
+PAIRS = re.compile(r"[^\s=&]+=[^\s&]*(?:&[^\s=&]+(?:=[^\s&]*)?)*")
+
+
 def parts(body, query=""):
     """What a request carries as {name: value}: JSON, a form, or nothing that can be read."""
     found = {}
@@ -111,7 +115,11 @@ def parts(body, query=""):
     try:
         walk(json.loads(body), "")
     except ValueError:
-        for name, value in parse_qsl(body) or re.findall(r'name="([^"]+)"(?:; filename="[^"]*")?[^\n]*\r?\n(?:Content-[^\n]*\n)*\r?\n([^\r\n]*)', body):
+        if body.startswith("--"):
+            pairs = PART.findall(body)
+        else:
+            pairs = parse_qsl(body, keep_blank_values=True) if PAIRS.fullmatch(body.strip()) else []
+        for name, value in pairs:
             found[re.sub(r"\d+", "#", name)] = value
     found.update({f"?{name}": value for name, value in parse_qsl(query)})
     return found
@@ -136,6 +144,11 @@ def make(asked):
         switch = value is None or isinstance(value, bool) or isinstance(value, (int, float)) and abs(value) < 100 or re.fullmatch(r"\d{1,2}", text) or SWITCH.fullmatch(text) or NAMES_WHAT.search(name) and len(text) <= 120
         built.append(f"{name}={text}" if switch and small(value) not in said else name)
     return f"{asked['method']} {place.hostname}{path} {' '.join(built)}"[:3000]
+
+
+def same_step(one, other):
+    """The same hand-in again, also when it counts its attempts."""
+    return re.sub(r"=\d{1,2}(?= |$)", "=", one or "") == re.sub(r"=\d{1,2}(?= |$)", "=", other or "")
 
 
 def remembered(make_of, person=""):
@@ -222,9 +235,11 @@ def job_numbers(address):
 
 def for_this_form(event, asked):
     """Whether the page belongs to the application they said yes to. One site carries many employers and jobs, so the job's number in the address counts, or the start of its path; and the
-    form may be on another site than the posting, when the tab came there from the posting."""
+    form may be on another site than the posting, when the tab came there from the posting, or when it carries the same long number (a form of Greenhouse inside the employer's page)."""
     wanted = form_of(event).get("url") or ""
     numbers, start = job_numbers(wanted), [part for part in urlsplit(wanted).path.split("/") if part][:2]
+    if {one for one in numbers & job_numbers(asked["page"]["url"]) if len(one) > 6}:
+        return True
     for address in reversed([*(asked.get("trail") or []), asked["page"]["url"]]):
         if not same_site(host(address), host(wanted)):
             continue
