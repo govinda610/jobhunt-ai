@@ -143,6 +143,12 @@ def singapore(gross, rules, status, state):
     return slab_tax(max(0, gross - min(gross, rules["earned_income_relief"])), rules["slabs"]), 0, {}
 
 
+def malaysia(gross, rules, status, state):
+    fund, insurance = gross * rules["fund_rate"], min(gross, rules["insurance_ceiling"]) * rules["insurance_rate"]
+    relief = rules["self_relief"] + min(fund, rules["fund_relief"]) + min(insurance, rules["insurance_relief"])
+    return slab_tax(max(0, gross - relief), rules["slabs"]), fund + insurance, {}
+
+
 def uae(gross, rules, status, state):
     return 0, 0, {}
 
@@ -209,4 +215,4 @@ def japan_resident_tax(taxable, gap, rules):
     return max(0, taxable * rules["resident_rate"] - left * 0.05) + rules["resident_flat"]
 
 
-PAID = {"uk": uk, "usa": usa, "singapore": singapore, "uae": uae, "germany": germany, "switzerland": switzerland, "japan": japan}
+PAID = {"uk": uk, "usa": usa, "singapore": singapore, "malaysia": malaysia, "uae": uae, "germany": germany, "switzerland": switzerland, "japan": japan}

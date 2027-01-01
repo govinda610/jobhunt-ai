@@ -7,7 +7,7 @@ import re
 import time
 from datetime import datetime, timezone
 
-from jh import mailalerts, mailcodes, mailstatus, safe
+from jh import answers, mailalerts, mailcodes, mailstatus, referral, safe
 from jh.cmd_scan import send_wake
 from jh.shared import UsageError, open_db, require_workspace
 from jh.timeutil import iso, utc_now
@@ -66,9 +66,16 @@ def cmd_mail(args):
         row = conn.execute("SELECT value FROM meta WHERE key = 'mail_read'").fetchone()
     known = json.loads(row["value"])["ids"] if row else []
     mails = [read(message_id) for message_id in listed if args.again or message_id not in known]
-    recorded, about_work = [], []
+    recorded, about_work, wrote = [], [], []
     with open_db(home) as conn:
+        requests = referral.requests_of(conn) if mails else []
         for mail in reversed(mails):  # the oldest first: sent, then viewed
+            person = answers.who_wrote(conn, mail, requests, utc_now())
+            if person:
+                if not args.again:
+                    answers.record(conn, mail, person, iso(datetime.fromtimestamp(mail["at"] / 1000, timezone.utc)))
+                wrote.append({**person, "mail": mail["id"], "about_work": bool(ABOUT_WORK.search(mail["text"]) or re.search(r"\b(hiring|role|referral|resume|cv|opening)\b", mail["text"], re.IGNORECASE))})
+                continue
             news = mailstatus.record_plain(conn, mail)
             if news:
                 recorded.append(news)
@@ -76,10 +83,13 @@ def cmd_mail(args):
                 about_work.insert(0, {key: mail[key] for key in ("id", "from", "subject", "snippet")})
     if about_work and args.wake:
         send_wake(f"{len(about_work)} new mails look like they are about work (inbox skill). Ids: {', '.join(mail['id'] for mail in about_work[:15])}")
+    for_work = [one for one in wrote if one["asked"] or one["hires"] or one["about_work"]]  # a friend's chat is none of the bot's business
+    if for_work and args.wake:
+        send_wake(answers.note(for_work[-10:]))
     with open_db(home) as conn:  # after the wake: a wake that failed is tried again
         ids = [*dict.fromkeys([*(mail["id"] for mail in mails), *known])][:READ_KEPT]
         conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('mail_read', ?)", (json.dumps({"at": iso(utc_now()), "ids": ids}),))
-    return {"read": len(mails), "recorded": recorded, "about_work": about_work}
+    return {"read": len(mails), "recorded": recorded, "wrote": [{"mail": one["mail"], "contact": one["contact"], "name": one["name"], "to_request": one["asked"] and one["asked"]["id"], "about_work": one["about_work"]} for one in wrote], "about_work": about_work}
 
 
 def register(commands, common):

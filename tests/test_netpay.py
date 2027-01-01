@@ -48,6 +48,15 @@ class SingaporeTests(unittest.TestCase):
             self.assertAlmostEqual(net("singapore", chargeable + 1000)["tax"], tax, places=2)
 
 
+class MalaysiaTests(unittest.TestCase):
+    def test_two_salaries_of_2027_as_payroll_calculators_work_them_out(self):
+        """https://payrollcalculator.my/income-tax-calculator/ (not official; the tax office has no public one for 2027), married with a husband or wife who works, EPF 2%."""
+        for gross, tax, left in ((180000, 24612.50, 150894.70), (300000, 54512.50, 238594.70)):
+            found = net("malaysia", gross)
+            self.assertAlmostEqual(found["tax"], tax, places=2)
+            self.assertAlmostEqual(found["net_year"], left, places=2)
+
+
 class CaliforniaTests(unittest.TestCase):
     def test_the_state_s_own_withholding_schedule_for_2027(self):
         """https://edd.ca.gov/siteassets/files/pdf_pub_ctr/27methb.pdf, Method B exact calculation for 2027, annual: tax on wages less the standard deduction, less the exemption credit. A shade more than the year's final tax: the tax board's own 2027 figures come with its October 2027 indexing."""

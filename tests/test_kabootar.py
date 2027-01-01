@@ -155,7 +155,7 @@ class Base(unittest.TestCase):
         contact = self.contact(name)
         note = TOP / "note.txt"
         note.write_text(words)
-        return self.jh("act", "propose", "--kind", "message", "--target", f"contact:{contact}", "--payload", str(note), "--summary", "Write to Asha", "--why", "Asha is hiring for the agents role.")["id"]
+        return self.jh("act", "propose", "--kind", "message", "--target", f"contact:{contact}", "--payload", str(note), "--summary", "Write to Asha", "--why", "Asha is hiring for the agents role.", "--as-it-is", "a test writes the same to everybody")["id"]
 
     def ask_to_connect(self, name="Meera Iyer"):
         """A request the bot carries out itself, in the browser."""
@@ -916,9 +916,9 @@ class TelegramTests(Base):
 class FakeTab:
     """LinkedIn as carry.py sees it: which thread opens, and what Send does."""
 
-    def __init__(self, thread="Vasudha Tucker", member_="ACoAAB1", profile="vasudhatucker", lands=True, turns_into=None):
+    def __init__(self, thread="Vera Stone", member_="ACoAAB1", profile="verastone", lands=True, turns_into=None):
         self.thread, self.member, self.profile, self.lands, self.turns_into = thread, member_, profile, lands, turns_into
-        self.typed, self.said, self.at, self.clicks = "", [{"from": "Vasudha", "text": "Hi Govind"}], "", 0
+        self.typed, self.said, self.at, self.clicks = "", [{"from": "Vera", "text": "Hi Govind"}], "", 0
 
     def open(self, url):
         self.at = url
@@ -948,7 +948,7 @@ class FakeTab:
 
 class CarryTests(unittest.TestCase):
     """2026-12-29: words for one person went into another's thread. Never again."""
-    THREAD, WORDS = "https://www.linkedin.com/messaging/thread/2-abc==/", "Hi Vasudha, doing well!\n\nGovind"
+    THREAD, WORDS = "https://www.linkedin.com/messaging/thread/2-abc==/", "Hi Vera, doing well!\n\nGovind"
 
     def setUp(self):
         quiet = mock.patch.object(carry.time, "sleep")
@@ -956,17 +956,17 @@ class CarryTests(unittest.TestCase):
         self.addCleanup(quiet.stop)
 
     def carry(self, tab, stopped=lambda: False, approved=None, **card):
-        return carry.send(tab, {"who": "Vasudha Tucker", "thread": self.THREAD, **card}, self.WORDS, lambda: approved or self.WORDS, stopped)
+        return carry.send(tab, {"who": "Vera Stone", "thread": self.THREAD, **card}, self.WORDS, lambda: approved or self.WORDS, stopped)
 
     def test_it_goes_into_the_right_thread_once(self):
         tab = FakeTab()
-        self.assertIn("Vasudha Tucker", self.carry(tab, url="https://www.linkedin.com/in/vasudhatucker"))
+        self.assertIn("Vera Stone", self.carry(tab, url="https://www.linkedin.com/in/verastone"))
         self.assertIn("already", self.carry(tab))
         self.assertEqual(tab.clicks, 1)
 
     def test_whatever_does_not_match_stops_it_before_send(self):
-        for tab, more in ((FakeTab(thread="Linnea Zhang"), {}), (FakeTab(thread="Vasudha Tucker, Linnea Zhang"), {}), (FakeTab(turns_into="Linnea Zhang"), {}),
-                          (FakeTab(profile="another-vasudha"), {"url": "https://www.linkedin.com/in/vasudhatucker"}), (FakeTab(), {"approved": "other words"}), (FakeTab(), {"thread": "https://evil.example/x"})):
+        for tab, more in ((FakeTab(thread="Nora Quill"), {}), (FakeTab(thread="Vera Stone, Nora Quill"), {}), (FakeTab(turns_into="Nora Quill"), {}),
+                          (FakeTab(profile="another-vera"), {"url": "https://www.linkedin.com/in/verastone"}), (FakeTab(), {"approved": "other words"}), (FakeTab(), {"thread": "https://evil.example/x"})):
             with self.assertRaises(carry.NotSent):
                 self.carry(tab, **more)
             self.assertEqual((tab.clicks, tab.typed), (0, ""))  # and nothing half written is left in their box
@@ -983,7 +983,7 @@ class CarryTests(unittest.TestCase):
 
     def test_names_are_compared_as_people_write_them(self):
         self.assertEqual(carry.plain("Zoë  Müller (She/Her) 🚀"), carry.plain("Zoe Muller"))
-        self.assertNotEqual(carry.plain("Vasudha Tucker"), carry.plain("Vasudha T"))
+        self.assertNotEqual(carry.plain("Vera Stone"), carry.plain("Vera T"))
 
 
 class YesTests(Base):
@@ -1053,8 +1053,8 @@ class YesTests(Base):
     def test_a_message_that_did_not_go_or_is_not_seen_is_said_as_it_is(self):
         event = self.ask()
         self.approved(event)
-        self.assertEqual(self.carried(event, {"problem": "the open thread is with Linnea"}, starts=False)[1]["state"], "approved")
-        self.assertIn("hasn't gone out: the open thread is with Linnea", store.get_meta(f"stuck:asker:{event}"))
+        self.assertEqual(self.carried(event, {"problem": "the open thread is with Nora"}, starts=False)[1]["state"], "approved")
+        self.assertIn("hasn't gone out: the open thread is with Nora", store.get_meta(f"stuck:asker:{event}"))
         self.assertEqual(self.carried(event, {"stopped": True}, starts=False)[1]["state"], "proposed")
         self.approved(event)
         after = self.carried(event, {"problem": "it is not in the thread"})[1]

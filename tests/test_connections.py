@@ -79,9 +79,17 @@ class ConnectionTests(unittest.TestCase):
         return self.jh("contact", "add", "Ravi Rao", "--company", "Globex", "--kind", "hiring-manager", "--profile-url",
                        "https://www.linkedin.com/in/ravi-rao/", "--connected", connected)["id"]
 
-    def propose(self, target, kind="connect", expect=0, text=True, why=True):
+    def propose(self, target, kind="connect", expect=0, text=True, why=True, as_it_is="a test"):
         extra = [*(["--payload", str(self.note)] if text else []), *(["--why", "Hires for the agents role"] if why else [])]
-        return self.jh("act", "propose", "--kind", kind, "--target", target, *extra, expect=expect)
+        return self.jh("act", "propose", "--kind", kind, "--target", target, *extra, *(["--as-it-is", as_it_is] if as_it_is else []), expect=expect)
+
+    def test_words_that_read_like_a_mass_mailing_are_not_proposed_until_changed_or_kept_on_purpose(self):
+        first, second = f"contact:{self.connected_asha()}", f"contact:{self.stranger()}"
+        self.note.write_text("Hi Asha, your talk on agents that fail in production stayed with me. Could we talk?")
+        self.propose(first, "message", as_it_is=None)
+        self.propose(first, "message", as_it_is=None)  # the same person again is a new version, not a copy
+        self.propose(second, "message", expect=2, as_it_is=None)
+        self.propose(second, "message", as_it_is="both were on that panel")
 
     # --- one person, one record
 

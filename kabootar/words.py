@@ -99,7 +99,9 @@ def over_pi(provider, name, system, prompt):
 def ask(body):
     text = lambda name, longest: str(body.get(name) or "")[:longest]  # noqa: E731
     if body.get("mode") == "draft":
-        return model(DRAFT, f"Facts:\n{text('context', 5000)}\n\nCurrent text (may be empty):\n{text('passage', 3000)}\n\nInstruction: {text('text', 700)}", kind="quick")
+        voice = Path(os.environ["JH_HOME"]) / "profile" / "voice.md" if os.environ.get("JH_HOME") else None
+        tone = f"\n\nHow they write:\n{voice.read_text(encoding='utf-8')[:6000]}" if voice and voice.exists() else ""
+        return model(DRAFT + tone, f"Facts:\n{text('context', 5000)}\n\nCurrent text (may be empty):\n{text('passage', 3000)}\n\nInstruction: {text('text', 700)}", kind="quick")
     return model(EDIT, f"<before>{str(body.get('before') or '')[-1000:]}</before>\n<passage>{text('passage', 3000)}</passage>\n<after>{text('after', 1000)}</after>\n\nInstruction: {text('text', 500)}", kind="quick")
 
 

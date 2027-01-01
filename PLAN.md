@@ -386,11 +386,13 @@ summarise; they never hold urgent things back.
   One yes is good for one form, once: the job's number in the address, or a way of links from it, decides which form that is, and a second hand-in needs `jh act start ID --not-sent`. What leaves is compared with what was
   approved at that moment (approvals go stale: SSRN 7782601): the answers of all the form's pages question by question, and the attached files by their contents; the words, the thread and the person of a message; the note of a
   connection request and whom it names, by LinkedIn's own number for them. If none of it can be seen, the bot goes back through the pages once, then the person looks.
+  What was taken out of the form again no longer counts, and of the files the last one attached. An account on a job site is made without asking; taking one away, or a DELETE, is covered by no yes to a form or to words. A form that may be the
+  right one (reached from it, but on another site or with another number) is shown to the person with what it carries, and so is one whose answers go to an address nobody knows.
   The model spares questions, it never gives a yes: "application", "message", "connection" can't pass whatever it says. On 1,540 real approvals the best guardrail let 13% of the refused ones through (arXiv 2612.21585).
   After `start` the bot may reach the end in any way it finds. A page that says "sent" after a step nobody took for the last one: without a yes the browser stops; with one, what went is compared and the person told if it differs.
   What follows the person's own click or key goes at once, and an application of ours is recorded when the site took it; that they stopped the browser or hold it makes nothing of the bot's theirs.
   If `carry.py` loses its way on LinkedIn, the bot does that one message by hand, behind the same door. Every decision is in `door_log` (90 days); the models' cost counts towards the person's month.
-  Not covered: WebSocket messages, GET requests by script, plain requests from the bot's shell; a crash of the browser server lets go what Chrome holds (an ordinary stop throws it away first); the models can be wrong about a step.
+  Not covered: WebSocket messages, GET requests by script, plain requests from the bot's shell; a crash of the browser server lets go what Chrome holds (an ordinary stop, SIGTERM included, throws it away first); the models can be wrong about a step.
   Tested on 1 Jan 2027: every way out of a page except WebSockets (`tests_data/door_check.py` there); 16 real forms of nine systems; 143 labelled requests, a third of them misleading, none let through by any of three models.
 - **Audit after the fact, not a second gate in the browser** (decided 2026-12-21). A per-click pass was rejected: the
   browser's consequential-word test is both too broad (search forms' "Submit", "Apply filters") and too narrow (no

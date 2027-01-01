@@ -14,7 +14,7 @@ from jh.timeutil import iso, utc_now
 NUMBERS = ("fixed", "variable", "payout", "joining_bonus", "stock", "stock_years", "stock_discount", "basic_pct", "notice_days", "buyout")
 WORDS = ("currency", "country", "state", "status", "epf", "start", "equity_note")
 USUAL = {"payout": 0.8, "stock_years": 4, "stock_discount": 0.5}  # said beside the figures, so nobody takes them for the company's words
-CURRENCY_OF = {"india": "INR", "usa": "USD", "uk": "GBP", "singapore": "SGD", "uae": "AED", "switzerland": "CHF", "germany": "EUR", "japan": "JPY"}
+CURRENCY_OF = {"india": "INR", "usa": "USD", "uk": "GBP", "singapore": "SGD", "malaysia": "MYR", "uae": "AED", "switzerland": "CHF", "germany": "EUR", "japan": "JPY"}
 PRESENT = "pay/present.json"
 LARGEST = 1e12
 

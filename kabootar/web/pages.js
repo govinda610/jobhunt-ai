@@ -637,6 +637,16 @@ const oddOf = (app) => {
     );
   return odd.length ? ` ${oddLine(`${esc(odd.join(", "))} ${odd.length > 1 ? "aren't" : "isn't"} in your resume. Is it right?`)}` : "";
 };
+/* what I wrote anew for this posting, each line beside what it was made from: read in ten seconds, before the yes */
+function freshIn(doc) {
+  const fresh = doc?.fresh || [],
+    lost = fresh.filter((one) => !one.nearest).length;
+  if (!fresh.length) return "";
+  return `<details class="fresh" ${lost ? "open" : ""}><summary>${fresh.length === 1 ? "1 line is" : `${fresh.length} lines are`} new or reworded for this job${lost ? `. <b class="warn">${lost === 1 ? "1 has" : `${lost} have`} no source I can point to</b>` : ""}</summary><ul>${[...fresh]
+    .sort((a, b) => !!a.nearest - !!b.nearest)
+    .map((one) => `<li><p>${esc(one.line)}</p><p class="small ${one.nearest ? "soft" : "warn"}">${one.nearest ? `From: ${esc(one.nearest)}` : "I don't find this in your resume or your master CV. Is it true?"}</p></li>`)
+    .join("")}</ul></details>`;
+}
 const CHECK_ME = "I wrote this from your resume and the posting. Check that every sentence is true of you.";
 function formView(app) {
   const first = (field) => !String(field.a || "").trim() || eachTime(field),
@@ -695,7 +705,7 @@ function appView(app) {
         ? `<div class="prose" id="itsposting">${postingIn(job)}</div>`
         : tab === "browser"
           ? browserPane(app.goesTo || job.url)
-          : `${tab === "letter" ? `<div class="checkme"><p class="small soft">${CHECK_ME}</p>${oddIn(D.docs[`letter-${app.id}`].data.p.join(" "))}</div>` : ""}<div id="embed" data-doc="${docs.find(([k]) => k === tab)[2]}"></div>`;
+          : `${tab === "letter" ? `<div class="checkme"><p class="small soft">${CHECK_ME}</p>${oddIn(D.docs[`letter-${app.id}`].data.p.join(" "))}</div>` : freshIn(D.docs[`app-${app.id}`])}<div id="embed" data-doc="${docs.find(([k]) => k === tab)[2]}"></div>`;
   const best = (job.parts || [])
     .filter((p) => p.got === p.of)
     .map((p) => p.name)

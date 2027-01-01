@@ -604,7 +604,7 @@ function thereWords(job, { advice, inside, more, asked, until, aging }) {
   if (advice === "ask")
     return `<div class="note"><p><b>You know ${inside.length + more === 1 ? "one person" : `${inside.length + more} people`} there.</b> ${aging ? "This opening is old and may close any day, so I'd apply now and write to them as well." : `I'd write to ${inside.length + more === 1 ? "them" : "one of them"} first: with a name behind it, an application is read far more often.`}</p>
       <ul class="rows">${inside.map((one) => `<li class="it"><div><b>${personLink(one.contact, one.name)}</b><p class="small soft">${esc([one.title, one.why].filter(Boolean).join(" · "))}</p></div><button class="btn ${one === first ? "go" : ""}" data-do="askfor" data-id="${job.id}" data-person="${one.contact}">Ask ${esc(firstOf(one.name))}</button></li>`).join("")}</ul></div>`;
-  return asked && asked.state !== "rejected" ? `<p class="note">${sent} and heard nothing in five days. I'd apply without it.</p>` : "";
+  return asked && asked.state !== "rejected" ? `<p class="note">${asked.state === "done" ? `${sent} and heard nothing in five days.` : `Your words to ${who} never went out.`} I'd apply without it.</p>` : "";
 }
 
 /* the people who could put in a word, the ones already connected first */

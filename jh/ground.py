@@ -47,8 +47,17 @@ def unknown_names(content, source, groups=None):
         one, tight = synonyms.canonical(name, groups), re.sub(r"[^a-z0-9]", "", name.lower())
         return any(re.search(rf"(?<!\w){re.escape(form)}(?!\w)", known) for form in (one, one.removesuffix("s"))) or len(tight) > 5 and tight in squeezed
     names = [part.strip() for name in skills for part in ([name] if is_known(name) else re.split(r"[(),/]| and | & ", name)) if len(part.strip()) > 1]
+    told = [*told, content["basics"].get("label") or "", *(f"The {project.get('name') or ''}" for project in content.get("projects") or [])]  # "The": the first word of a name counts as well
+    names += [word for project in content.get("projects") or [] for word in project.get("keywords") or []]
     names += [name for line in told for name in names_in(line) if name.lower() not in COMMON]
     return list(dict.fromkeys(name for name in names if not is_known(name) and not all(is_known(part) for part in re.split(r"[-/]", name) if part)))
+
+
+def unknown_titles(content, source):
+    """Job titles, and the parts of the line under the name, that the sources don't have: a title is the first thing checked with a former employer."""
+    flat = " ".join(words(source))
+    titles = [job.get("position") or "" for job in content.get("work") or []] + re.split(r"\s+[|\u00b7\u2022]\s+|,\s+", content["basics"].get("label") or "")
+    return list(dict.fromkeys(title.strip() for title in titles if title.strip() and not re.search(rf"(?<!\S){re.escape(' '.join(words(title)))}(?!\S)", flat)))
 
 
 def new_lines(content, approved, master):

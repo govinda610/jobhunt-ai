@@ -49,8 +49,8 @@ Read first: `profile/master_cv.md` (the only source of facts), your MEMORY.md (t
    "must-have 1, must-have 2, …" --json`. Exit code 2 means a hard failure (text missing from the PDF, broken
    characters, fonts, columns, contact details, headings, a figure not in the master CV): fix the content and render
    again; never argue with the facts check. `hidden text`: words in the file nobody can see; find out why, never on purpose. `names`: tools or skills that stand in no source of theirs: take them out, or ask whether it is true and add it to
-   `master_cv.md` first. **`new_lines`** puts each new or reworded line beside the nearest line of the master CV (`nearest`; empty: none comes close, which `sources` lists). Give that list to a reviewer child on a different model with one question a
-   line: does the source say all of this, scope, size and the person's own part included? What goes further is cut back to the source. Rewriting for a posting is exactly where invented things creep in. Fix the layout warnings in the content before anyone sees the resume:
+   `master_cv.md` first. `titles`: a job title or a part of the line under the name that no source has: back to what the source says. **`new_lines`** puts each new or reworded line beside the nearest line of the master CV (`nearest`; empty: none comes close, which `sources` lists). Give that list to a reviewer child on a different model with one question a
+   line: does the source say all of this, scope, size and the person's own part included? What goes further is cut back to the source. The person sees the same list beside the resume before they say yes. Rewriting for a posting is exactly where invented things creep in. Fix the layout warnings in the content before anyone sees the resume:
    `page fill` (too much empty space: add a strong bullet from the master CV, or a project), `short last lines`
    (reword the sentence so it does not leave one or two words on a line), `dangling separators`, `edges`. What is
    left (keyword gaps, a warning you could not fix) goes to the person with the reason.

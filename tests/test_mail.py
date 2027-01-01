@@ -6,12 +6,13 @@ import tempfile
 import time
 import unittest
 from argparse import Namespace
+from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
 from jh import cmd_doctor, cmd_mail, mailalerts, sources
 from jh.shared import UsageError, open_db
-from jh.timeutil import utc_now
+from jh.timeutil import iso, utc_now
 
 SIGNED = "mx.google.com; dkim=pass header.i=@{0} header.s=x; dkim=pass header.i=@sendgrid.info; spf=pass"
 
@@ -91,6 +92,43 @@ class NewMailTests(MailCase):
         with mock.patch.object(cmd_mail, "send_wake") as wake:
             self.look()
         wake.assert_called_once()
+
+    def wrote_to(self, conn, number, name, connected="yes", kind="first-degree", **request):
+        conn.execute("INSERT INTO contacts (id, name, kind, connected, created_at, updated_at) VALUES (?, ?, ?, ?, 'x', 'x')", (number, name, kind, connected))
+        if request:
+            row = {"created_at": "2027-01-01T00:00:00Z", "direction": "out", "kind": "referral_ask", "target": f"contact:{number}", "state": "done", "done_at": iso(utc_now() - timedelta(days=2)), "card": json.dumps({"who": name, "contact": number}), **request}
+            conn.execute(f"INSERT INTO events ({', '.join(row)}) VALUES ({', '.join('?' for _ in row)})", tuple(row.values()))
+
+    def test_an_answer_on_linkedin_is_recorded_and_wakes_the_bot(self):
+        with open_db(self.home) as conn:
+            self.wrote_to(conn, 1, "Ravi Menon", connected="pending", kind="alumni", summary="Ask Ravi")
+        self.gmail(mail("messaging-digest-noreply@linkedin.com", "Ravi just messaged you", "Sure, send me your resume", signer="linkedin.com", name="Ravi Menon via LinkedIn"))
+        with mock.patch.object(cmd_mail, "send_wake") as wake:
+            self.assertEqual([one["contact"] for one in self.look()["wrote"]], [1])
+        wake.assert_called_once()
+        self.assertIn("Ravi Menon (contact 1) wrote, to your referral ask", wake.call_args[0][0])
+        self.assertNotIn("resume", wake.call_args[0][0])
+        with open_db(self.home) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM events WHERE kind = 'reply' AND target = 'contact:1'").fetchone()[0], 1)
+            self.assertEqual(conn.execute("SELECT connected FROM contacts WHERE id = 1").fetchone()[0], "yes")
+
+    def test_a_friends_chat_wakes_nobody_and_a_forged_one_counts_for_nothing(self):
+        with open_db(self.home) as conn:
+            self.wrote_to(conn, 1, "Ravi Menon", summary="Ask Ravi")
+            self.wrote_to(conn, 2, "Old Friend")
+        self.gmail(mail("messaging-digest-noreply@linkedin.com", "Old just messaged you", "Happy new year!", signer="linkedin.com", name="Old Friend via LinkedIn"),
+                   mail("messaging-digest-noreply@linkedin.com", "Ravi just messaged you", "Sure", signer="evil.test", name="Ravi Menon via LinkedIn"))
+        with mock.patch.object(cmd_mail, "send_wake") as wake:
+            self.assertEqual([one["contact"] for one in self.look()["wrote"]], [2])
+        wake.assert_not_called()
+
+    def test_an_answer_by_mail_from_an_address_we_wrote_to(self):
+        with open_db(self.home) as conn:
+            self.wrote_to(conn, 1, "Ravi Menon", summary="Mail Ravi", kind="alumni", card=json.dumps({"who": "Ravi Menon", "contact": 1, "to": "Ravi@acme.test"}))
+        self.gmail(mail("ravi@acme.test", "Re: hello", "Happy to help"))
+        with mock.patch.object(cmd_mail, "send_wake") as wake:
+            self.look()
+        self.assertIn("Ravi Menon", wake.call_args[0][0])
 
     def test_a_site_that_signed_the_browser_out_is_a_finding_and_an_unknown_one_is_not(self):
         status = {"linkedin": "ready", "naukri": "needs_login", "indeed": "unknown", "glassdoor": "ready"}

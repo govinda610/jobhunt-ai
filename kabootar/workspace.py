@@ -15,7 +15,7 @@ from datetime import timedelta
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from jh import applications, cdp, cmd_app, cmd_network, cmd_people, prefs, referral, remote, resume, rounds, score, templating, vetting, worth
+from jh import applications, cdp, cmd_app, cmd_network, cmd_people, ground, prefs, referral, remote, resume, rounds, score, templating, vetting, worth
 from jh import jobs_store as jobs_store
 from jh.shared import UsageError, open_db
 from jh.timeutil import iso, utc_now
@@ -674,7 +674,13 @@ def read_doc(home, doc):
         save_past(path, data, known["past"])
     elif known["now"] is None:  # from now on its changes are kept
         save_past(path, data, [])
-    return {"name": name, "look": template, "data": data, "rev": version(data), "past": known["past"]}
+    return {"name": name, "look": template, "data": data, "rev": version(data), "past": known["past"], **({"fresh": fresh_lines(home, data)} if doc.startswith("app-") and path.suffix == ".json" else {})}
+
+
+def fresh_lines(home, data):
+    """The lines of an application's resume that stand in none of their own, each beside what it was made from."""
+    master = home / "profile" / "master_cv.md"
+    return ground.new_lines(data, ground.approved_resumes(home), master.read_text(encoding="utf-8") if master.exists() else "")
 
 
 def save_past(path, now, past):
@@ -696,7 +702,7 @@ def save_doc(home, doc, data, why, rev):
         past = [*past, {"at": time.time() * 1000, "why": why[:120], "data": before["data"]}][-KEEP_VERSIONS:]
     write_content(path, data)
     save_past(path, data, past)
-    return {"rev": version(data), "past": past}
+    return {"rev": version(data), "past": past, **({"fresh": fresh_lines(home, data)} if "fresh" in before else {})}
 
 
 def undo_doc(home, doc):

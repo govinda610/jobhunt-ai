@@ -236,6 +236,77 @@ class DoorTests(unittest.TestCase):
                 self.assertFalse(answer["allow"])
                 self.assertIn(word, answer["why"])
 
+    def test_an_account_on_a_job_site_is_made_without_asking_but_never_taken_away(self):
+        self.says.update(first={"verdict": "pass", "what": "account", "why": "signs up"}, second={"verdict": "pass", "what": "account", "why": ""})
+        self.assertTrue(self.may(asked(url="https://jobs.acme.test/signup"))["allow"])
+        self.says["first"] = {"verdict": "stop", "what": "account", "why": "deletes the account"}
+        self.started()
+        self.assertFalse(self.may(asked(url="https://jobs.acme.test/account/close"))["allow"])
+        self.says["first"] = {"verdict": "stop", "what": "other", "why": "takes it back"}
+        self.assertFalse(self.may(asked(method="DELETE", body=""))["allow"])
+
+    def test_what_was_taken_out_of_the_form_again_no_longer_counts(self):
+        self.started()
+        self.says["same"] = {"same": False, "differs": ["Salary: never approved, now 90000"]}
+        self.assertFalse(self.may(asked(values=[*VALUES, ["Salary", "90000"]]))["allow"])
+        self.assertTrue(self.may(asked(empty=["Salary"]))["allow"])
+
+    def test_the_right_file_after_a_wrong_one_is_right(self):
+        self.form = {**FORM, "resume_pdf": "out/Asha-Resume-7.pdf", "resume_sha256": "good"}
+        self.started()
+        old, new = {"name": "Asha-Resume-3.pdf", "sha256": "old"}, {"name": "Asha-Resume-7.pdf", "sha256": "good"}
+        self.assertFalse(self.may(asked(files=[new, old]))["allow"])
+        self.assertTrue(self.may(asked(files=[old, new]))["allow"])
+
+    def test_which_form_belongs_to_a_yes(self):
+        card = {"company": "Acme Robotics Pvt Ltd", "title": "AI Engineer"}
+        fits = lambda wanted, here, trail=(), title="Apply", headings=(): door.for_this_form({"body": json.dumps({"url": wanted}), "card": card}, asked(page={"url": here, "title": title, "headings": list(headings)}, trail=[*trail, here]))
+        job = "https://careers.acme.test/job/123456"
+        for want, *case in (("yes", job, job + "/apply"), ("", job, "https://careers.acme.test/job/999999"), ("yes", job, "https://careers.acme.test/form", [job]),
+                            ("maybe", job, "https://careers.acme.test/form/888888", [job], "Acme Robotics"), ("", "https://job-boards.greenhouse.io/acme/jobs/123456", "https://job-boards.greenhouse.io/other/jobs/888888", ["https://job-boards.greenhouse.io/acme/jobs/123456"], "Sales Lead at Other firm"),
+                            ("yes", job, "https://x.hireware.test/start", [job], "Acme Robotics"), ("yes", job, "https://x.hireware.test/start", [job], "Apply", ["AI Engineer"]),
+                            ("maybe", job, "https://x.hireware.test/start", [job], "Other firm, Sales Lead"), ("", job, "https://x.hireware.test/start", [], "Acme Robotics"),
+                            ("", "https://careers.acme.co.in/apply", "https://careers.other.co.in/apply"), ("", "https://a.bamboohr.com/careers/apply", "https://b.bamboohr.com/careers/apply"),
+                            ("yes", "https://www.acme.test/careers/apply/", "https://acme.test/careers/apply?step=2")):
+            self.assertEqual(fits(*case), want, case)
+
+    def test_a_form_that_may_be_the_right_one_is_shown_to_them(self):
+        self.form = {**FORM, "url": "https://careers.acme.test/job/123456"}
+        self.started()
+        strange = {"url": "https://x.hireware.test/api", "page": {"url": "https://x.hireware.test/start", "title": "Start", "headings": []}, "trail": ["https://careers.acme.test/job/123456"]}
+        self.assertFalse(self.may(asked(**strange))["allow"])
+        question = door.open_asks("asker")[0]
+        self.assertIn("another page", question["why"])
+        self.hub.door_answer("asker", question["id"], True)
+        self.assertTrue(self.may(asked(**strange))["allow"])
+
+    def test_answers_that_go_somewhere_else_are_shown_to_them(self):
+        self.started()
+        self.assertTrue(self.may(asked(url="https://boards-api.greenhouse.io/v1/apply"))["allow"])
+        store.run("DELETE FROM meta WHERE key LIKE 'gone:%'")
+        self.assertFalse(self.may(asked(url="https://collect.elsewhere.test/apply"))["allow"])
+        self.assertIn("elsewhere", door.open_asks("asker")[0]["why"])
+
+    def test_another_hand_in_after_the_first_waits_whatever_its_make(self):
+        self.started()
+        self.may(asked())
+        self.hub.left("asker", [{"id": "q1", "status": 200}])
+        self.assertIn("--not-sent", self.may(asked(id="q2", body=json.dumps({"eventToken": "abc9", "why": FORM["fields"][2]["a"]})))["why"])
+
+    def test_a_request_that_names_nobody_is_shown_to_them_with_its_words(self):
+        number = ledger.propose("asker", "connect", "contact:1", "Connect", None, "Hi Nora, we met", "Why", json.dumps({"who": "Nora Quill", "url": "https://www.linkedin.com/in/nora-quill", "connected": "no"}))["id"]
+        self.hub.decide("asker", number, True, "app")
+        with ledger.opened("asker") as conn:
+            conn.execute("UPDATE events SET state = 'approved', started_at = ? WHERE id = ?", (door.iso(door.utc_now()), number))
+        self.says["first"] = {"verdict": "stop", "what": "connection", "why": "asks to connect"}
+        send = {"url": "https://www.linkedin.com/api/connect", "body": json.dumps({"message": "Hi Nora, we met"}), "values": [], "page": {"url": "https://www.linkedin.com/in/nora-quill"}}
+        self.assertFalse(self.may(asked(**send))["allow"])
+        question = door.open_asks("asker")[0]
+        self.assertIn("Nora Quill", question["why"])
+        self.assertIn(["", "Hi Nora, we met"], question["carries"])
+        self.hub.door_answer("asker", question["id"], True)
+        self.assertTrue(self.may(asked(**send))["allow"])
+
     def test_a_yes_for_a_profile_change_is_good_for_that_site_and_those_words(self):
         number = ledger.propose("asker", "profile_edit", "naukri", "New headline on Naukri", None, "Builds evaluation tools", "It is found more.", "{}")["id"]
         self.hub.decide("asker", number, True, "app")
@@ -297,8 +368,8 @@ class DoorTests(unittest.TestCase):
             deliver.assert_called_once()
 
 
-LINNEA, VASUDHA, ME = (f"ACoAA{letter * 25}" for letter in "LVM")
-PEOPLE = {LINNEA: "https://www.linkedin.com/in/linnea-zhang/", VASUDHA: "https://www.linkedin.com/in/vasudha-tucker/", ME: "https://www.linkedin.com/in/asha-rao/", "me": "https://www.linkedin.com/in/asha-rao/"}
+NORA, VERA, ME = (f"ACoAA{letter * 25}" for letter in "NVM")
+PEOPLE = {NORA: "https://www.linkedin.com/in/nora-quill/", VERA: "https://www.linkedin.com/in/vera-stone/", ME: "https://www.linkedin.com/in/asha-rao/", "me": "https://www.linkedin.com/in/asha-rao/"}
 
 
 def who_is(number):
@@ -309,44 +380,44 @@ class LinkedInTests(unittest.TestCase):
     """A message or a request the bot sends on LinkedIn by hand. The names are made up."""
 
     def event(self, **card):
-        return {"kind": "message", "target": "contact:1", "body": "Hi Linnea, thanks for the note.", "card": {"who": "Linnea Zhang", "url": PEOPLE[LINNEA], "thread": "https://www.linkedin.com/messaging/thread/2-MjIyMjViMT==/", **card}}
+        return {"kind": "message", "target": "contact:1", "body": "Hi Nora, thanks for the note.", "card": {"who": "Nora Quill", "url": PEOPLE[NORA], "thread": "https://www.linkedin.com/messaging/thread/2-MjIyMjViMT==/", **card}}
 
-    def message(self, text="Hi Linnea, thanks for the note.", thread="2-MjIyMjViMT==", to=ME, **page):
+    def message(self, text="Hi Nora, thanks for the note.", thread="2-MjIyMjViMT==", to=ME, **page):
         return asked(url="https://www.linkedin.com/voyager/api/x?action=createMessage", body=json.dumps({"message": {"body": {"text": text}, "conversationUrn": f"urn:li:msg_conversation:(urn:li:fsd_profile:{to},{thread})"}}), values=[],
-                     page={"url": "https://www.linkedin.com/messaging/", "headings": ["Linnea Zhang"], **page})
+                     page={"url": "https://www.linkedin.com/messaging/", "headings": ["Nora Quill"], **page})
 
     def test_only_the_approved_words_to_the_approved_person(self):
         self.assertEqual(door.wrong_message(self.event(), self.message(), who_is), "")
-        self.assertIn("words", door.wrong_message(self.event(), self.message(text="Hi Linnea!"), who_is))
+        self.assertIn("words", door.wrong_message(self.event(), self.message(text="Hi Nora!"), who_is))
         self.assertIn("thread", door.wrong_message(self.event(), self.message(thread="2-OTHER"), who_is))
-        self.assertIn("on top", door.wrong_message(self.event(), self.message(headings=["Vasudha Tucker"]), who_is))
+        self.assertIn("on top", door.wrong_message(self.event(), self.message(headings=["Vera Stone"]), who_is))
 
     def test_without_a_known_thread_linkedins_number_says_whose_it_is(self):
         event = self.event(thread=None)
-        self.assertEqual(door.wrong_message(event, self.message(people=[f"https://www.linkedin.com/in/{LINNEA}"]), who_is), "")
-        self.assertIn("another", door.wrong_message(event, self.message(people=[f"https://www.linkedin.com/in/{VASUDHA}"]), who_is))
-        self.assertEqual(door.wrong_message(event, self.message(people=["https://www.linkedin.com/in/linnea-zhang"]), who_is), "")
+        self.assertEqual(door.wrong_message(event, self.message(people=[f"https://www.linkedin.com/in/{NORA}"]), who_is), "")
+        self.assertIn("another", door.wrong_message(event, self.message(people=[f"https://www.linkedin.com/in/{VERA}"]), who_is))
+        self.assertEqual(door.wrong_message(event, self.message(people=["https://www.linkedin.com/in/nora-quill"]), who_is), "")
         self.assertIsNone(door.wrong_message(event, self.message(people=["https://www.linkedin.com/in/ACoAA" + "X" * 25]), who_is))
 
     def test_what_carries_no_words_is_no_message(self):
         self.assertIsNone(door.wrong_message(self.event(), asked(url="https://www.linkedin.com/voyager/api/quota", body='{"count": 1}', values=[]), who_is))
 
     def invite(self, number, note=None, **card):
-        event = {"kind": "connect", "target": "contact:1", "body": note or "", "card": {"who": "Linnea Zhang", "url": PEOPLE[LINNEA], "without_note": not note, **card}}
-        return event, asked(url="https://www.linkedin.com/voyager/api/relationships", values=[], page={"url": PEOPLE[LINNEA], "headings": ["Linnea Zhang"]},
+        event = {"kind": "connect", "target": "contact:1", "body": note or "", "card": {"who": "Nora Quill", "url": PEOPLE[NORA], "without_note": not note, **card}}
+        return event, asked(url="https://www.linkedin.com/voyager/api/relationships", values=[], page={"url": PEOPLE[NORA], "headings": ["Nora Quill"]},
                             body=json.dumps({"invitee": {"inviteeUnion": {"memberProfile": f"urn:li:fsd_profile:{number}"}}, **({"customMessage": note} if note else {})}))
 
     def test_a_request_goes_to_the_person_it_names_not_to_whose_page_it_is_on(self):
-        self.assertEqual(door.wrong_invite(*self.invite(LINNEA), who_is), "")
-        self.assertEqual(door.wrong_invite(*self.invite(LINNEA, "Hi Linnea"), who_is), "")
-        self.assertIn("somebody else", door.wrong_invite(*self.invite(VASUDHA), who_is))  # "People also viewed", beside Linnea's profile
+        self.assertEqual(door.wrong_invite(*self.invite(NORA), who_is), "")
+        self.assertEqual(door.wrong_invite(*self.invite(NORA, "Hi Nora"), who_is), "")
+        self.assertIn("somebody else", door.wrong_invite(*self.invite(VERA), who_is))  # "People also viewed", beside Nora's profile
 
     def test_a_request_to_somebody_whose_profile_nobody_noted_never_goes(self):
-        self.assertIn("profile", door.wrong_invite(*self.invite(LINNEA, url=None), who_is))
+        self.assertIn("profile", door.wrong_invite(*self.invite(NORA, url=None), who_is))
 
     def test_another_note_than_the_approved_one(self):
-        event, _ = self.invite(LINNEA, "Hi Linnea")
-        self.assertIn("note", door.wrong_invite(event, self.invite(LINNEA, "Hi there")[1], who_is))
+        event, _ = self.invite(NORA, "Hi Nora")
+        self.assertIn("note", door.wrong_invite(event, self.invite(NORA, "Hi there")[1], who_is))
 
 
 class MakeTests(unittest.TestCase):

@@ -29,6 +29,16 @@ class NamesTests(unittest.TestCase):
         self.assertEqual(self.unknown("Cut errors. Shipped it to 30K stores for $2M."), [])
 
 
+    def test_titles_the_tagline_and_projects_are_looked_at_too(self):
+        content = resume_with()
+        content["basics"]["label"] = "Data Scientist | Rust"
+        content["work"][0]["position"] = "Head of Machine Learning"
+        content["projects"] = [{"name": "Terraform setup", "keywords": ["Kafka"]}]
+        source = MASTER + "Data Scientist at Northwind"
+        self.assertEqual(ground.unknown_names(content, source, synonyms.DEFAULT_GROUPS), ["Kafka", "Rust", "Terraform"])
+        self.assertEqual(ground.unknown_titles(content, source), ["Head of Machine Learning", "Rust"])
+
+
 class LinesTests(unittest.TestCase):
     def test_only_what_is_new_is_shown_with_its_source(self):
         old, new, odd = "Ranking service in PyTorch for the search page.", "Forecast demand for 1,200 stores; error 18% lower than the old rules.", "Led a team of ten engineers across three continents."

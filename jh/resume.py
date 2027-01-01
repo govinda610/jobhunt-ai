@@ -260,7 +260,8 @@ HEADINGS = {
     "skills": r"((technical|core|key) )?(skills|technologies|competencies)( (&|and) tools)?|tech stack|tools",
 }
 FILLER = ("hardworking", "hard-working", "team player", "results-driven", "detail-oriented", "passionate",
-          "self-starter", "go-getter", "synergy", "think outside the box")
+          "self-starter", "go-getter", "synergy", "think outside the box", "spearhead", "cutting-edge", "state-of-the-art", "leverag", "driving impact", "seamless",
+          "proven track record", "world-class", "in progress")
 WEAK_START = re.compile(r"^(responsible for|worked on|helped|assisted|involved in|duties included)", re.IGNORECASE)
 STOPWORDS = {
     "the", "and", "for", "with", "from", "that", "this", "into", "over", "across", "using", "used", "were",
@@ -325,6 +326,8 @@ def check(pdf, content=None, keywords=None, groups=None, like=None, max_pages=1,
     if content and master_text is not None:
         names = ground.unknown_names(content, f"{master_text}\n{json.dumps(approved or [], ensure_ascii=False)}", groups)
         add("names", "warn" if names else "pass", f"neither in the master CV nor in a resume they approved: {', '.join(names)}. True: add it to the master CV. Not sure: take it out" if names else "")
+        titles = ground.unknown_titles(content, f"{master_text}\n{json.dumps(approved or [], ensure_ascii=False)}")
+        add("titles", "warn" if titles else "pass", f"no source of theirs has: {', '.join(titles)}. A job title stays as the employer gave it; the line under the name says what they are, not what the posting wants" if titles else "")
         lines = ground.new_lines(content, approved or [], master_text)
         lost = [one["line"][:60] for one in lines if one["nearest"] is None]
         add("sources", "warn" if lost else "pass", f"no line of the master CV comes close to: {'; '.join(lost)}" if lost else "")

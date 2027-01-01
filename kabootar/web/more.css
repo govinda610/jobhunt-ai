@@ -94,7 +94,13 @@ main:focus { outline: none; } .two > :only-child { grid-column: 1 / -1; } .bye p
 [data-page="today"] main { pointer-events: none; } [data-page="today"] main > :not(.hero, .bye) { pointer-events: auto; }
 .read { margin-inline: auto; }
 @media (min-width: 721px) { #opening { top: 4svh; } }
-.checkme { padding: 4px 16px 0; } .files { margin: 14px 0; display: flex; gap: 10px; flex-wrap: wrap; } .sentform dd { overflow-wrap: anywhere; }
+.checkme { padding: 4px 16px 0; }
+.fresh { padding: 4px 16px 0; }
+.fresh summary { cursor: pointer; padding: 12px 0; }
+.fresh ul { margin: 0; padding: 0; list-style: none; }
+.fresh li { padding: 10px 0; border-top: 1px solid var(--line); }
+.fresh p { margin: 0; overflow-wrap: anywhere; }
+ .files { margin: 14px 0; display: flex; gap: 10px; flex-wrap: wrap; } .sentform dd { overflow-wrap: anywhere; }
 .tight .btn { white-space: nowrap; flex: none; } [data-page="setup"] #city .layer, [data-page="in"] #city .layer { bottom: 0; }
 
 /* numbered instructions in a sheet */

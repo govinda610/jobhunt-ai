@@ -167,13 +167,14 @@ const LANDS = {
     india: "India",
     uae: "United Arab Emirates",
     singapore: "Singapore",
+    malaysia: "Malaysia",
     uk: "United Kingdom",
     usa: "United States",
     switzerland: "Switzerland",
     germany: "Germany",
     japan: "Japan",
   },
-  MONEY_OF = { india: "INR", uae: "AED", singapore: "SGD", uk: "GBP", usa: "USD", switzerland: "CHF", germany: "EUR", japan: "JPY" },
+  MONEY_OF = { india: "INR", uae: "AED", singapore: "SGD", malaysia: "MYR", uk: "GBP", usa: "USD", switzerland: "CHF", germany: "EUR", japan: "JPY" },
   PLACE_OF = { usa: "State, or New York City", switzerland: "Canton" };
 function offerSheet(id) {
   const o = id === "present" ? OFFERS.present || { terms: {}, country: "india", currency: "INR" } : OFFERS.offers.find((x) => String(x.id) === id),

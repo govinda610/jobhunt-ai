@@ -228,7 +228,7 @@ def make_card(conn, contact, job_id, extra):
     return json.dumps(card, ensure_ascii=False)
 
 
-def propose(conn, prefs, kind, target, summary=None, payload_path=None, reason=None, job_id=None, extra=None):
+def propose(conn, prefs, kind, target, summary=None, payload_path=None, reason=None, job_id=None, extra=None, as_it_is=None):
     now = utc_now()
     contact = profiles.contact_for(conn, target) if kind in WORDED else None
     require_allowed(conn, kind, target, (extra or {}).get("to"))
@@ -239,6 +239,12 @@ def propose(conn, prefs, kind, target, summary=None, payload_path=None, reason=N
     if kind == "email_send" and remote.on() and not (extra or {}).get("subject"):
         raise Refused("an email needs --subject: the person approves it with the words")
     body = read_form(payload_path) if kind == "apply" and remote.on() else read_words(kind, payload_path, reason)
+    if kind in TO_PEOPLE and body and as_it_is is None:
+        others = remote.call("list")["events"] if remote.on() else list_events(conn)["events"]
+        found = reads_like_a_form(body, [one["body"] for one in others if one["kind"] in TO_PEOPLE and one["body"] and one["target"] != target and one["state"] in ("proposed", "approved", "done")
+                                         and one["created_at"] > iso(now - timedelta(days=14))])
+        if found:
+            raise Refused(f"not proposed yet, this reads like a mass mailing: {'; '.join(found)}. Write it again, or keep it with --as-it-is \"WHY\"")
     applying_to = apply_job_id(kind, target)
     if applying_to is not None:
         require_no_cooldown(conn, applying_to, now)
@@ -250,17 +256,12 @@ def propose(conn, prefs, kind, target, summary=None, payload_path=None, reason=N
         result = propose_event(conn, prefs, kind, target, summary, payload_path, now, body, reason, card)
     if applying_to is not None:
         result["history"] = store.application_history(conn, applying_to)
-    if kind in TO_PEOPLE and body:
-        others = remote.call("list")["events"] if remote.on() else list_events(conn)["events"]
-        better = reads_like_a_form(body, [one["body"] for one in others if one["id"] != result["id"] and one["kind"] in TO_PEOPLE and one["body"] and one["created_at"] > iso(now - timedelta(days=14))])
-        if better:
-            result["make_it_better"] = better
     return result
 
 
 def reads_like_a_form(body, others):
-    """What gives a message away as a mass mailing, as far as code can see it. Said to the writer, who proposes again; nothing is refused."""
-    opening = lambda text: " ".join(re.sub(r"^\s*\S+(\s+\S+)?\s*[,.!\u2014-]+", "", text, count=1).split()[:4]).lower()
+    """What gives a message away as a mass mailing, as far as code can see it. Said to the writer before the person sees it."""
+    opening = lambda text: " ".join(re.sub(r"^\s*\S+(\s+\S+){0,2}\s*[,.!\u2014-]+(\s*\S+ here\b[,.]?)?", "", text, count=1).split()[:8]).lower()  # without "Hi NAME, NAME here."
     plain = re.sub(r"https?://\S+", "", body)
     found = []
     if len(plain) > 450:
@@ -269,7 +270,7 @@ def reads_like_a_form(body, others):
         found.append("a long dash: hardly anybody types one")
     if len(re.findall(r"\d[\d.,]*\s?(?:%|K\b|M\b|x\b)", plain)) > 2:
         found.append("more than two figures: keep the one that answers what this person would ask")
-    if opening(body) and any(opening(body) == opening(other) for other in others):
+    if opening(body).count(" ") == 7 and any(opening(body) == opening(other) for other in others):
         found.append("it opens like another message of these two weeks")
     if "blurb" in body.lower():
         found.append("the forwardable blurb again: 'I can share my resume' is enough")

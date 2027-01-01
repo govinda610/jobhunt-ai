@@ -27,6 +27,7 @@ COUNTRY_WORDS = {
     "CH": ("switzerland", "zurich", "zürich", "geneva", "lausanne", "basel"),
     "AE": ("united arab emirates", "uae", "dubai", "abu dhabi"),
     "SG": ("singapore",),
+    "MY": ("malaysia", "kuala lumpur", "petaling jaya", "cyberjaya", "penang", "selangor", "johor bahru"),
     "JP": ("japan", "tokyo", "osaka", "kyoto"),
     "CA": ("canada", "toronto", "vancouver", "montreal", "ottawa"),
     "AU": ("australia", "sydney", "melbourne"),

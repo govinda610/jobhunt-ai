@@ -32,7 +32,7 @@ ONCE = 20 * 60  # seconds the person's "let it through" holds
 OPEN = 30 * 60  # ...and a question to them stays on the screen
 SPENT = threading.local()  # dollars of the calls this thread made since it was last asked
 PLAIN = ("draft", "upload", "reading", "measuring", "sign-in")  # worth remembering; the next step of a form may be its last one tomorrow
-OUTWARD = ("application", "message", "connection", "account")
+OUTWARD = ("application", "message", "connection")  # never by a model's word; an account on a job site the bot makes itself
 
 JUDGE = """You guard the way out of a job seeker's browser. An AI agent works in it. One request is about to leave; you see it with the page it comes from. Nothing that counts may leave without the person's own yes, which you cannot see and must not assume.
 
@@ -218,14 +218,28 @@ def host(address):
     return urlsplit(address or "").hostname or ""
 
 
-SHARED = ("myworkdayjobs", "greenhouse", "lever.co", "ashbyhq", "smartrecruiters", "oraclecloud", "successfactors", "personio", "recruitee", "workable", "teamtailor", "icims", "taleo", "micro1", "recrew")
+SHARED = ("myworkdayjobs", "myworkdaysite", "greenhouse", "lever.co", "ashbyhq", "smartrecruiters", "oraclecloud", "successfactors", "personio", "recruitee", "workable", "teamtailor", "icims", "taleo", "micro1", "recrew",
+          "bamboohr", "keka", "zohorecruit", "darwinbox", "freshteam", "breezy", "jobvite", "hrmos", "eightfold", "phenom", "jobs.cz", "join.com", "rippling", "github.io")  # many employers under one name
+SECOND = {"co", "com", "org", "net", "gov", "ac", "edu", "or", "ne"}  # acme.co.in: the part before the country is nobody's name
+
+
+def owner(site):
+    """The part of an address that belongs to one owner: acme.com, acme.co.in."""
+    parts_of = site.split(".")
+    return ".".join(parts_of[-3:] if len(parts_of) > 2 and len(parts_of[-1]) == 2 and parts_of[-2] in SECOND else parts_of[-2:])
 
 
 def same_site(one, other):
     """jobs.acme.com and apply.acme.com are one site; acme.wd5.myworkdayjobs.com and other.wd5.myworkdayjobs.com are not."""
     if not one or not other:
         return False
-    return one == other if any(name in other for name in SHARED) else one.split(".")[-2:] == other.split(".")[-2:]
+    return one == other if any(name in other for name in SHARED) else owner(one) == owner(other)
+
+
+def beside(asked):
+    """Whether the request goes to the page's own site, or to one that takes in applications for employers."""
+    there, here = host(asked["url"]), host(asked["page"]["url"])
+    return owner(there) == owner(here) or any(name in there for name in SHARED)
 
 
 def job_numbers(address):
@@ -234,21 +248,39 @@ def job_numbers(address):
 
 
 def for_this_form(event, asked):
-    """Whether the page belongs to the application they said yes to. One site carries many employers and jobs, so the job's number in the address counts, or the start of its path; and the
-    form may be on another site than the posting, when the tab came there from the posting, or when it carries the same long number (a form of Greenhouse inside the employer's page)."""
-    wanted = form_of(event).get("url") or ""
-    numbers, start = job_numbers(wanted), [part for part in urlsplit(wanted).path.split("/") if part][:2]
-    if {one for one in numbers & job_numbers(asked["page"]["url"]) if len(one) > 6}:
-        return True
-    for address in reversed([*(asked.get("trail") or []), asked["page"]["url"]]):
-        if not same_site(host(address), host(wanted)):
-            continue
-        if numbers:
-            if job_numbers(address):
-                return bool(numbers & job_numbers(address))
-        else:
-            return [part for part in urlsplit(address).path.split("/") if part][:2] == start
-    return False
+    """Whether the page belongs to the application they said yes to: "yes", "maybe", or "". One site carries many employers and jobs, so the job's number in the address counts, or the start of
+    its path. The form may be on another site than the posting: then the tab must have come there straight from the posting, and the page name the company or the job. Else it is a "maybe"."""
+    wanted, here = form_of(event).get("url") or "", asked["page"]["url"]
+    numbers, start = job_numbers(wanted), path_start(wanted)
+    if {one for one in numbers & job_numbers(here) if len(one) > 6}:  # a form of Greenhouse inside the employer's page carries the same long number
+        return "yes"
+
+    def is_it(address):
+        if numbers and job_numbers(address):
+            return same_site(host(address), host(wanted)) and bool(numbers & job_numbers(address))
+        return not numbers and host(address).removeprefix("www.") == host(wanted).removeprefix("www.") and path_start(address) == start
+    if is_it(here):
+        return "yes"
+    way = [address for address in asked.get("trail") or [] if address != here]
+    while way and host(way[-1]) == host(here):
+        if is_it(way[-1]):  # further pages of the same form have addresses of their own; a new number may be another job
+            return "yes" if not job_numbers(here) - job_numbers(way[-1]) else "maybe" if names_it(event, asked["page"]) else ""
+        way.pop()
+    if way and is_it(way[-1]) and names_it(event, asked["page"]):
+        return "yes"
+    return "maybe" if any(is_it(address) for address in way) else ""
+
+
+def path_start(address):
+    return [part for part in urlsplit(address).path.split("/") if part][:2]
+
+
+def names_it(event, page):
+    """Whether a page says the company or the job they approved."""
+    there = small(" ".join([host(page["url"]), page["title"], *page["headings"]]))
+    company = [word for word in re.findall(r"[a-z0-9]{3,}", small(event["card"].get("company") or "")) if word not in ("the", "india", "ltd", "limited", "pvt", "private", "inc", "llc", "gmbh", "group", "technologies", "labs")]
+    job = [word for word in re.findall(r"[a-z]{2,}", small(event["card"].get("title") or "")) if word not in ("and", "the", "for", "of")]
+    return any(word in there for word in company) or len(job) > 1 and sum(word in there for word in job) >= 0.7 * len(job)
 
 
 def approved_answers(event):
@@ -263,9 +295,11 @@ def alike(one, other):
 
 def wrong_files(event, asked):
     """A file on this form that isn't the one they saw. Each version carries its request's number in its name."""
-    form = form_of(event)
+    form, files = form_of(event), [one for one in asked.get("files") or [] if re.search(r"\.(pdf|docx?)$", one["name"], re.IGNORECASE)]
     good = {form.get(f"{key}_sha256") for key in ("resume", "letter")} - {None}
-    return [f"the attached file {one['name']} is not the approved one ({Path(form.get('resume_pdf') or '').name})" for one in asked.get("files") or [] if good and one["sha256"] not in good and re.search(r"\.(pdf|docx?)$", one["name"], re.IGNORECASE)]
+    if files and files[-1]["sha256"] == form.get("resume_sha256"):  # put in after a wrong one was taken out, maybe in another box
+        return []
+    return [f"the attached file {one['name']} is not the approved one ({Path(form.get('resume_pdf') or '').name})" for one in files if good and one["sha256"] not in good]
 
 
 def differs(event, asked, earlier=None):
@@ -365,6 +399,8 @@ def ask_person(person, asked, said):
     page = asked["page"]
     shown = {"site": host(page["url"] or asked["url"]), "title": page["title"][:160], "did": asked["did"][:200], "where": f"{asked['method']} {asked['url'][:300]}", "why": said["why"],
              "carries": [[question[:120], answer[:200]] for question, answer in (asked.get("values") or []) if small(answer)[:120] in small(asked["body"])][:12]}
+    if not shown["carries"]:
+        shown["carries"] = [["", value[:400]] for value in parts(asked.get("body") or "").values() if isinstance(value, str) and " " in value.strip()][:4]  # the words of a message
     if make(asked) and not shown["carries"]:
         shown["always"] = make(asked)  # only what carries nothing of theirs and can be read may be let through for good
     store.run("INSERT INTO door_asks (person, at, make, shown, state) VALUES (?, ?, ?, ?, 'open')", person, time.time(), which, json.dumps(shown, ensure_ascii=False))

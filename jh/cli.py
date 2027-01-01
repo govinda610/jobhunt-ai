@@ -77,7 +77,7 @@ def cmd_act_propose(args):
         require_design(home, args.payload)
     with open_db(home) as conn:
         return act.propose(conn, prefs.load(home), args.kind, args.target, summary, args.payload, args.why, args.job,
-                           {"subject": args.subject, "to": args.to, "attachments": args.attach, "thread": args.thread})
+                           {"subject": args.subject, "to": args.to, "attachments": args.attach, "thread": args.thread}, args.as_it_is)
 
 
 def require_design(home, payload_path):
@@ -223,6 +223,7 @@ def build_parser():
     propose.add_argument("--attach", action="append", metavar="FILE", help="email_send: a file that goes with it (repeat for more)")
     propose.add_argument("--thread", metavar="URL", help="message: the LinkedIn thread it answers (https://www.linkedin.com/messaging/thread/...), for somebody who isn't a connection")
     propose.add_argument("--force", metavar="REASON", help="apply: propose a job that is not ready (the person asked)")
+    propose.add_argument("--as-it-is", metavar="WHY", help="a message: propose these words although they read like a mass mailing")
     propose.set_defaults(handler=cmd_act_propose)
 
     for verb, handler in [("approve", cmd_act_approve), ("reject", cmd_act_reject)]:

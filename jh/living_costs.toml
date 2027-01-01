@@ -7,7 +7,8 @@
 #   like        a city the page doesn't list has the prices of this one
 # insurance, flight and market have no page a program can read: `jh doctor` says when `checked_by_hand` is half a year old. Where each comes from:
 #   Zurich: expat-savvy.ch, 2027. United States: KFF's survey of employers, 2026. United Kingdom: gov.uk's health surcharge. Dubai: hayah.com, a quarter
-#   of a family of four (in Abu Dhabi the employer must cover a wife or husband). Singapore: moneysmart.sg. Flights: airlines and fare pages, December 2026.
+#   of a family of four (in Abu Dhabi the employer must cover a wife or husband). Singapore: moneysmart.sg. Kuala Lumpur: calculatormalaysia.com, the middle of four local covers,
+#   an estimate. Flights: airlines and fare pages, December 2026.
 checked = "2026-12-29"
 checked_by_hand = "2026-12-29"
 market_source = "https://www.levels.fyi/t/software-engineer/title/machine-learning-engineer"
@@ -33,6 +34,7 @@ Chennai = { country = "IN", prices = 22.1, rents = 5.9 }
 Dubai = { country = "AE", taxes = "uae", currency = "AED", prices = 66.1, rents = 52.8, insurance = [0, 4250], flight = [1150, "AED"] }
 "Abu Dhabi" = { country = "AE", taxes = "uae", currency = "AED", prices = 59.5, rents = 43.4, flight = [644, "AED"], market = 408000 }
 Singapore = { country = "SG", taxes = "singapore", currency = "SGD", prices = 95.9, rents = 68.7, insurance = [0, 2160], flight = [498, "SGD"], market = 156740 }
+"Kuala Lumpur" = { country = "MY", taxes = "malaysia", currency = "MYR", prices = 39.0, rents = 12.3, insurance = [1450, 2900], flight = [30628, "INR"], market = 83187 }
 Tokyo = { country = "JP", taxes = "japan", currency = "JPY", prices = 55.5, rents = 28.7, flight = [39970, "JPY"], market = 9909736 }
 Zurich = { country = "CH", taxes = "switzerland", state = "zurich", currency = "CHF", prices = 119.5, rents = 62.6, insurance = [6180, 12360], flight = [614, "USD"], market = 136158 }
 London = { country = "GB", taxes = "uk", currency = "GBP", prices = 85.2, rents = 60.6, insurance = [1035, 2070], flight = [994, "GBP"], market = 127610 }

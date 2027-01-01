@@ -3,6 +3,7 @@
 A referred application gets to an interview far more often than a cold one (Ashby, 38 million applications: 40 against 3 in a hundred; part of that is who gets referred). People met once
 or long ago help more than close friends and strangers (Rajkumar et al., Science 2022). So: ask first, give it some days, then apply anyway. Nothing here sends or decides; the person does."""
 
+import json
 import re
 from datetime import timedelta
 
@@ -22,7 +23,8 @@ SENIOR = re.compile(r"\b(lead|manager|principal|staff|senior|sr)\b", re.IGNORECA
 
 
 def requests_of(conn):
-    return remote.call("list")["events"] if remote.on() else act.list_events(conn)["events"]
+    events = remote.call("list")["events"] if remote.on() else act.list_events(conn)["events"]
+    return [{**event, "card": event["card"] if isinstance(event.get("card"), dict) else json.loads(event.get("card") or "{}")} for event in events]
 
 
 def usefulness(contact, company_id):

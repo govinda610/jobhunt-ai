@@ -13,7 +13,7 @@ Board = namedtuple("Board", "source every pages floor", defaults=(1, 4))  # floo
 
 COUNTRY_NAMES = {"IN": "India", "US": "United States", "GB": "United Kingdom", "IE": "Ireland", "NL": "Netherlands", "DE": "Germany", "FR": "France",
                  "SE": "Sweden", "DK": "Denmark", "FI": "Finland", "ES": "Spain", "PT": "Portugal", "PL": "Poland", "CH": "Switzerland",
-                 "AE": "United Arab Emirates", "SG": "Singapore", "JP": "Japan", "CA": "Canada", "AU": "Australia"}
+                 "AE": "United Arab Emirates", "SG": "Singapore", "MY": "Malaysia", "JP": "Japan", "CA": "Canada", "AU": "Australia"}
 LINKEDIN = "linkedin_guest"  # signed out: never the person's account
 CITY_BOARDS = {"IN": [Board(LINKEDIN, 6, 3), Board("indeed", 6, 4), Board("foundit", 8), Board("instahyre", 12), Board("hirist", 12), Board("naukri", 12, 4)]}  # one search a city: Naukri answers a list of cities with a few jobs only
 COUNTRY_BOARDS = {"IN": [Board("iimjobs", 24), Board("freehire", 12)], "AE": [Board("bayt", 24)],
