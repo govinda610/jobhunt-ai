@@ -1,4 +1,4 @@
-"""Net pay abroad (jh/netpay.py), against what each country's own authority published or its own calculator said on 2026-12-28."""
+"""Net pay abroad (jh/netpay.py), against what each country's own authority published or its own calculator said, read on 2027-01-01."""
 
 import unittest
 
@@ -22,18 +22,18 @@ class UkTests(unittest.TestCase):
 
 
 class UsaTests(unittest.TestCase):
-    def test_the_annual_table_of_irs_publication_15_t_for_2026(self):
-        """https://www.irs.gov/pub/irs-prior/p15t--2026.pdf: tax withheld at a yearly wage. Its table is for wages less 8,600 (single) or 12,900 (married)."""
-        for wage, single in ((19900, 1240), (57900, 5800), (113200, 17966), (209275, 41024), (263725, 58448), (648100, 192979.25)):
+    def test_the_annual_table_of_irs_publication_15_t_for_2027(self):
+        """https://www.irs.gov/pub/irs-prior/p15t--2027.pdf: single, at the standard schedule's own boundaries (20,800 / 60,025 / 117,125 / 216,325 / 272,550 / 669,375); at wage+8,600 the Step-2 tables quote the same tax. Married, at the tax tables of Revenue Procedure 2026-35 Table 1."""
+        for wage, single in ((20800, 1280), (60025, 5987), (117125, 18549), (216325, 42357), (272550, 60349), (669375, 199237.75)):
             self.assertAlmostEqual(net("usa", wage + 8600, state="texas")["tax"], single, places=2)
-        for wage, married in ((44100, 2480), (120100, 11600), (230700, 35932), (422850, 82048), (531750, 116896), (788000, 206583.50)):
-            self.assertAlmostEqual(net("usa", wage + 12900, state="Texas", status="married")["tax"], married, places=2)
+        for taxable, married in ((25600, 2560), (104050, 11974), (218250, 37098), (416650, 84714), (529100, 120698), (793650, 213290.50)):
+            self.assertAlmostEqual(net("usa", taxable + 33200, state="texas", status="married")["tax"], married, places=2)
 
     def test_social_security_stops_at_its_ceiling_and_medicare_does_not(self):
-        """https://www.ssa.gov/news/en/cola/factsheets/2026.html: 7.65 percent up to 184,500; 1.45 on all; 0.9 more above 200,000 (250,000 together)."""
+        """https://www.ssa.gov/news/en/cola/factsheets/2027.html: 7.65 percent up to 192,300; 1.45 on all; 0.9 more above 200,000 (250,000 together)."""
         self.assertAlmostEqual(net("usa", 1000, state="texas")["contributions"], 76.50)  # Publication 15's own example
-        self.assertAlmostEqual(net("usa", 300000, state="texas")["contributions"], 184500 * 0.062 + 300000 * 0.0145 + 100000 * 0.009, places=2)
-        self.assertAlmostEqual(net("usa", 300000, state="texas", status="married")["contributions"], 184500 * 0.062 + 300000 * 0.0145 + 50000 * 0.009, places=2)
+        self.assertAlmostEqual(net("usa", 300000, state="texas")["contributions"], 192300 * 0.062 + 300000 * 0.0145 + 100000 * 0.009, places=2)
+        self.assertAlmostEqual(net("usa", 300000, state="texas", status="married")["contributions"], 192300 * 0.062 + 300000 * 0.0145 + 50000 * 0.009, places=2)
 
     def test_a_state_nobody_checked_is_refused(self):
         for state in ("", "ohio"):
@@ -49,14 +49,14 @@ class SingaporeTests(unittest.TestCase):
 
 
 class CaliforniaTests(unittest.TestCase):
-    def test_the_state_s_own_table_for_2026(self):
-        """https://www.ftb.ca.gov/forms/ Form 540 2EZ tables for 2026: tax on a year's pay, standard deduction and personal credit counted, to the nearest dollar."""
-        for status, pay, tax in (("single", 24999, 109), ("single", 88900, 3879), ("single", 99900, 4902), ("married", 190900, 8975), ("married", 198400, 9673)):
+    def test_the_state_s_own_withholding_schedule_for_2027(self):
+        """https://edd.ca.gov/siteassets/files/pdf_pub_ctr/27methb.pdf, Method B exact calculation for 2027, annual: tax on wages less the standard deduction, less the exemption credit. A shade more than the year's final tax: the tax board's own 2027 figures come with its October 2027 indexing."""
+        for status, pay, tax in (("single", 24999, 120.36), ("single", 60000, 1730.39), ("single", 88900, 4266.42), ("single", 200000, 15631.75), ("married", 190900, 9872.78), ("married", 198400, 10640.21)):
             self.assertAlmostEqual(net("usa", pay, state="california", status=status)["tax"] - net("usa", pay, state="texas", status=status)["tax"], tax, delta=1.5, msg=pay)
 
     def test_disability_insurance_has_no_ceiling(self):
-        """https://edd.ca.gov/siteassets/files/pdf_pub_ctr/de3395.pdf: 1.3 percent of all wages in 2026."""
-        self.assertAlmostEqual(net("usa", 300000, state="California")["contributions"] - net("usa", 300000, state="texas")["contributions"], 3900, places=2)
+        """https://www.edd.ca.gov/payroll_taxes/rates_and_withholding.htm: 1.4 percent of all wages in 2027."""
+        self.assertAlmostEqual(net("usa", 300000, state="California")["contributions"] - net("usa", 300000, state="texas")["contributions"], 4200, places=2)
 
     def test_pay_above_what_was_checked_is_refused(self):
         with self.assertRaisesRegex(UsageError, "above"):
@@ -64,51 +64,53 @@ class CaliforniaTests(unittest.TestCase):
 
 
 class NewYorkTests(unittest.TestCase):
-    """NYS-50-T-NYS and NYS-50-T-NYC (1/26), example 3 of the exact calculation method: 50,000 a month with 3 exemptions. Without them the same
-    taxable pay is a year's pay of 597,000.80. The published tables round at each bracket, up to 5 a year."""
+    """NYS-50-T-NYS (1/27), for payrolls from 1 Jan 2027: the exact calculation method's annual schedule, on wages after the deduction allowance of 7,400
+    (single) or 7,950 (married). The published tables round at each bracket, up to 8 a year."""
 
     def more_than_texas(self, state, status, gross=597000.8):
         return net("usa", gross, state=state, status=status)["tax"] - net("usa", gross, state="texas", status=status)["tax"]
 
-    def test_the_state_s_example(self):
-        self.assertAlmostEqual(self.more_than_texas("new york", "single"), 12 * 3576.63, delta=5)
-        self.assertAlmostEqual(self.more_than_texas("new york", "married"), 12 * 3622.09, delta=5)
-
     def test_the_yearly_schedule(self):
-        for status, taxable, tax in (("single", 80650, 4190), ("single", 265400, 19091), ("married", 157650, 9388), ("married", 373200, 27600)):
-            self.assertAlmostEqual(self.more_than_texas("new york", status, taxable + (7400 if status == "single" else 7950)), tax, delta=5)
+        for status, taxable, tax in (("single", 80650, 4109), ("single", 157650, 9517), ("single", 265400, 19091), ("married", 107650, 5748), ("married", 211550, 13497), ("married", 323200, 20531), ("married", 373200, 27599)):
+            self.assertAlmostEqual(self.more_than_texas("new york", status, taxable + (7400 if status == "single" else 7950)), tax, delta=8)
 
     def test_the_city_adds_its_own(self):
-        self.assertAlmostEqual(self.more_than_texas("New York City", "single"), 12 * (3576.63 + 2070.50), delta=5)
+        """NYS-50-T-NYC (1/27): the city's annual schedule at taxable 60,000."""
+        self.assertAlmostEqual(self.more_than_texas("New York City", "single", 65000) - self.more_than_texas("new york", "single", 65000), 2236, delta=5)
 
     def test_family_leave_and_disability_stop_at_their_most(self):
-        """https://paidfamilyleave.ny.gov/2026: at most 411.91; disability at most 60 cents a week."""
+        """https://paidfamilyleave.ny.gov/2027: 0.452 percent up to 99,957, at most 451.81; disability at most 60 cents a week."""
         found = net("usa", 200000, state="new york city")["contributions"] - net("usa", 200000, state="texas")["contributions"]
-        self.assertAlmostEqual(found, 411.91 + 31.20, places=2)
+        self.assertAlmostEqual(found, 451.81 + 31.20, places=2)
 
 
 class GermanyTests(unittest.TestCase):
-    def test_the_finance_ministry_s_calculator_for_2026(self):
-        """https://www.bmf-steuerrechner.de, wage tax 2026: a year's pay, statutory insurance, extra health rate 2.9, no children, no church tax. Wage tax + solidarity surcharge."""
-        single = ((30000, 2248), (45000, 5570), (70000, 12220), (95000, 21343 + 118.16), (150000, 44193 + 2430.61), (320000, 116310 + 6397.05))
-        married = ((30000, 0), (45000, 1850), (70000, 6952), (95000, 13580), (150000, 33112), (320000, 104456 + 5745.08))
-        for status, figures in (("single", single), ("married", married)):
-            for gross, tax in figures:
-                self.assertAlmostEqual(net("germany", gross, status=status)["tax"], tax, places=1, msg=(status, gross))
+    def test_the_finance_ministry_s_calculator_for_2027(self):
+        """https://www.bmf-steuerrechner.de, wage tax: a year's pay, statutory insurance, extra health rate 2.9, no children, no church tax. Wage tax + solidarity surcharge. On 1 Jan 2027 the calculator still offers only 2026 and § 32a still says "ab dem Veranlagungszeitraum 2026": the reform raising the basic allowance to 12,564 had not passed, so the same tariff and programme govern 2027. Its 2026 figures carry the 2026 care insurance (2.4 percent childless), so they are reproduced here with that rate; the shipped rules carry the 2027 care rate (2.7, PNOG), anchored by the KSK's 2027 example below."""
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as home:
+            (Path(home) / "pay").mkdir()
+            (Path(home) / "pay" / "germany_rules.toml").write_text("care_rate = 0.024\n", encoding="utf-8")
+            net26 = lambda gross, status: netpay.take_home(Path(home), "germany", {"fixed": gross, "status": status})
+            single = ((30000, 2248), (45000, 5570), (70000, 12220), (95000, 21343 + 118.16), (150000, 44193 + 2430.61), (320000, 116310 + 6397.05))
+            married = ((30000, 0), (45000, 1850), (70000, 6952), (95000, 13580), (150000, 33112), (320000, 104456 + 5745.08))
+            for status, figures in (("single", single), ("married", married)):
+                for gross, tax in figures:
+                    self.assertAlmostEqual(net26(gross, status)["tax"], tax, places=1, msg=(status, gross))
 
     def test_the_insurance_s_own_example_and_its_ceilings(self):
-        """https://www.kuenstlersozialkasse.de, values for 2026: on 10,000 a year 158.33 a month and half the extra health rate (1.45 percent); unemployment 1.3 percent is on top."""
-        self.assertAlmostEqual(net("germany", 10000)["contributions"], 12 * 158.33 + 145 + 130, delta=0.1)
+        """https://www.kuenstlersozialkasse.de, Aktuelle Werte in der Sozialversicherung für 2027: on 10,000 a year 160.83 a month and half the extra health rate (1.45 percent); unemployment 1.3 percent is on top. Ceilings 2027: pension 106,200, health 76,500."""
+        self.assertAlmostEqual(net("germany", 10000)["contributions"], 12 * 160.83 + 145 + 130, delta=0.1)
         self.assertEqual(net("germany", 120000)["contributions"], net("germany", 200000)["contributions"])
 
 
 class SwitzerlandTests(unittest.TestCase):
     def test_the_canton_s_table(self):
-        """https://www.zh.ch/quellensteuer-tarife, 2026, tariffs A0 and B0 without church tax: percent of a month's gross."""
-        for month, single, married in ((7575, 8.32, None), (15000 + 675, 15.68, 12.15), (17000, 16.77, 13.36), (22000, 20.37, 17.24)):
+        """The federal tax administration's official 2027 tariff file for payroll systems (https://www.estv2.admin.ch/qst/2027/loehne/tar27zh.zip, made by the canton, valid from 1 Jan 2027), tariffs A0 and B0 without church tax: percent of a month's gross."""
+        for month, single, married in ((7575, 7.98, 5.42), (15675, 15.27, 11.96), (17000, 16.32, 13.16), (22000, 19.67, 17.01)):
             for status, percent in (("single", single), ("married", married)):
-                if percent is not None:
-                    self.assertAlmostEqual(net("switzerland", month * 12, state="Zürich", status=status)["tax"], month * 12 * percent / 100, places=2, msg=(month, status))
+                self.assertAlmostEqual(net("switzerland", month * 12, state="Zürich", status=status)["tax"], month * 12 * percent / 100, places=2, msg=(month, status))
 
     def test_what_is_paid_in(self):
         """The canton's own basis for the table: 5.3 percent, 1.1 and 1.0 up to 148,200 (1,630.20 and 1,482 at most), 6.5 for the pension fund."""

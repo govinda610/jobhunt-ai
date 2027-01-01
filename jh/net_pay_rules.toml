@@ -14,48 +14,49 @@ slabs = [[0, 0.20], [37700, 0.40], [125140, 0.45]]
 insurance_slabs = [[0, 0.0], [12570, 0.08], [50270, 0.02]]
 
 [usa]
-until = 2026-12-31
-year = "2026"
-checked = "2026-12-28"
-source = ["https://www.irs.gov/pub/irs-drop/rp-25-32.pdf", "https://www.ssa.gov/news/en/cola/factsheets/2026.html"]
+until = 2027-12-31
+year = "2027"
+checked = "2027-01-01"
+source = ["https://www.irs.gov/pub/irs-drop/rp-26-35.pdf", "https://www.ssa.gov/news/en/cola/factsheets/2027.html"]
 assumes = ["the standard deduction, no children counted", "nothing taken off for health insurance or a 401(k)"]
-standard_deduction = { single = 16100, married = 32200 }
+standard_deduction = { single = 16600, married = 33200 }
 social_security_rate = 0.062
-social_security_ceiling = 184500
+social_security_ceiling = 192300
 medicare_rate = 0.0145
 medicare_extra_rate = 0.009
 medicare_extra_from = { single = 200000, married = 250000 }
 
 [usa.slabs]
-single = [[0, 0.10], [12400, 0.12], [50400, 0.22], [105700, 0.24], [201775, 0.32], [256225, 0.35], [640600, 0.37]]
-married = [[0, 0.10], [24800, 0.12], [100800, 0.22], [211400, 0.24], [403550, 0.32], [512450, 0.35], [768700, 0.37]]
+single = [[0, 0.10], [12800, 0.12], [52025, 0.22], [109125, 0.24], [208325, 0.32], [264550, 0.35], [661375, 0.37]]
+married = [[0, 0.10], [25600, 0.12], [104050, 0.22], [218250, 0.24], [416650, 0.32], [529100, 0.35], [793650, 0.37]]
 
 [usa.states.texas]
 source = ["https://statutes.capitol.texas.gov/docs/CN/htm/CN.8.htm#8.24-a"]
 
 [usa.states.washington]
-source = ["https://dor.wa.gov/taxes-rates/income-tax", "https://esd.wa.gov/about-us/news-release/2025/paid-family-medical-leave-premium-rate-increases-113-2026", "https://wacaresfund.wa.gov/employers"]
-contributions = [{ rate = 0.0113, share = 0.7143, ceiling = 184500 }, { rate = 0.0058 }]   # family and medical leave; WA Cares
+source = ["https://dor.wa.gov/taxes-rates/income-tax", "https://paidleave.wa.gov/app/uploads/2026/10/Paycheck-insert-2027.pdf", "https://wacaresfund.wa.gov/employers"]
+contributions = [{ rate = 0.012, share = 0.707, ceiling = 192300 }, { rate = 0.0058 }]   # family and medical leave: 1.2 percent, your 70.7 percent share, up to the Social Security cap; WA Cares
 
-[usa.states.california]                 # the personal credit shrinks for high pay: at most 158 a year (316 married) more tax than this
-source = ["https://www.ftb.ca.gov/forms/2026/2026-540-tax-rate-schedules.pdf", "https://edd.ca.gov/siteassets/files/pdf_pub_ctr/de3395.pdf"]
+[usa.states.california]                 # the personal credit shrinks for high pay: at most 173.80 a year (347.60 married) more tax than this
+source = ["https://www.edd.ca.gov/payroll_taxes/rates_and_withholding.htm", "https://edd.ca.gov/siteassets/files/pdf_pub_ctr/27methb.pdf"]
+assumes = ["California as the employer takes it off (EDD Method B for 2027, published 12 Nov 2026): a shade more than the year's final tax", "the tax board's own 2027 figures come with its October 2027 indexing"]
 deduction = { single = 5900, married = 11800 }
-credit = { single = 158, married = 316 }
+credit = { single = 173.80, married = 347.60 }
 known_up_to = 1000000                   # another tax starts there
-contributions = [{ rate = 0.013 }]      # disability insurance
+contributions = [{ rate = 0.014 }]      # disability insurance, 1.4 percent from 2027, no ceiling
 [usa.states.california.slabs]
-single = [[0, 0.01], [11456, 0.02], [27157, 0.04], [42861, 0.06], [59498, 0.08], [75197, 0.093], [384109, 0.103], [460927, 0.113], [768213, 0.123]]
-married = [[0, 0.01], [22912, 0.02], [54314, 0.04], [85722, 0.06], [118996, 0.08], [150394, 0.093], [768218, 0.103], [921854, 0.113]]
+single = [[0, 0.011], [11456, 0.022], [27157, 0.044], [42861, 0.066], [59498, 0.088], [75197, 0.1023], [384109, 0.1133], [460927, 0.1243], [768213, 0.1353]]
+married = [[0, 0.011], [22912, 0.022], [54314, 0.044], [85722, 0.066], [118996, 0.088], [150394, 0.1023], [768218, 0.1133], [921854, 0.1243]]
 
-[usa.states.new_york]                   # the yearly schedule employers use to take the tax off
-source = ["https://www.tax.ny.gov/pdf/publications/withholding/nys50_t_nys.pdf", "https://paidfamilyleave.ny.gov/2026", "https://www.wcb.ny.gov/content/main/DisabilityBenefits/employer-disability-benefits.jsp"]
+[usa.states.new_york]                   # the yearly schedule employers use to take the tax off (NYS-50-T-NYS 1/27, for 2027)
+source = ["https://www.tax.ny.gov/pdf/publications/withholding/nys50_t_nys.pdf", "https://paidfamilyleave.ny.gov/2027", "https://www.wcb.ny.gov/content/main/DisabilityBenefits/employer-disability-benefits.jsp"]
 assumes = ["New York's tax as your employer takes it off: your tax return can give a little back"]
 deduction = { single = 7400, married = 7950 }
 known_up_to = 1077550
-contributions = [{ rate = 0.00432, ceiling = 95348.76 }, { rate = 0.005, ceiling = 6240 }]   # family leave; disability, 60 cents a week at most
+contributions = [{ rate = 0.00452, ceiling = 99957 }, { rate = 0.005, ceiling = 6240 }]   # family leave: 0.452 percent to the average weekly wage of 99,957, at most 451.81; disability, 60 cents a week at most
 [usa.states.new_york.slabs]
-single = [[0, 0.039], [8500, 0.044], [11700, 0.0515], [13900, 0.054], [80650, 0.059], [96800, 0.0703], [107650, 0.0753], [157650, 0.064], [215400, 0.1144], [265400, 0.0735]]
-married = [[0, 0.039], [8500, 0.044], [11700, 0.0515], [13900, 0.054], [80650, 0.059], [96800, 0.0657], [107650, 0.0707], [157650, 0.0801], [211550, 0.064], [323200, 0.1349], [373200, 0.0735]]
+single = [[0, 0.038], [8500, 0.043], [11700, 0.0505], [13900, 0.053], [80650, 0.058], [96800, 0.0694], [107650, 0.0744], [157650, 0.063], [215400, 0.1187], [265400, 0.0735]]
+married = [[0, 0.038], [8500, 0.043], [11700, 0.0505], [13900, 0.053], [80650, 0.058], [96800, 0.0647], [107650, 0.0697], [157650, 0.0792], [211550, 0.063], [323200, 0.1414], [373200, 0.0735]]
 
 [usa.states.new_york_city]
 inside = "new_york"
@@ -67,28 +68,28 @@ single = [[0, 0.0205], [8000, 0.028], [8700, 0.0325], [15000, 0.0395], [25000, 0
 married = [[0, 0.0205], [8000, 0.028], [8700, 0.0325], [15000, 0.0395], [25000, 0.0415], [60000, 0.0425]]
 
 [singapore]
-until = 2026-12-31
-year = "income of 2026 (YA 2027)"
-checked = "2026-12-28"
+until = 2027-02-28                      # Budget 2027 (usually February) may still change the YA 2028 rates: re-check then
+year = "income of 2027 (YA 2028)"
+checked = "2027-01-01"                  # IRAS's rates page reads "YA 2024 onwards" and its own cumulative figures match these slabs
 source = ["https://www.iras.gov.sg/taxes/individual-income-tax/basics-of-individual-income-tax/tax-residency-and-tax-rates/individual-income-tax-rates", "https://www.mom.gov.sg/newsroom/parliament-questions-and-replies/2021/0726-written-answer-to-oral-pq-on-cpf-con-for-ep-holders"]
 assumes = ["a foreigner on a work pass, tax resident: no CPF", "under 55, no other reliefs", "you pay the tax yourself once a year: it isn't taken off your salary"]
 earned_income_relief = 1000
 slabs = [[0, 0.0], [20000, 0.02], [30000, 0.035], [40000, 0.07], [80000, 0.115], [120000, 0.15], [160000, 0.18], [200000, 0.19], [240000, 0.195], [280000, 0.20], [320000, 0.22], [500000, 0.23], [1000000, 0.24]]
 
 [uae]
-until = 2026-12-31
-year = "2026"
-checked = "2026-12-28"
+until = 2027-12-31
+year = "2027"
+checked = "2027-01-01"
 source = ["https://u.ae/en/information-and-services/finance-and-investment/taxation"]
 assumes = ["you aren't a citizen of a Gulf country (they pay into a pension)", "the small fee for job-loss insurance isn't counted"]
 
 [germany]
-until = 2026-12-31
-year = "2026"
-checked = "2026-12-28"
-source = ["https://www.gesetze-im-internet.de/estg/__32a.html", "https://www.bmf-steuerrechner.de", "https://www.kuenstlersozialkasse.de"]
+until = 2027-02-28                      # the reform raising the basic allowance to 12,564 was still a draft on 1 Jan 2027; if it passes it applies to all of 2027: re-check then
+year = "2027 (the 2026 tariff stands)"
+checked = "2027-01-01"
+source = ["https://www.gesetze-im-internet.de/estg/__32a.html", "https://www.bmf-steuerrechner.de", "https://www.kuenstlersozialkasse.de/fileadmin/Dokumente/Mediencenter_K%C3%BCnstler_Publizisten/Allg._Infos_u._Anmeldeunterlagen/Aktuelle_Werte_in_der_SV_2027_bf.pdf", "https://www.deutsche-rentenversicherung.de/DRV/DE/Experten/Zahlen-und-Fakten/Werte-der-Rentenversicherung/werte-der-rentenversicherung"]
 assumes = ["statutory health insurance at the average extra rate (2.9%)", "no children, no church tax", "not in Saxony, where care insurance costs a little more"]
-zones = [[0, 0, 0, 0], [12348, 914.51, 1400, 0], [17799, 173.10, 2397, 1034.87], [69879, 0, 4200, 18213.55], [277826, 0, 4500, 105551.32]]   # [from, a, b, c], see german_tariff
+zones = [[0, 0, 0, 0], [12348, 914.51, 1400, 0], [17799, 173.10, 2397, 1034.87], [69879, 0, 4200, 18213.55], [277826, 0, 4500, 105551.32]]   # [from, a, b, c], see german_tariff; § 32a still says "ab dem Veranlagungszeitraum 2026" on 1 Jan 2027
 flat_deductions = 1266                  # 1,230 for work costs, 36 for special expenses
 other_insurance_most = 1900
 surcharge_free = 20350
@@ -101,16 +102,16 @@ health_ceiling = 69750
 health_rate = 0.073
 health_rate_for_tax = 0.07              # the part of it that counts for tax
 health_extra_rate = 0.029               # half of it is the employee's
-care_rate = 0.024                       # with the supplement for people without children
+care_rate = 0.027                       # half of 3.6 percent plus the childless supplement, 0.9 points since 1 Jan 2027 (Pflegeneuordnungsgesetz, BGBl. 2026 I Nr. 438)
 
 [switzerland]
-until = 2026-12-31
-year = "2026"
-checked = "2026-12-28"
-source = ["https://www.zh.ch/quellensteuer-tarife"]
+until = 2027-12-31
+year = "2027"
+checked = "2027-01-01"
+source = ["https://www.zh.ch/quellensteuer-tarife", "https://www.estv2.admin.ch/qst/2027/loehne/tar27zh.zip"]   # the federal tax administration's official 2027 payroll file, made by the canton on 14 Dec 2026, valid from 1 Jan 2027; the canton's own 2027 PDF books were not on zh.ch yet
 assumes = ["the canton of Zurich, tax taken off your salary (a foreigner without a settlement permit), no children, no church tax", "12 equal months", "6.5% for the pension fund and 1% for accident insurance, the canton's own average: your employer's can differ", "health insurance isn't taken off: you pay it yourself"]
 cantons = { zurich = "zurich", "zürich" = "zurich" }
-table = "zurich_tax_2026.txt"
+table = "zurich_tax_2027.txt"
 old_age_rate = 0.053
 unemployment_rate = 0.011
 accident_rate = 0.01
@@ -118,9 +119,9 @@ insured_ceiling = 148200
 pension_fund_rate = 0.065
 
 [japan]
-until = 2026-12-31
-year = "2026"
-checked = "2026-12-28"
+until = 2027-02-28                      # the Reiwa 9 insurance tables (Kyokai Kenpo Tokyo, pension grades) come around February/March: re-check then
+year = "2027 (Reiwa 9)"
+checked = "2027-01-01"                  # NTA's own pages state the same employment-income deduction and reliefs for Reiwa 8 and Reiwa 9; the insurance is the Reiwa 8 tables, still in force
 source = ["https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/1410.htm", "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/1199.htm", "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/1191.htm", "https://www.city.minato.tokyo.jp/kazei/kouzyo.html", "https://www.kyoukaikenpo.or.jp/assets/R8_13tokyo.pdf", "https://www.mhlw.go.jp/content/001692566.pdf"]
 assumes = ["Tokyo, under 40, no children", "12 equal months, no bonus months", "resident tax is counted: in your first year in Japan you don't pay it yet"]
 employment_deduction = [[-1, 0, 740000], [2200000, 0.30, 80000], [3600000, 0.20, 440000], [6600000, 0.10, 1100000], [8500000, 0, 1950000]]   # [above, share of pay, plus]
